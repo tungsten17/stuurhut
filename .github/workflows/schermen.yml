@@ -63,7 +63,7 @@ jobs:
           shot documents 12-documenten 7; shot pages 13-unraid 5; shot more 14-beheer 5; shot service 15-koppelen 5
           shot storage 16-opslag 6; shot terminal 17-terminal 12; shot agenda 21-agenda 8; shot jellyfin 22-jellyfin 8; shot indexers 23-zoekbronnen 7; shot drives 24-schijven 7
           shot websonarr 25-autologin 12; shot webradarr 26-zonder-login 9; shot unraidpage 27-unraidpagina 12; shot pages 28-unraid-lijst 15; shot logins 29-logins 6
-          shot share 30-delen 9; shot sharelabel 31-label 9; shot reboot 32-herstart 14; shot locked 33-slot 6; shot webprowlarr 34-fout-wachtwoord 14; shot pagesfound 35-plugins 14; shot tabweb 36-in-tabblad 12; shot startapps 37-apps 12; shot books 41-boeken 9; shot booksearch 42-boek-zoeken 10; shot book 43-boek 8; shot tailscale 20-tailscale 25
+          shot share 30-delen 9; shot sharelabel 31-label 9; shot reboot 32-herstart 14; shot locked 33-slot 6; shot webprowlarr 34-fout-wachtwoord 14; shot pagesfound 35-plugins 14; shot tabweb 36-in-tabblad 12; shot startapps 37-apps 12; shot books 41-boeken 9; shot booksearch 42-boek-zoeken 10; shot book 43-boek 8; shot bookswrong 45-boeken-fout 8; shot tailscale 20-tailscale 25
           xcrun simctl ui "$ID" appearance dark; shot root 18-donker 9; shot media 19-ontdek-donker 8; shot startapps 38-apps-donker 11; shot docker 39-docker-donker 7; shot books 44-boeken-donker 8; shot more 40-beheer-donker 5
           grep -E 'ERROR|Traceback' hass.log | tail -20 >> demo.log || true
           cp demo.log shots/

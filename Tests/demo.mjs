@@ -138,7 +138,7 @@ ${list.map(b => `<entry><title>${b.t}</title><id>urn:uuid:${b.i}</id><updated>20
 <link type="image/jpeg" href="/opds/cover/${b.i}" rel="http://opds-spec.org/image"/><link type="image/jpeg" href="/opds/cover/${b.i}" rel="http://opds-spec.org/image/thumbnail"/>
 <link rel="http://opds-spec.org/acquisition" href="/opds/download/${b.i}/pdf/" length="2400000" type="application/pdf" title="PDF"/><link rel="http://opds-spec.org/acquisition" href="/opds/download/${b.i}/epub/" length="612000" type="application/epub+zip" title="EPUB"/></entry>`).join('')}</feed>`;
 serve(8083, (q, path, query, body, json, r) => {
-  if (q.headers.authorization !== 'Basic ' + Buffer.from('martijn:geheim').toString('base64')) { r.statusCode = 401; return r.end('Unauthorized Access'); }
+  if (q.headers.authorization !== 'Basic ' + Buffer.from('martijn:geheim').toString('base64')) { log('CALIBRE geweigerd'); r.statusCode = 401; r.setHeader('WWW-Authenticate', 'Basic realm="Authentication Required"'); return r.end('Unauthorized Access'); }
   const xml = s => { r.setHeader('content-type', 'application/atom+xml'); r.end(s); };
   const m = path.match(/^\/opds\/(cover|download)\/(\d+)/);
   if (m?.[1] === 'cover') { r.statusCode = 404; return r.end(); }

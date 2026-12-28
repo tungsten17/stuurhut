@@ -34,6 +34,7 @@ final class ServicesStore {
         if env["HOMEHUB_DEMO"] != nil {
             for service in [Service.seerr, .paperless, .jellyfin, .sonarr, .radarr, .prowlarr, .calibre, .bindery] { secrets[service] = "geheim" }
             calibreUser = "martijn"
+            if env["HOMEHUB_SCREEN"] == "bookswrong" { secrets[.calibre] = "fout" }
             logins = [SiteLogin.unraid: SiteLogin(user: "root", password: "geheim"), "sonarr": SiteLogin(user: "martijn", password: "geheim"), "prowlarr": SiteLogin(user: "martijn", password: "verkeerd")]
             if let url = env["HOMEHUB_HA"], let token = env["HOMEHUB_HA_TOKEN"] {
                 homeAssistantAddresses = [url]

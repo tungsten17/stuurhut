@@ -46,18 +46,30 @@ enum Service: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum ServiceError: LocalizedError, Equatable {
-    case unreachable(String), unauthorized(String), http(String, Int, String?), unreadable(String), uncertain(String)
+    case unreachable(String), unauthorized(String), http(String, Int, String?), unreadable(String), uncertain(String), tooMany(String)
 
     var errorDescription: String? {
         switch self {
         case .unreachable(let s): return "\(s) is niet bereikbaar."
         case .unauthorized(let s): return "\(s) weigert de toegang. Controleer de sleutel of het wachtwoord."
         case .http(let s, let code, let message): return "\(s): \(message ?? "foutcode \(code)")"
+        case .tooMany(let s): return "\(s) heeft te veel mislukte pogingen gezien en blokkeert het inloggen even. Wacht twee minuten en controleer eerst je gebruikersnaam en wachtwoord."
         case .unreadable(let s): return "\(s) gaf een onverwacht antwoord."
         case .uncertain(let s): return "De verbinding met \(s) viel weg. Controleer of de actie is gelukt voordat je het opnieuw probeert."
         }
     }
 }
+
+#if !canImport(FoundationNetworking)
+/// Na een geweigerde login stuurt iOS het verzoek uit zichzelf nog eens. Dat telt op de server als extra foute poging, dus dat houden we tegen.
+private final class NoSecondTry: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    static let shared = NoSecondTry()
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let isLogin = [NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest].contains(challenge.protectionSpace.authenticationMethod)
+        completionHandler(isLogin ? .rejectProtectionSpace : .performDefaultHandling, nil)
+    }
+}
+#endif
 
 enum HTTP {
     private static let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
@@ -88,7 +100,13 @@ enum HTTP {
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
         if let type { request.setValue(type, forHTTPHeaderField: "Content-Type") }
         let data: Data, response: URLResponse
-        do { (data, response) = try await Net.session.data(for: request) }
+        do {
+            #if canImport(FoundationNetworking)
+            (data, response) = try await Net.session.data(for: request)
+            #else
+            (data, response) = try await Net.session.data(for: request, delegate: NoSecondTry.shared)
+            #endif
+        }
         catch let error as URLError {
             if error.code == .cancelled { throw CancellationError() }
             let neverSent: Set<URLError.Code> = [.cannotConnectToHost, .cannotFindHost, .notConnectedToInternet]
@@ -100,6 +118,7 @@ enum HTTP {
         switch code {
         case 200..<300: return (data, http)
         case 401, 403: throw ServiceError.unauthorized(service)
+        case 429: throw ServiceError.tooMany(service)
         default:
             let json = try? JSONDecoder().decode(JSONValue.self, from: data)
             throw ServiceError.http(service, code, json?["message"]?.text ?? json?["error"]?.text ?? json?["detail"]?.text)
