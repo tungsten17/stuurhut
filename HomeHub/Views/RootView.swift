@@ -38,11 +38,12 @@ func poll(every seconds: Double, _ work: @MainActor () async -> Void) async {
 
 struct ConnectionBanner: View {
     @Environment(ServerStore.self) private var store
+    @Environment(Connector.self) private var connector
     var body: some View {
         if let message = store.connectionError {
             VStack(alignment: .leading, spacing: 10) {
                 Label(message, systemImage: "wifi.exclamationmark").font(.subheadline)
-                Button("Opnieuw verbinden") { Task { await store.reconnect() } }.font(.subheadline.weight(.semibold))
+                Button("Opnieuw verbinden") { Task { await connector.reconnect() } }.font(.subheadline.weight(.semibold))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)

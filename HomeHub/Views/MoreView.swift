@@ -38,6 +38,7 @@ struct MoreView: View {
                 }
                 Section {
                     NavigationLink { ServicesView() } label: { Label("Gekoppelde apps", systemImage: "link") }
+                    if EmbeddedTailscale.isAvailable { NavigationLink { TailscaleView() } label: { Label("Tailscale", systemImage: "lock.shield") } }
                     NavigationLink { SetupView(isFirstRun: false) } label: { Label("Instellingen", systemImage: "gearshape") }
                 }
             }

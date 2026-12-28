@@ -38,7 +38,7 @@ enum StatsStream {
     static func updates(base: URL, apiKey: String) -> AsyncStream<ContainerStats> {
         AsyncStream { continuation in
             guard let url = socketURL(base) else { continuation.finish(); return }
-            let session = URLSession(configuration: .ephemeral)
+            let session = Net.newSession()
             let socket = session.webSocketTask(with: url, protocols: ["graphql-transport-ws"])
             let work = Task {
                 socket.resume()

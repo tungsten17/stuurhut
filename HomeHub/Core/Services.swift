@@ -57,13 +57,13 @@ enum HTTP {
         return URL(string: text + path + (query.isEmpty ? "" : "?" + form(query)))
     }
 
-    static func send(_ service: String, _ session: URLSession, _ base: URL, _ path: String, query: [(String, String)] = [],
+    static func send(_ service: String, _ base: URL, _ path: String, query: [(String, String)] = [],
                      method: String = "GET", headers: [String: String] = [:], body: Data? = nil, type: String? = nil,
                      timeout: TimeInterval = 20) async throws -> Data {
-        try await exchange(service, session, base, path, query: query, method: method, headers: headers, body: body, type: type, timeout: timeout).0
+        try await exchange(service, base, path, query: query, method: method, headers: headers, body: body, type: type, timeout: timeout).0
     }
 
-    static func exchange(_ service: String, _ session: URLSession, _ base: URL, _ path: String, query: [(String, String)] = [],
+    static func exchange(_ service: String, _ base: URL, _ path: String, query: [(String, String)] = [],
                          method: String = "GET", headers: [String: String] = [:], body: Data? = nil, type: String? = nil,
                          timeout: TimeInterval = 20) async throws -> (Data, HTTPURLResponse) {
         guard let url = url(base, path, query) else { throw ServiceError.unreachable(service) }
@@ -74,7 +74,7 @@ enum HTTP {
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
         if let type { request.setValue(type, forHTTPHeaderField: "Content-Type") }
         let data: Data, response: URLResponse
-        do { (data, response) = try await session.data(for: request) }
+        do { (data, response) = try await Net.session.data(for: request) }
         catch let error as URLError {
             if error.code == .cancelled { throw CancellationError() }
             let neverSent: Set<URLError.Code> = [.cannotConnectToHost, .cannotFindHost, .notConnectedToInternet]
@@ -154,7 +154,6 @@ struct QBittorrent: Sendable {
     let base: URL
     let user: String
     let secret: String
-    private let session: URLSession
     private let login = Login()
     private let name = "qBittorrent"
 
@@ -167,9 +166,6 @@ struct QBittorrent: Sendable {
         self.base = base
         self.user = user
         self.secret = secret
-        let config = URLSessionConfiguration.ephemeral
-        config.httpCookieStorage = nil // De inlogcookie beheren we zelf.
-        session = URLSession(configuration: config)
     }
 
     private var usesKey: Bool { secret.hasPrefix("qbt_") }
@@ -179,12 +175,12 @@ struct QBittorrent: Sendable {
             var headers: [String: String] = [:]
             if usesKey { headers["Authorization"] = "Bearer \(secret)" }
             else if let cookie = await login.cookie { headers["Cookie"] = cookie }
-            return try await HTTP.send(name, session, base, "/api/v2" + path, query: query, method: form == nil ? "GET" : "POST", headers: headers,
+            return try await HTTP.send(name, base, "/api/v2" + path, query: query, method: form == nil ? "GET" : "POST", headers: headers,
                                 body: form.map { Data(HTTP.form($0).utf8) }, type: form == nil ? nil : "application/x-www-form-urlencoded")
         }
         do { return try await once() }
         catch ServiceError.unauthorized(_) where !usesKey && !secret.isEmpty {
-            let (reply, response) = try await HTTP.exchange(name, session, base, "/api/v2/auth/login", method: "POST",
+            let (reply, response) = try await HTTP.exchange(name, base, "/api/v2/auth/login", method: "POST",
                                                             body: Data(HTTP.form([("username", user), ("password", secret)]).utf8),
                                                             type: "application/x-www-form-urlencoded")
             if String(decoding: reply, as: UTF8.self).hasPrefix("Fails") { throw ServiceError.unauthorized(name) }
@@ -308,12 +304,11 @@ struct Seerr: Sendable {
     let base: URL
     let key: String
     private let name = "Seerr"
-    private static let session = URLSession(configuration: .ephemeral)
 
     init(base: URL, key: String) { self.base = base; self.key = key }
 
     private func call(_ path: String, query: [(String, String)] = [], method: String = "GET", body: [String: JSONValue]? = nil) async throws -> Data {
-        try await HTTP.send(name, Self.session, base, "/api/v1" + path, query: query, method: method, headers: ["X-Api-Key": key],
+        try await HTTP.send(name, base, "/api/v1" + path, query: query, method: method, headers: ["X-Api-Key": key],
                             body: body.map(HTTP.json), type: body == nil ? nil : "application/json", timeout: 30)
     }
     func check() async throws { _ = try await call("/auth/me") }
@@ -351,23 +346,22 @@ struct Paperless: Sendable {
     let base: URL
     let token: String
     private let name = "Paperless"
-    private static let session = URLSession(configuration: .ephemeral)
 
     init(base: URL, token: String) { self.base = base; self.token = token }
     private var headers: [String: String] { ["Authorization": "Token \(token)", "Accept": "application/json"] }
 
     func documents(search: String = "") async throws -> [PaperlessDocument] {
         let query = search.isEmpty ? [("ordering", "-added"), ("page_size", "40")] : [("query", search), ("page_size", "40")]
-        let page: MediaPage<PaperlessDocument> = try HTTP.decode(name, try await HTTP.send(name, Self.session, base, "/api/documents/", query: query, headers: headers, timeout: 30))
+        let page: MediaPage<PaperlessDocument> = try HTTP.decode(name, try await HTTP.send(name, base, "/api/documents/", query: query, headers: headers, timeout: 30))
         return page.results
     }
     func preview(_ id: Int) async throws -> Data {
-        try await HTTP.send(name, Self.session, base, "/api/documents/\(id)/preview/", headers: ["Authorization": "Token \(token)"], timeout: 90)
+        try await HTTP.send(name, base, "/api/documents/\(id)/preview/", headers: ["Authorization": "Token \(token)"], timeout: 90)
     }
     func upload(_ file: Data, filename: String, title: String, mime: String) async throws {
         let boundary = "homehub-\(UUID().uuidString)"
         let body = Self.multipart(file, filename: filename, title: title, mime: mime, boundary: boundary)
-        _ = try await HTTP.send(name, Self.session, base, "/api/documents/post_document/", method: "POST", headers: headers,
+        _ = try await HTTP.send(name, base, "/api/documents/post_document/", method: "POST", headers: headers,
                                 body: body, type: "multipart/form-data; boundary=\(boundary)", timeout: 180)
     }
     static func multipart(_ file: Data, filename: String, title: String, mime: String, boundary: String) -> Data {

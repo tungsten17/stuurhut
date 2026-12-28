@@ -121,11 +121,12 @@ struct ServiceUnavailable: View {
     let service: Service
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services
+    @Environment(Connector.self) private var connector
 
     var body: some View {
         if service == .homeAssistant {
             if services.homeAssistantUnreachable {
-                notice("Home Assistant is niet bereikbaar", "Buitenshuis werkt dit alleen via een adres dat je bij Gekoppelde apps hebt ingevuld.") { await services.resolveHomeAssistant() }
+                notice("Home Assistant is niet bereikbaar", "Buitenshuis werkt dit alleen via een adres dat je bij Gekoppelde apps hebt ingevuld.") { await connector.reconnect() }
             } else { ProgressView() }
         } else if let error = store.connectionError ?? store.containersError {
             notice("Geen verbinding met de server", error) { await retry() }
@@ -137,7 +138,7 @@ struct ServiceUnavailable: View {
     }
 
     private func retry() async {
-        await store.reconnect()
+        await connector.reconnect()
         await store.loadContainers()
     }
     private func notice(_ title: String, _ text: String, _ work: @escaping () async -> Void) -> some View {

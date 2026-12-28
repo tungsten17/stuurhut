@@ -8,7 +8,7 @@ permissions:
 jobs:
   screens:
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,15 +22,34 @@ jobs:
           python -m venv venv; venv/bin/pip install -q homeassistant==2026.12.3
           (PYTHONUNBUFFERED=1 venv/bin/python -m homeassistant -c "$PWD/ha" -v > hass.log 2>&1; echo "gestopt: $?" >> hass.log) &
           python Tests/ha-setup.py http://127.0.0.1:8123 ha.token || { echo LOGBEGIN; grep -vE "DEBUG" hass.log | tail -40 | cut -c1-300; tail -3 hass.log; pgrep -fl homeassistant; exit 1; }
+      - name: TailscaleKit ophalen
+        run: |
+          git clone -q https://github.com/tailscale/libtailscale kit
+          git -C kit checkout -q 6e39932dde8ba75d13a79281cb0792d78e74e79f
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: kit/go.mod
+          cache-dependency-path: kit/go.sum
+      - uses: actions/cache@v4
+        id: kit
+        with:
+          path: framework
+          key: tailscalekit-6e39932d-ios-sim-${{ runner.os }}-xcode26
+      - name: TailscaleKit bouwen
+        if: steps.kit.outputs.cache-hit != 'true'
+        run: |
+          cd kit/swift && make ios-sim > ../../kit.log 2>&1 || { tail -60 ../../kit.log; exit 1; }
+          mkdir ../../framework && cp -R build/Build/Products/Release-iphonesimulator/TailscaleKit.framework ../../framework/
       - name: Bouwen
         run: |
           xcodebuild build -project HomeHub.xcodeproj -target HomeHub -configuration Debug -sdk iphonesimulator \
-            SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=arm64 > build.log 2>&1 || { grep error: build.log | sort -u; exit 1; }
+            SYMROOT="$PWD/build" FRAMEWORK_SEARCH_PATHS="$PWD/framework" OTHER_LDFLAGS="-framework TailscaleKit" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=arm64 > build.log 2>&1 || { grep error: build.log | sort -u; exit 1; }
       - name: Schermen
         run: |
           node Tests/demo.mjs 18080 & 
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
           xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b >/dev/null
+          mkdir -p build/Debug-iphonesimulator/HomeHub.app/Frameworks && cp -R framework/TailscaleKit.framework build/Debug-iphonesimulator/HomeHub.app/Frameworks/
           xcrun simctl install "$ID" build/Debug-iphonesimulator/HomeHub.app
           mkdir shots
           shot() { echo "== $2" >> demo.log
@@ -41,7 +60,7 @@ jobs:
           shot media 04-ontdek 9; shot mediadetail 05-detail 9; shot downloads 06-downloads 8; shot requests 07-aanvragen 8
           shot ha 08-ha 12; shot haauto 09-automatiseringen 8; shot haentries 10-integraties 8; shot haweb 11-ha-web 30
           shot documents 12-documenten 7; shot pages 13-unraid 5; shot more 14-beheer 5; shot service 15-koppelen 5
-          shot storage 16-opslag 6; shot terminal 17-terminal 12
+          shot storage 16-opslag 6; shot terminal 17-terminal 12; shot tailscale 20-tailscale 25
           xcrun simctl ui "$ID" appearance dark; shot root 18-donker 9; shot media 19-ontdek-donker 8
           grep -E 'ERROR|Traceback' hass.log | tail -20 >> demo.log || true
           cp demo.log shots/

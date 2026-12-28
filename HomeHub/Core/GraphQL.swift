@@ -101,16 +101,11 @@ private struct GraphQLData<T: Decodable>: Decodable { let data: T }
 actor UnraidClient {
     nonisolated let addresses: [URL]
     nonisolated let apiKey: String
-    private let session: URLSession
     private var active: URL?
 
     init(addresses: [URL], apiKey: String) {
         self.addresses = addresses
         self.apiKey = apiKey
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForResource = 1800
-        config.httpCookieStorage = nil
-        session = URLSession(configuration: config)
     }
 
     func currentAddress() -> URL? { active }
@@ -120,18 +115,17 @@ actor UnraidClient {
     func resolve(force: Bool = false) async throws -> URL {
         if !force, let active { return active }
         guard !addresses.isEmpty else { throw APIError.notConfigured }
-        let session = self.session
         // Het eerste adres (thuis) krijgt voorrang als beide werken.
-        let found = await HTTP.firstReachable(addresses) { await Self.probe($0, session: session) }
+        let found = await HTTP.firstReachable(addresses) { await Self.probe($0) }
         active = found
         guard let found else { throw APIError.unreachable }
         return found
     }
 
-    private static func probe(_ base: URL, session: URLSession) async -> Bool {
+    private static func probe(_ base: URL) async -> Bool {
         var request = makeRequest(base, timeout: 4)
         request.httpBody = Data(#"{"query":"{ online }"}"#.utf8)
-        guard let (data, _) = try? await session.data(for: request) else { return false }
+        guard let (data, _) = try? await Net.session.data(for: request) else { return false }
         // Zonder sleutel antwoordt Unraid met een GraphQL-fout. Dat is genoeg als herkenning.
         guard let reply = try? JSONDecoder().decode(JSONValue.self, from: data) else { return false }
         return reply["errors"] != nil || reply["data"] != nil
@@ -170,7 +164,7 @@ actor UnraidClient {
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         let body: [String: JSONValue] = ["query": .string(operation.query), "variables": .object(operation.variables)]
         request.httpBody = try JSONEncoder().encode(body)
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await Net.session.data(for: request)
         return try Self.decode(data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 

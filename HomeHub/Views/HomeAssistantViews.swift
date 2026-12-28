@@ -72,7 +72,7 @@ struct HomeAssistantView: View {
             }
             Section("Systeem") {
                 NavigationLink { HAIntegrationsView() } label: { Label("Integraties", systemImage: "puzzlepiece.extension") }
-                NavigationLink { HAAddonsView() } label: { Label("Add-ons", systemImage: "square.stack.3d.up") }
+                NavigationLink { HAAddonsView() } label: { Label("Apps (add-ons)", systemImage: "square.stack.3d.up") }
                 NavigationLink { HALogView() } label: { Label("Logboek", systemImage: "text.alignleft") }
                 action("Maak back-up", "externaldrive.badge.plus", "backup") { client in
                     try await client.createBackup()
@@ -354,7 +354,7 @@ struct HAAddonsView: View {
             }
         }
         .overlay { if !hasLoaded && error == nil { ServiceUnavailable(service: .homeAssistant) } }
-        .navigationTitle("Add-ons")
+        .navigationTitle("Apps")
         .refreshable { await load() }
         .task(id: services.homeAssistantURL) { await load() }
     }

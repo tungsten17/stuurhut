@@ -12,19 +12,40 @@ concurrency:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: TailscaleKit ophalen
+        run: |
+          git clone -q https://github.com/tailscale/libtailscale kit
+          git -C kit checkout -q 6e39932dde8ba75d13a79281cb0792d78e74e79f
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: kit/go.mod
+          cache-dependency-path: kit/go.sum
+      - uses: actions/cache@v4
+        id: kit
+        with:
+          path: framework
+          key: tailscalekit-6e39932d-ios-${{ runner.os }}-xcode26
+      - name: TailscaleKit bouwen
+        if: steps.kit.outputs.cache-hit != 'true'
+        run: |
+          cd kit/swift && make ios > ../../kit.log 2>&1 || { tail -60 ../../kit.log; exit 1; }
+          mkdir ../../framework && cp -R build/Build/Products/Release-iphoneos/TailscaleKit.framework ../../framework/
       - name: Bouwen
         run: |
           set -o pipefail
           xcodebuild build -project HomeHub.xcodeproj -target HomeHub -configuration Release -sdk iphoneos \
-            SYMROOT="$PWD/build" CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            SYMROOT="$PWD/build" FRAMEWORK_SEARCH_PATHS="$PWD/framework" OTHER_LDFLAGS="-framework TailscaleKit" CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build.log | grep -E "error:|warning: .*HomeHub|BUILD" || { grep -E "error" build.log | head -40; exit 1; }
       - name: IPA maken
         run: |
           mkdir Payload
           cp -R build/Release-iphoneos/HomeHub.app Payload/
+          mkdir -p Payload/HomeHub.app/Frameworks && cp -R framework/TailscaleKit.framework Payload/HomeHub.app/Frameworks/
+          rm -rf Payload/HomeHub.app/Frameworks/TailscaleKit.framework/{Headers,Modules,PrivateHeaders}
+          file Payload/HomeHub.app/Frameworks/TailscaleKit.framework/TailscaleKit; otool -L Payload/HomeHub.app/HomeHub | grep -i tailscale
           test -f Payload/HomeHub.app/HomeHub
           plutil -p Payload/HomeHub.app/Info.plist
           zip -qry HomeHub.ipa Payload

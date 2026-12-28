@@ -4,6 +4,7 @@ struct StartView: View {
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services
     @Environment(Router.self) private var router
+    @Environment(Connector.self) private var connector
     @State private var web: WebTarget?
     @State private var gui: GUITask?
     @State private var showScanner = false
@@ -44,7 +45,7 @@ struct StartView: View {
     }
 
     private func refresh() async {
-        await store.reconnect()
+        await connector.reconnect()
         await store.loadSystem()
         await store.loadMetrics()
         await store.loadArray()

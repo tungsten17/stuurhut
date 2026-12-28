@@ -66,18 +66,17 @@ struct HomeAssistant: Sendable {
     let base: URL
     let token: String
     private let name = "Home Assistant"
-    private static let session = URLSession(configuration: .ephemeral)
 
     init(base: URL, token: String) { self.base = base; self.token = token }
 
     /// Herkent Home Assistant zonder het token mee te sturen.
     static func probe(_ url: URL) async -> Bool {
-        guard let data = try? await HTTP.send("Home Assistant", session, url, "/manifest.json", timeout: 4) else { return false }
+        guard let data = try? await HTTP.send("Home Assistant", url, "/manifest.json", timeout: 4) else { return false }
         return String(decoding: data, as: UTF8.self).contains("Home Assistant")
     }
 
     private func call(_ path: String, body: [String: JSONValue]? = nil, post: Bool = false, timeout: TimeInterval = 20) async throws -> Data {
-        try await HTTP.send(name, Self.session, base, "/api" + path, method: post ? "POST" : "GET", headers: ["Authorization": "Bearer \(token)"],
+        try await HTTP.send(name, base, "/api" + path, method: post ? "POST" : "GET", headers: ["Authorization": "Bearer \(token)"],
                             body: post ? HTTP.json(body ?? [:]) : nil, type: post ? "application/json" : nil, timeout: timeout)
     }
     func config() async throws -> HAConfig { try HTTP.decode(name, try await call("/config")) }
@@ -126,7 +125,7 @@ struct HomeAssistant: Sendable {
         guard let http = HTTP.url(base, "/api/websocket"), var parts = URLComponents(url: http, resolvingAgainstBaseURL: false) else { throw ServiceError.unreachable(label) }
         parts.scheme = base.scheme == "https" ? "wss" : "ws"
         guard let url = parts.url else { throw ServiceError.unreachable(label) }
-        let task = Self.session.webSocketTask(with: url)
+        let task = Net.session.webSocketTask(with: url)
         task.maximumMessageSize = 32 * 1024 * 1024
         task.resume()
         // Sluit de verbinding als het te lang duurt; `receive` stopt dan met een fout.

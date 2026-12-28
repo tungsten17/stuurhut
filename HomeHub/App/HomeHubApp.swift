@@ -3,11 +3,21 @@ import SwiftUI
 
 @main
 struct HomeHubApp: App {
-    @State private var store = ServerStore()
-    @State private var services = ServicesStore()
+    @State private var store: ServerStore
+    @State private var services: ServicesStore
+    @State private var tailscale: EmbeddedTailscale
+    @State private var connector: Connector
     @State private var router = Router()
     @State private var lock = AppLock()
     @Environment(\.scenePhase) private var phase
+
+    init() {
+        let store = ServerStore(), services = ServicesStore(), tailscale = EmbeddedTailscale()
+        _store = State(initialValue: store)
+        _services = State(initialValue: services)
+        _tailscale = State(initialValue: tailscale)
+        _connector = State(initialValue: Connector(store: store, services: services, tailscale: tailscale))
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -29,23 +39,20 @@ struct HomeHubApp: App {
             .environment(store)
             .environment(services)
             .environment(router)
+            .environment(tailscale)
+            .environment(connector)
             .environment(lock)
             .tint(Color.accentColor)
             .onChange(of: phase) { _, new in
                 switch new {
                 case .background: lock.lockIfEnabled()
-                case .active: Task { await reconnect() }
+                case .active: Task { await connector.reconnect() }
                 default: break
                 }
             }
             .task { await followNetwork() }
+            .onChange(of: store.connectionError) { _, error in if error != nil { Task { await connector.recover() } } }
         }
-    }
-
-    private func reconnect() async {
-        async let server: Void = store.reconnect()
-        async let home: Void = services.resolveHomeAssistant()
-        _ = await (server, home)
     }
 
     /// Kom je thuis of ga je weg, dan zoekt de app direct het juiste adres.
@@ -59,7 +66,7 @@ struct HomeHubApp: App {
         for await _ in changes {
             // Wifi en VPN hebben even nodig om op te starten.
             try? await Task.sleep(for: .milliseconds(800))
-            await reconnect()
+            await connector.reconnect()
         }
     }
 }
@@ -70,6 +77,7 @@ private struct PreviewScreen: View {
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services
     @Environment(Router.self) private var router
+    @Environment(EmbeddedTailscale.self) private var tailscale
     @Environment(AppLock.self) private var lock
     var body: some View {
         switch name {
@@ -81,6 +89,7 @@ private struct PreviewScreen: View {
         case "haauto": NavigationStack { HAEntitiesView(kind: .automations) }.task { await services.resolveHomeAssistant() }
         case "haentries": NavigationStack { HAIntegrationsView() }.task { await services.resolveHomeAssistant() }
         case "haweb": HAWebProbe()
+        case "tailscale": NavigationStack { TailscaleView() }.task { await tailscale.setEnabled(true) }
         case "documents": NavigationStack { DocumentsView() }.task { await store.loadContainers() }
         case "pages": NavigationStack { UnraidPagesView() }
         case "service": NavigationStack { ServiceSetupView(service: .seerr) }
