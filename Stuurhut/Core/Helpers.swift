@@ -91,6 +91,9 @@ enum WebLink {
             if URL(string: "http://\(old)").map({ ServerConfig.kind(of: $0) != .internet }) ?? false { parts.host = host }
             return parts.url
         }
+        // Poorten van een VPN-container horen meestal bij de apps erachter, niet bij de VPN zelf.
+        let isShared = all.contains { ["container:\(container.dockerID)", "container:\(container.name)"].contains($0.hostConfig?.networkMode ?? "") }
+        if isShared { return nil }
         let port = ports.filter { $0.type == "TCP" }.compactMap(\.publicPort).filter { !notWeb.contains($0) }.min()
         return port.flatMap { URL(string: "http://\(host):\($0)") }
     }

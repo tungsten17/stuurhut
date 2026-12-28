@@ -183,10 +183,10 @@ struct ContainerView: View {
                 if c.isRunning {
                     action("Herstart", "arrow.clockwise") { await store.perform(.restart, on: c) }
                     action("Pauzeer", "pause") { await store.perform(.pause, on: c) }
-                    Button(role: .destructive) { stopping = c } label: { Label("Stop", systemImage: "stop.fill") }
+                    Button(role: .destructive) { stopping = c } label: { Label("Stop", systemImage: "stop.fill") }.tint(.red)
                 } else if c.isPaused {
                     action("Hervat", "play.fill") { await store.perform(.unpause, on: c) }
-                    Button(role: .destructive) { stopping = c } label: { Label("Stop", systemImage: "stop.fill") }
+                    Button(role: .destructive) { stopping = c } label: { Label("Stop", systemImage: "stop.fill") }.tint(.red)
                 } else {
                     action("Start", "play.fill") { await store.perform(.start, on: c) }
                 }
@@ -227,7 +227,7 @@ struct ContainerView: View {
                 ForEach(mounts, id: \.self) { detail("Map", $0) }
             }
             Section {
-                Button(role: .destructive) { confirmRemove = true } label: { Label("Verwijder container", systemImage: "trash") }
+                Button(role: .destructive) { confirmRemove = true } label: { Label("Verwijder container", systemImage: "trash") }.tint(.red)
             }
             .disabled(isBusy)
         }

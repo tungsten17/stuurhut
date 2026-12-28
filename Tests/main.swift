@@ -26,6 +26,7 @@ func link(_ c: Container, _ s: URL = lan, api: String? = nil, custom: String? = 
 check(link(scrutiny) == "http://192.168.1.10:8082", "poort van buiten wordt gebruikt")
 check(link(qbit, ts) == "http://100.64.0.1:8080", "container achter VPN via Tailscale")
 check(link(labelprint) == "http://192.168.1.10:9180", "zonder label: eerste poort")
+check(link(gluetun) == nil, "VPN-container krijgt geen webknop")
 check(link(redis) == nil, "database krijgt geen webknop")
 check(link(redis, api: "http://192.168.1.10:81/x", custom: nil) == "http://192.168.1.10:81/x", "adres van de API")
 check(link(labelprint, ts, api: "http://192.168.1.10:9180/ui") == "http://100.64.0.1:9180/ui", "API-adres verhuist mee naar Tailscale")

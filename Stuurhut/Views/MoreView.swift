@@ -23,7 +23,7 @@ struct MoreView: View {
                 }
                 Section("Server") {
                     Button { power = .reboot } label: { Label("Herstart server", systemImage: "arrow.clockwise") }
-                    Button(role: .destructive) { power = .shutdown } label: { Label("Schakel server uit", systemImage: "power") }
+                    Button(role: .destructive) { power = .shutdown } label: { Label("Schakel server uit", systemImage: "power") }.tint(.red)
                 }
                 Section {
                     NavigationLink { SetupView(isFirstRun: false) } label: { Label("Instellingen", systemImage: "gearshape") }
@@ -56,11 +56,13 @@ struct NotificationsView: View {
 
     var body: some View {
         List {
-            Picker("Soort", selection: $showArchive) {
-                Text("Nieuw").tag(false)
-                Text("Archief").tag(true)
+            Section {
+                Picker("Soort", selection: $showArchive) {
+                    Text("Nieuw").tag(false)
+                    Text("Archief").tag(true)
+                }
+                .pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             }
-            .pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             if let error { Label(error, systemImage: "exclamationmark.triangle") }
             ForEach(items) { item in
                 VStack(alignment: .leading, spacing: 4) {

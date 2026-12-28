@@ -27,7 +27,7 @@ jobs:
             sleep $3; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$2.jpg" >/dev/null 2>&1; }
           shot root 00-start 20; shot root 01-overzicht 8; shot docker 02-docker 6; shot container 03-container 6; shot log 04-log 7
           shot vms 05-vms 5; shot storage 06-opslag 5; shot more 07-beheer 5; shot notifications 08-meldingen 5; shot settings 09-instellingen 5
-          shot setup 10-verbinden 5; shot web 11-web 6; shot terminal 12-terminal 12; shot reboot 13-herstart 14
+          shot setup 10-verbinden 5; shot web 11-web 6; shot terminal 12-terminal 12; shot reboot 13-herstart 14; shot locked 16-slot 8
           xcrun simctl ui "$ID" appearance dark; shot root 14-donker 8; shot docker 15-docker-donker 6
           cp demo.log shots/
       - name: Bewaren

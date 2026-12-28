@@ -91,10 +91,9 @@ struct DashboardView: View {
 
     private var networkTile: some View {
         let net = store.metrics?.uplink
-        return Tile(title: "Netwerk", icon: "arrow.down.arrow.up", value: net.map { "\(Format.bytes($0.rxSec))/s" },
-                    detail: "ontvangen") {
-            Label(net.map { "\(Format.bytes($0.txSec))/s verzonden" } ?? " ", systemImage: "arrow.up")
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7).frame(height: 22)
+        return Tile(title: "Netwerk", icon: "arrow.up.arrow.down", value: net.map { "\(Format.bytes($0.rxSec))/s" },
+                    detail: net.map { "\(Format.bytes($0.txSec))/s verzonden" }) {
+            Text("ontvangen").font(.caption).foregroundStyle(.secondary).frame(height: 22)
         }
     }
 

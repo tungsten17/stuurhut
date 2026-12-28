@@ -21,7 +21,7 @@ struct StuurhutApp: App {
                 } else {
                     NavigationStack { SetupView(isFirstRun: true) }
                 }
-                if lock.isLocked { LockView() }
+                if lock.isLocked && screen != "locked" { LockView() }
             }
             .environment(store)
             .environment(lock)
@@ -41,6 +41,7 @@ struct StuurhutApp: App {
 private struct PreviewScreen: View {
     let name: String
     @Environment(ServerStore.self) private var store
+    @Environment(AppLock.self) private var lock
     var body: some View {
         switch name {
         case "docker": DockerView().task { await store.loadContainerExtras() }
@@ -53,6 +54,9 @@ private struct PreviewScreen: View {
         case "settings": NavigationStack { SetupView(isFirstRun: false) }
         case "setup": NavigationStack { SetupView(isFirstRun: true) }
         case "terminal": GUIScreen(task: .terminal)
+        #if DEBUG
+        case "locked": GUIScreen(task: .terminal).onAppear { lock.lockForTest() }
+        #endif
         case "reboot": GUIScreen(task: .reboot)
         case "web": WebScreen(target: WebTarget(title: "sonarr", url: store.config.urls[0]))
         default: RootView()

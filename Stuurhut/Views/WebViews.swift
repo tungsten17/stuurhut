@@ -160,6 +160,7 @@ struct WebScreen: View {
                     }
                 }
         }
+        .lockable()
         .onAppear { if controller.webView.url == nil { controller.open(target.url) } }
     }
 }
@@ -214,6 +215,7 @@ struct GUIScreen: View {
                 }
             }
         }
+        .lockable()
         .onAppear {
             guard !started else { return }
             started = true

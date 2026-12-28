@@ -49,7 +49,7 @@ struct VMsView: View {
             Button { Task { await store.perform(.pause, on: vm) } } label: { Label("Pauzeer", systemImage: "pause") }
             Button(role: .destructive) {
                 risky = Risky(vm: vm, action: .stop, title: "\(vm.title) afsluiten?", message: "De VM krijgt het verzoek om netjes af te sluiten.", button: "Sluit af")
-            } label: { Label("Sluit af", systemImage: "stop.fill") }
+            } label: { Label("Sluit af", systemImage: "stop.fill") }.tint(.red)
             Menu {
                 Button("Forceer uitschakelen", role: .destructive) {
                     risky = Risky(vm: vm, action: .forceStop, title: "\(vm.title) geforceerd uitschakelen?",

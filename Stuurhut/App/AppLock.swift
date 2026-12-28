@@ -9,6 +9,9 @@ final class AppLock {
     private var isAsking = false
 
     func lockIfEnabled() { if isEnabled { isLocked = true } }
+    #if DEBUG
+    func lockForTest() { isLocked = true }
+    #endif
 
     func unlock() async {
         guard isLocked, !isAsking else { return }
@@ -42,5 +45,17 @@ struct LockView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemBackground))
         .task(id: phase) { if phase == .active { await lock.unlock() } }
+    }
+}
+
+extension View {
+    /// Schermen die over de app heen liggen, moeten zelf ook op slot.
+    func lockable() -> some View { modifier(Lockable()) }
+}
+
+private struct Lockable: ViewModifier {
+    @Environment(AppLock.self) private var lock
+    func body(content: Content) -> some View {
+        content.overlay { if lock.isLocked { LockView().ignoresSafeArea() } }
     }
 }
