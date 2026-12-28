@@ -64,7 +64,7 @@ struct HomeAssistantView: View {
                 }
                 NavigationLink { HAUpdatesView() } label: { count("Updates", "arrow.down.circle", updates.count) }
                 Button { page = HAPage(title: "Reparaties", icon: "wrench", path: "/config/repairs") } label: { count("Reparaties", "wrench.and.screwdriver", issues.count) }
-            }
+            } }
             Section("Bedienen") {
                 NavigationLink { HAEntitiesView(kind: .automations) } label: { Label("Automatiseringen", systemImage: "wand.and.stars") }
                 NavigationLink { HAEntitiesView(kind: .scripts) } label: { Label("Scripts", systemImage: "play.square.stack") }
@@ -169,7 +169,7 @@ struct HAUpdatesView: View {
             }
         }
         .overlay {
-            if !hasLoaded { ProgressView() } else if updates.isEmpty { ContentUnavailableView("Alles is bijgewerkt", systemImage: "checkmark.circle") }
+            if !hasLoaded { ServiceUnavailable(service: .homeAssistant) } else if updates.isEmpty { ContentUnavailableView("Alles is bijgewerkt", systemImage: "checkmark.circle") }
         }
         .navigationTitle("Updates")
         .confirmationDialog("Update installeren?", isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }), titleVisibility: .visible, presenting: asked) { item in
@@ -228,7 +228,7 @@ struct HAEntitiesView: View {
             .disabled(!item.isAvailable)
         }
         .overlay {
-            if !hasLoaded { ProgressView() } else if items.isEmpty { ContentUnavailableView("Geen \(kind.title.lowercased())", systemImage: "wand.and.stars") }
+            if !hasLoaded { ServiceUnavailable(service: .homeAssistant) } else if items.isEmpty { ContentUnavailableView("Geen \(kind.title.lowercased())", systemImage: "wand.and.stars") }
         }
         .navigationTitle(kind.title)
         .searchable(text: $search, prompt: "Zoek")
@@ -280,7 +280,7 @@ struct HAIntegrationsView: View {
             if !problems.isEmpty { Section("Problemen") { ForEach(problems) { row($0) } } }
             Section { ForEach(shown.filter { !$0.hasProblem }) { row($0) } }
         }
-        .overlay { if !hasLoaded && error == nil { ProgressView() } }
+        .overlay { if !hasLoaded && error == nil { ServiceUnavailable(service: .homeAssistant) } }
         .navigationTitle("Integraties")
         .searchable(text: $search, prompt: "Zoek een integratie")
         .refreshable { await load() }
@@ -353,7 +353,7 @@ struct HAAddonsView: View {
                 }
             }
         }
-        .overlay { if !hasLoaded && error == nil { ProgressView() } }
+        .overlay { if !hasLoaded && error == nil { ServiceUnavailable(service: .homeAssistant) } }
         .navigationTitle("Add-ons")
         .refreshable { await load() }
         .task(id: services.homeAssistantURL) { await load() }
@@ -396,7 +396,7 @@ struct HALogView: View {
             }
         }
         .overlay {
-            if !hasLoaded && error == nil { ProgressView() }
+            if !hasLoaded && error == nil { ServiceUnavailable(service: .homeAssistant) }
             else if hasLoaded && entries.isEmpty { ContentUnavailableView("Geen fouten of waarschuwingen", systemImage: "checkmark.circle") }
         }
         .navigationTitle("Logboek")

@@ -33,6 +33,8 @@ struct DocumentsView: View {
         Group {
             if services.secrets[.paperless] == nil {
                 ConnectPrompt(service: .paperless, text: "Dan kun je documenten scannen, versturen en terugzoeken.")
+            } else if services.baseURL(.paperless, store) == nil {
+                ServiceUnavailable(service: .paperless).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else { list }
         }
         .navigationTitle("Documenten")

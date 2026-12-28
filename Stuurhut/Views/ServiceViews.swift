@@ -115,3 +115,34 @@ struct ServiceSetupView: View {
         } catch { self.error = error.localizedDescription }
     }
 }
+
+/// Vertelt waarom een gekoppelde app niet laadt, in plaats van eindeloos te draaien.
+struct ServiceUnavailable: View {
+    let service: Service
+    @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+
+    var body: some View {
+        if service == .homeAssistant {
+            if services.homeAssistantUnreachable {
+                notice("Home Assistant is niet bereikbaar", "Buitenshuis werkt dit alleen via een adres dat je bij Gekoppelde apps hebt ingevuld.") { await services.resolveHomeAssistant() }
+            } else { ProgressView() }
+        } else if let error = store.connectionError ?? store.containersError {
+            notice("Geen verbinding met de server", error) { await retry() }
+        } else if !store.containers.isEmpty {
+            notice("\(service.title) niet gevonden", "De app zoekt de container op je server. Staat die er wel, vul dan bij de container een webadres in.") { await retry() }
+        } else {
+            ProgressView().task { await store.loadContainers() }
+        }
+    }
+
+    private func retry() async {
+        await store.reconnect()
+        await store.loadContainers()
+    }
+    private func notice(_ title: String, _ text: String, _ work: @escaping () async -> Void) -> some View {
+        ContentUnavailableView { Label(title, systemImage: "wifi.exclamationmark") } description: { Text(text) } actions: {
+            Button("Probeer opnieuw") { Task { await work() } }
+        }
+    }
+}

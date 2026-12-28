@@ -18,10 +18,10 @@ jobs:
         continue-on-error: true
         run: |
           mkdir ha
-          printf 'default_config:\nautomation:\n  - {alias: Lampen aan bij zonsondergang, id: a1, trigger: [{platform: sun, event: sunset}], action: []}\n  - {alias: Wasmachine klaar, id: a2, trigger: [{platform: sun, event: sunrise}], action: []}\n' > ha/configuration.yaml
+          printf 'frontend:\nconfig:\nsystem_log:\nsun:\nrepairs:\nbackup:\nscript:\nscene:\nautomation:\n  - {alias: Lampen aan bij zonsondergang, id: a1, trigger: [{platform: sun, event: sunset}], action: []}\n  - {alias: Wasmachine klaar, id: a2, trigger: [{platform: sun, event: sunrise}], action: []}\n' > ha/configuration.yaml
           pip install -q homeassistant==2026.12.3
           nohup hass -c ha > hass.log 2>&1 &
-          python Tests/ha-setup.py http://127.0.0.1:8123 ha.token
+          python Tests/ha-setup.py http://127.0.0.1:8123 ha.token || { tail -60 hass.log; exit 1; }
       - name: Bouwen
         run: |
           xcodebuild build -project Stuurhut.xcodeproj -target Stuurhut -configuration Debug -sdk iphonesimulator \

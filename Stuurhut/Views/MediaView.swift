@@ -42,6 +42,8 @@ private struct DiscoverView: View {
     var body: some View {
         if services.secrets[.seerr] == nil {
             ConnectPrompt(service: .seerr, text: "Dan kun je hier films en series zoeken, aanbevelingen bekijken en ze aanvragen.")
+        } else if services.baseURL(.seerr, store) == nil {
+            ServiceUnavailable(service: .seerr).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
                 if let error {
@@ -325,6 +327,8 @@ private struct DownloadsView: View {
     var body: some View {
         if services.secrets[.qbittorrent] == nil {
             ConnectPrompt(service: .qbittorrent, text: "Dan zie je hier je downloads en kun je ze starten, stoppen en toevoegen.")
+        } else if services.baseURL(.qbittorrent, store) == nil {
+            ServiceUnavailable(service: .qbittorrent).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
                 if let error { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
@@ -471,6 +475,8 @@ private struct RequestsView: View {
     var body: some View {
         if services.secrets[.seerr] == nil {
             ConnectPrompt(service: .seerr, text: "Dan zie je hier de aanvragen voor films en series.")
+        } else if services.baseURL(.seerr, store) == nil {
+            ServiceUnavailable(service: .seerr).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
                 if let error { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
