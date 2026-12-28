@@ -82,6 +82,13 @@ final class ServerStore {
         hasKey = !key.isEmpty
         customLinks = defaults.dictionary(forKey: Self.linksKey) as? [String: String] ?? [:]
         client = UnraidClient(addresses: config.urls, apiKey: key)
+        #if DEBUG
+        if let demo = ProcessInfo.processInfo.environment["STUURHUT_DEMO"] {
+            self.config = ServerConfig(name: "Testserver", addresses: [demo])
+            hasKey = true
+            client = UnraidClient(addresses: self.config.urls, apiKey: "geheim")
+        }
+        #endif
     }
 
     // MARK: Instellingen
