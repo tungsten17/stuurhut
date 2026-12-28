@@ -113,6 +113,12 @@ if let path = ProcessInfo.processInfo.environment["SCRIPT_OUT"] {
     try! GUIScript.pages.write(toFile: path + "/pages.js", atomically: true, encoding: .utf8)
 }
 check(UnraidPage.parse(#"[{"title":"Docker","path":"/Settings/DockerSettings"},{"title":"x","path":"javascript:alert(1)"},{"title":"x","path":"//evil"}]"#).count == 1, "Unraid-pagina's lezen")
+check(Service.calibre.matches(image("calibre-web-automated", "crocodilestick/calibre-web-automated:latest")) && Service.bindery.matches(image("bindery", "ghcr.io/vavallee/bindery:latest")), "boeken-apps herkennen")
+let media = "/mnt/user/media"
+check(Bindery.ingestPath(library: [(media + "/books/library", "/calibre-library"), (media + "/books/ingest", "/cwa-book-ingest")], bindery: [("/mnt/user/appdata/bindery", "/config"), (media, "/data")]) == "/data/books/ingest", "invoermap voor Bindery bepalen")
+check(Bindery.ingestPath(library: [("/a/ingest", "/cwa-book-ingest")], bindery: [("/a/ing", "/x")]) == nil, "geen gedeelde map")
+let odd = Book(title: "Wat? Een/boek: \"1\"", authors: ["A. B."])
+check(odd.filename(BookFile(format: "EPUB", path: "", size: nil)) == "Wat  Een boek   1  - A. B.epub", "veilige bestandsnaam: \(odd.filename(BookFile(format: "EPUB", path: "", size: nil)))")
 let drives = try! Scrutiny.parse(Data(#"{"data":{"summary":{"a":{"device":{"archived":false,"device_name":"sda","model_name":"SU630","capacity":480103981056,"device_status":0},"smart":{"collector_date":"2026-12-27T23:00:02Z","power_on_hours":4576}},"b":{"device":{"device_name":"nvme0n1","capacity":1,"device_status":2},"smart":{"temp":42}}}},"success":true}"#.utf8))
 check(drives.map(\.name) == ["nvme0n1", "sda"] && !drives[0].isHealthy && drives[0].temperature == 42 && drives[1].age == "6 maanden gebruikt", "schijfgezondheid lezen")
 if let text = ProcessInfo.processInfo.environment["DEMO_HOST"], ProcessInfo.processInfo.environment["DEMO_HOST"] != "" {
@@ -132,6 +138,23 @@ if let text = ProcessInfo.processInfo.environment["DEMO_HOST"], ProcessInfo.proc
     let watching = try await j.playing(), latest = try await j.latest()
     check(watching.count == 1 && watching[0].progress == 0.5 && latest.count > 3, "Jellyfin")
     try await j.control(watching[0].id, "PlayPause"); check(true, "Jellyfin pauzeren")
+    let shelf = CalibreWeb(base: at(8083), user: "martijn", password: "geheim")
+    let first = try await shelf.page(CalibreWeb.all)
+    let b = first.books[0]
+    check(first.books.count == 9 && b.title == "Max Havelaar & meer" && b.author == "Multatuli" && b.number == 1 && b.sortedFiles.map(\.format) == ["EPUB", "PDF"] && b.series == "Klassiekers" && b.seriesIndex == "2", "bibliotheek lezen")
+    let more = try await shelf.page(first.next ?? ""); check(more.books.count == 5 && more.next == nil, "volgende pagina")
+    let hits = try await shelf.search("dracula & co"); check(hits.books.isEmpty, "zoeken in bibliotheek")
+    let dracula = try await shelf.search("dracula"); check(dracula.books.count == 1, "boek gevonden")
+    let file = try await shelf.load(b.sortedFiles[0].path); check(String(decoding: file, as: UTF8.self) == "EPUB 1", "boek downloaden")
+    do { _ = try await shelf.load("http://kwaad.test/x"); check(false, "ander adres") } catch { check(true, "wachtwoord gaat niet naar een ander adres") }
+    do { _ = try await CalibreWeb(base: at(8083), user: "martijn", password: "fout").page(CalibreWeb.all); check(false, "fout") } catch let e as ServiceError { check(e == .unauthorized("Calibre-Web"), "Calibre-Web fout wachtwoord") }
+    let bin = Bindery(base: at(8787), key: "geheim")
+    try await bin.check()
+    let offers = try await bin.search("hobbit"); check(offers.count == 3 && offers[0].detail == "J.R.R. Tolkien · 1937" && offers[1].libraryBookId == 4, "boeken zoeken in Bindery")
+    try await bin.add(offers[0]); try await bin.add(offers[1]); check(true, "boek ophalen, ook als het er al staat")
+    let coming = try await bin.queue(); check(coming.count == 3 && coming[0].fraction == 0.4 && coming[1].hasFailed && coming[2].isDone, "boeken onderweg")
+    let before = try await bin.ingestPath(); try await bin.setIngestPath("/data/books/ingest"); let after = try await bin.ingestPath()
+    check(before.isEmpty && after == "/data/books/ingest", "Bindery aan bibliotheek koppelen")
     let printer = LabelPrinter(base: at(9180))
     let shown = try await printer.preview(Data("%PDF-1.4".utf8), label: 1); check(shown.count == 2 && !shown.image.isEmpty, "labelvoorbeeld")
     let printed = try await printer.print(Data("%PDF-1.4".utf8)); check(printed == 2, "label printen")

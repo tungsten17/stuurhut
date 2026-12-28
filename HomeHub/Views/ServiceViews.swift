@@ -49,11 +49,13 @@ struct ServiceSetupView: View {
         case .homeAssistant: return "Open Home Assistant, klik linksonder op je naam en kies Beveiliging. Maak onderaan een token met lange levensduur. Gebruik een beheerdersaccount."
         case .sonarr, .radarr, .prowlarr: return "Open \(service.title) en ga naar Settings → General. Kopieer daar de API Key."
         case .jellyfin: return "Open Jellyfin en ga naar Beheer → Dashboard → API-sleutels. Maak daar een nieuwe sleutel met de naam HomeHub."
+        case .calibre: return "Gebruik je gewone login van Calibre-Web. De app logt hiermee ook in op de lezer."
+        case .bindery: return "Open Bindery en ga naar Instellingen → Algemeen. Kopieer daar de API-sleutel."
         case .labels, .scrutiny: return ""
         }
     }
     private var secretLabel: String {
-        let base = service == .qbittorrent ? "Wachtwoord of API-sleutel" : [.seerr, .jellyfin, .sonarr, .radarr, .prowlarr].contains(service) ? "API-sleutel" : "Token"
+        let base = service == .qbittorrent ? "Wachtwoord of API-sleutel" : service == .calibre ? "Wachtwoord" : [.seerr, .jellyfin, .sonarr, .radarr, .prowlarr, .bindery].contains(service) ? "API-sleutel" : "Token"
         return services.secrets[service] == nil ? base : "\(base) (leeg = houden)"
     }
     private var canSave: Bool {
@@ -69,7 +71,7 @@ struct ServiceSetupView: View {
                 } header: { Text("Adres") } footer: { Text("Zonder poort gebruikt de app 8123.") }
             }
             Section {
-                if service == .qbittorrent { field("Gebruikersnaam", $user) }
+                if service == .qbittorrent || service == .calibre { field("Gebruikersnaam", $user) }
                 SecureField(secretLabel, text: $secret).textInputAutocapitalization(.never).autocorrectionDisabled()
             } header: { Text("Toegang") } footer: { Text(instructions + " De app bewaart dit in de sleutelhanger van deze iPhone.") }
             if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) } }
@@ -89,7 +91,7 @@ struct ServiceSetupView: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            user = services.qbittorrentUser
+            user = service == .calibre ? services.calibreUser : services.qbittorrentUser
             home = services.homeAssistantAddresses.first ?? ""
             away = services.homeAssistantAddresses.dropFirst().first ?? ""
         }

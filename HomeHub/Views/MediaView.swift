@@ -10,6 +10,7 @@ struct MediaView: View {
                 case .discover: DiscoverView()
                 case .agenda: AgendaView()
                 case .watch: JellyfinView()
+                case .books: BooksView()
                 case .downloads: DownloadsView()
                 case .requests: RequestsView()
                 }

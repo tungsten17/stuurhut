@@ -54,6 +54,8 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownl
     @ObservationIgnored var hidesChrome = false { didSet { applyChrome() } }
     @ObservationIgnored private var site: URL?
     @ObservationIgnored private var didSendLogin = false
+    /// Pagina die na automatisch inloggen alsnog open moet, zoals een boek.
+    @ObservationIgnored private var returnTo: URL?
     @ObservationIgnored private var watcher: Task<Void, Never>?
     @ObservationIgnored private var downloads: [ObjectIdentifier: URL] = [:]
 
@@ -77,6 +79,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownl
         error = nil
         site = url
         didSendLogin = false
+        returnTo = script == nil && path == nil && url.path.count > 1 ? url : nil
         webView.load(URLRequest(url: url))
     }
 
@@ -107,7 +110,12 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownl
                     if self.didSendLogin, self.loginState != .rejected { self.onRejected?() }
                     self.loginState = self.didSendLogin ? .rejected : .needed
                     pause = 2
-                default: self.loginState = .none
+                default:
+                    self.loginState = .none
+                    if self.didSendLogin, let target = self.returnTo {
+                        self.returnTo = nil
+                        if self.webView.url?.absoluteString != target.absoluteString { self.webView.load(URLRequest(url: target)); return }
+                    }
                 }
                 try? await Task.sleep(for: .seconds(pause))
                 if Task.isCancelled { return }

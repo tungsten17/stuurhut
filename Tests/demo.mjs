@@ -3,7 +3,7 @@ import http from 'node:http';
 import { appendFileSync } from 'node:fs';
 const port = Number(process.argv[2] ?? 18080), log = l => appendFileSync('demo.log', l + '\n');
 const label = p => p ? { 'net.unraid.docker.webui': `http://[IP]:[PORT:${p}]` } : {};
-const names = [['sonarr', 8989], ['seerr', 5055], ['scrutiny', 8080, 8082], ['Redis', 0, 6379], ['radarr', 7878], ['qbittorrent', 8080, null, 'container:id-gluetun'], ['prowlarr', 9696], ['jellyfin', 8096], ['homepage', 3000, 3001], ['gluetun', 0, 8080], ['bazarr', 6767], ['wa-qr', 0], ['paperless-ngx', 8000], ['Paperless-AI', 3000], ['flaresolverr', 8191], ['turing-monitor', 0], ['labelprint', 0, 9180], ['ntfy', 0, 8099], ['wa-notify', 0], ['Unraid-MCP', 0, 6970]];
+const names = [['sonarr', 8989], ['seerr', 5055], ['scrutiny', 8080, 8082], ['Redis', 0, 6379], ['radarr', 7878], ['qbittorrent', 8080, null, 'container:id-gluetun'], ['prowlarr', 9696], ['jellyfin', 8096], ['homepage', 3000, 3001], ['gluetun', 0, 8080], ['bazarr', 6767], ['wa-qr', 0], ['paperless-ngx', 8000], ['Paperless-AI', 3000], ['flaresolverr', 8191], ['turing-monitor', 0], ['labelprint', 0, 9180], ['ntfy', 0, 8099], ['calibre-web-automated', 8083], ['bindery', 8787], ['wa-notify', 0], ['Unraid-MCP', 0, 6970]];
 const containers = names.map(([n, ui, pub = ui, mode = 'bridge'], i) => ({ id: `srv:id-${n}`, names: ['/' + n], image: `ghcr.io/linuxserver/${n}:latest`, state: n === 'wa-qr' ? 'EXITED' : 'RUNNING', status: n === 'wa-qr' ? 'Exited (137) 2 hours ago' : 'Up 39 hours', autoStart: n !== 'wa-qr', autoStartOrder: i, autoStartWait: null, labels: label(ui), hostConfig: { networkMode: mode }, ports: pub ? [{ ip: '0.0.0.0', privatePort: ui || pub, publicPort: pub, type: 'TCP' }] : [] }));
 const disk = (id, name, size, used, o = {}) => ({ id, name, device: 'sda', size, status: 'DISK_OK', temp: 40, numErrors: 0, fsSize: String(size), fsFree: size - used, fsUsed: used, ...o });
 const sensor = (id, value) => ({ id, name: id, type: 'CUSTOM', current: { value, unit: 'CELSIUS', status: 'NORMAL' } });
@@ -15,7 +15,7 @@ const answers = {
   ContainerExtras: () => ({ docker: { containers: containers.map(c => ({ id: c.id, iconUrl: { flaresolverr: 'https://raw.githubusercontent.com/FlareSolverr/FlareSolverr/master/resources/flaresolverr_logo.svg', qbittorrent: 'https://raw.githubusercontent.com/linuxserver/docker-templates/master/linuxserver.io/img/qbittorrent-logo.png', 'paperless-ngx': 'https://raw.githubusercontent.com/selfhosters/unRAID-CA-templates/master/templates/img/paperless.png', 'Paperless-AI': 'https://raw.githubusercontent.com/nwithan8/unraid_templates/master/images/paperless-ai-icon.png' }[c.names[0].slice(1)] ?? null, webUiUrl: null, shell: 'sh' })) } }),
   ContainerUpdates: () => ({ docker: { containerUpdateStatuses: names.map(([name]) => ({ name, updateStatus: ['sonarr', 'gluetun'].includes(name) ? 'UPDATE_AVAILABLE' : 'UP_TO_DATE' })) } }),
   ContainerLogs: () => ({ docker: { logs: { lines: Array.from({ length: 80 }, (_, i) => ({ timestamp: '', message: `\u001b[32m[Info]\u001b[0m RssSyncService: regel ${i + 1}, 100 releases verwerkt` })) } } }),
-  ContainerDetails: () => ({ docker: { container: { id: 'x', command: '/init', created: 1, mounts: [{ Source: '/mnt/user/appdata/gluetun', Destination: '/gluetun' }] } } }),
+  ContainerDetails: v => ({ docker: { container: { id: 'x', command: '/init', created: 1, mounts: /calibre/.test(v?.id) ? [{ Source: '/mnt/user/media/books/ingest', Destination: '/cwa-book-ingest' }] : /bindery/.test(v?.id) ? [{ Source: '/mnt/user/media', Destination: '/data' }] : [{ Source: '/mnt/user/appdata/gluetun', Destination: '/gluetun' }] } } }),
   VMs: () => ({ vms: { domains: [{ id: 'srv:vm', name: 'Home Assistant', state: 'RUNNING' }] } }),
   ArrayStatus: () => ({ array: { state: 'STARTED', capacity: { kilobytes: { free: '796120000', used: '156220000', total: '952340000' } }, parityCheckStatus: { status: 'NEVER_RUN', progress: null, speed: null, errors: null, running: false, paused: false }, boot: disk('b', 'flash', 31000000, 1200000, { temp: null }), parities: [], disks: [disk('d', 'disk1', 937000000, 156220000)], caches: [disk('c', 'cache', 976000000, 810000000)] } }),
   Shares: () => ({ shares: ['appdata', 'data', 'domains', 'isos'].map(n => ({ id: n, name: n, comment: '', free: 796120000, used: 0 })) }),
@@ -31,9 +31,9 @@ http.createServer((q, r) => {
     if (path === '/graphql') {
       r.setHeader('content-type', 'application/json');
       if (!b) { r.statusCode = 400; return r.end('{}'); }
-      const { query } = JSON.parse(b), name = query.match(/^\w+ (\w+)/)?.[1];
+      const { query, variables } = JSON.parse(b), name = query.match(/^\w+ (\w+)/)?.[1];
       if (q.headers['x-api-key'] !== 'geheim' || !answers[name]) return r.end('{"errors":[{"message":"x","extensions":{"code":"UNAUTHENTICATED"}}],"data":null}');
-      return r.end(JSON.stringify({ data: answers[name]() }));
+      return r.end(JSON.stringify({ data: answers[name](variables) }));
     }
     if (path === '/login') { if (q.method === 'POST') { log('UNRAID login ' + (/username=root/.test(b) && /password=geheim/.test(b) ? 'goed' : 'FOUT')); r.setHeader('set-cookie', 'in=1; path=/'); r.statusCode = 302; r.setHeader('location', '/Main'); return r.end(); } return html('<form method=post action=/login><input name=username type=text placeholder=Gebruikersnaam><input name=password type=password placeholder=Wachtwoord><button type=submit>Inloggen</button></form>'); }
     if (!/in=1/.test(q.headers.cookie ?? '') && path !== '/') { r.statusCode = 302; r.setHeader('location', '/login'); return r.end(); }
@@ -126,4 +126,36 @@ serve(9180, (q, path, query, body, json, r) => {
   if (!body.startsWith('%PDF')) return json({ ok: false, error: 'geen leesbare pdf' }, 400);
   if (path === '/print') { log('LABEL print ' + body.length); return json({ ok: true, labels: 2, size_mm: [100, 150] }); }
   r.setHeader('content-type', 'image/png'); r.setHeader('X-Labels', '2'); r.end(png);
+});
+
+// Calibre-Web (zelfde opbouw als feed.xml van Calibre-Web-Automated) en Bindery.
+const shelf = [['Max Havelaar &amp; meer', 'Multatuli'], ['De stille kracht', 'Louis Couperus'], ['Dracula', 'Bram Stoker'], ['Pride and Prejudice', 'Jane Austen'], ['Frankenstein', 'Mary Shelley'], ['Moby-Dick', 'Herman Melville'], ['Eline Vere', 'Louis Couperus'], ['The Time Machine', 'H. G. Wells'], ['Camera Obscura', 'Hildebrand'], ['Emma', 'Jane Austen'], ['Walden', 'Henry David Thoreau'], ['De kleine Johannes', 'Frederik van Eeden'], ['Sara Burgerhart', 'Wolff en Deken'], ['Ulysses', 'James Joyce']].map(([t, a], i) => ({ i: i + 1, t, a }));
+const feed = (list, next) => `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:calibre="http://calibre.kovidgoyal.net/2009/metadata"><id>urn:uuid:x</id>
+<link rel="self" href="/opds" type="application/atom+xml"/>${next ? `<link rel="next" title="Next" href="${next}" type="application/atom+xml"/>` : ''}
+<title>Bibliotheek</title><author><name>Calibre-Web</name></author>
+${list.map(b => `<entry><title>${b.t}</title><id>urn:uuid:${b.i}</id><updated>2026-12-28T20:00:00+00:00</updated><author><name>${b.a}</name></author><publisher><name>Uitgever</name></publisher><published>${1850 + b.i}-05-14T00:00:00+00:00</published>${b.i === 1 ? '<calibre:series>Klassiekers</calibre:series><calibre:series_index>2.00</calibre:series_index>' : ''}<summary>Een klassieker.</summary>
+<link type="image/jpeg" href="/opds/cover/${b.i}" rel="http://opds-spec.org/image"/><link type="image/jpeg" href="/opds/cover/${b.i}" rel="http://opds-spec.org/image/thumbnail"/>
+<link rel="http://opds-spec.org/acquisition" href="/opds/download/${b.i}/pdf/" length="2400000" type="application/pdf" title="PDF"/><link rel="http://opds-spec.org/acquisition" href="/opds/download/${b.i}/epub/" length="612000" type="application/epub+zip" title="EPUB"/></entry>`).join('')}</feed>`;
+serve(8083, (q, path, query, body, json, r) => {
+  if (q.headers.authorization !== 'Basic ' + Buffer.from('martijn:geheim').toString('base64')) { r.statusCode = 401; return r.end('Unauthorized Access'); }
+  const xml = s => { r.setHeader('content-type', 'application/atom+xml'); r.end(s); };
+  const m = path.match(/^\/opds\/(cover|download)\/(\d+)/);
+  if (m?.[1] === 'cover') { r.statusCode = 404; return r.end(); }
+  if (m) return r.end('EPUB ' + m[2]);
+  if (path === '/opds/search') return xml(feed(shelf.filter(b => b.t.toLowerCase().includes((query.get('query') ?? '').toLowerCase()))));
+  if (path === '/opds/new') return xml(feed([...shelf].reverse().slice(0, 9)));
+  const from = Number(query.get('offset') ?? 0);
+  xml(feed(shelf.slice(from, from + 9), from + 9 < shelf.length ? `${path}?offset=${from + 9}` : null));
+});
+let ingest = '';
+serve(8787, (q, path, query, body, json) => {
+  if (q.headers['x-api-key'] !== 'geheim') return json({ error: 'unauthorized' }, 401);
+  if (q.method !== 'GET') log(`BINDERY ${q.method} ${path} ${body}`);
+  if (path === '/api/v1/search/book') return json([['OL1', 'The Hobbit', 'J.R.R. Tolkien', '1937-09-21T00:00:00Z'], ['OL2', 'The Annotated Hobbit', 'J.R.R. Tolkien', '1988-01-01T00:00:00Z', 4], ['OL3', 'De Hobbit', 'J.R.R. Tolkien', null]].map(([foreignBookId, title, authorName, releaseDate, libraryBookId]) => ({ id: 0, foreignBookId, title, imageUrl: '', releaseDate, language: 'eng', author: { foreignAuthorId: 'OLA', authorName }, libraryBookId })));
+  if (path === '/api/v1/author/book') return /OL2/.test(body) ? json({ error: 'book already in your library' }, 409) : json({ id: 5 }, 201);
+  if (path === '/api/v1/queue') return json({ items: [{ id: 1, title: 'x', status: 'downloading', percentage: '40%', timeLeft: '3 min', book: { title: 'De ontdekking van de hemel', authorName: 'Harry Mulisch' } }, { id: 2, title: 'Dune.epub', status: 'importFailed', errorMessage: 'bestand niet gevonden' }, { id: 3, title: 'klaar', status: 'imported' }] });
+  if (path === '/api/v1/setting') return json([{ key: 'default.media_type', value: 'ebook' }, { key: 'cwa.ingest_path', value: ingest }]);
+  if (path === '/api/v1/setting/cwa.ingest_path') { ingest = JSON.parse(body).value; return json({}); }
+  json({ version: 'v1.58.0' });
 });

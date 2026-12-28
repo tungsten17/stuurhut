@@ -5,6 +5,7 @@ import SwiftUI
 final class ServicesStore {
     private(set) var secrets: [Service: String] = [:]
     private(set) var qbittorrentUser: String
+    private(set) var calibreUser: String
     private(set) var homeAssistantAddresses: [String]
     /// Het adres van Home Assistant dat nu werkt.
     private(set) var homeAssistantURL: URL?
@@ -17,11 +18,12 @@ final class ServicesStore {
 
     @ObservationIgnored private var torrentClient: QBittorrent?
     @ObservationIgnored private var resolveCount = 0
-    private static let userKey = "qbittorrentUser", haKey = "homeAssistant", loginsKey = "sitesWithLogin"
+    private static let userKey = "qbittorrentUser", calibreKey = "calibreUser", haKey = "homeAssistant", loginsKey = "sitesWithLogin"
 
     init() {
         let defaults = UserDefaults.standard
         qbittorrentUser = defaults.string(forKey: Self.userKey) ?? "admin"
+        calibreUser = defaults.string(forKey: Self.calibreKey) ?? ""
         homeAssistantAddresses = defaults.stringArray(forKey: Self.haKey) ?? []
         for service in Service.allCases { secrets[service] = Keychain.read("service.\(service.rawValue)") }
         for site in defaults.stringArray(forKey: Self.loginsKey) ?? [] {
@@ -30,7 +32,8 @@ final class ServicesStore {
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
         if env["HOMEHUB_DEMO"] != nil {
-            for service in [Service.seerr, .paperless, .jellyfin, .sonarr, .radarr, .prowlarr] { secrets[service] = "geheim" }
+            for service in [Service.seerr, .paperless, .jellyfin, .sonarr, .radarr, .prowlarr, .calibre, .bindery] { secrets[service] = "geheim" }
+            calibreUser = "martijn"
             logins = [SiteLogin.unraid: SiteLogin(user: "root", password: "geheim"), "sonarr": SiteLogin(user: "martijn", password: "geheim"), "prowlarr": SiteLogin(user: "martijn", password: "verkeerd")]
             if let url = env["HOMEHUB_HA"], let token = env["HOMEHUB_HA_TOKEN"] {
                 homeAssistantAddresses = [url]
@@ -81,6 +84,14 @@ final class ServicesStore {
     func jellyfin(_ server: ServerStore) -> Jellyfin? {
         guard let key = secrets[.jellyfin], let url = baseURL(.jellyfin, server) else { return nil }
         return Jellyfin(base: url, key: key)
+    }
+    func calibre(_ server: ServerStore) -> CalibreWeb? {
+        guard let password = secrets[.calibre], let url = baseURL(.calibre, server) else { return nil }
+        return CalibreWeb(base: url, user: calibreUser, password: password)
+    }
+    func bindery(_ server: ServerStore) -> Bindery? {
+        guard let key = secrets[.bindery], let url = baseURL(.bindery, server) else { return nil }
+        return Bindery(base: url, key: key)
     }
     var homeAssistant: HomeAssistant? {
         guard let url = homeAssistantURL, let token = secrets[.homeAssistant] else { return nil }
@@ -138,6 +149,17 @@ final class ServicesStore {
         case .jellyfin:
             guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
             try await Jellyfin(base: url, key: secret).check()
+        case .bindery:
+            guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
+            try await Bindery(base: url, key: secret).check()
+        case .calibre:
+            guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
+            let name = user.trimmingCharacters(in: .whitespaces)
+            _ = try await CalibreWeb(base: url, user: name, password: secret).page(CalibreWeb.all)
+            calibreUser = name
+            UserDefaults.standard.set(name, forKey: Self.calibreKey)
+            // Dezelfde gegevens openen ook de lezer op de webpagina.
+            if let site = server.containers.first(where: service.matches)?.name { _ = saveLogin(SiteLogin(user: name, password: secret), for: site) }
         case .labels, .scrutiny: return
         }
         guard Keychain.write(secret, account: "service.\(service.rawValue)") else {
@@ -187,4 +209,4 @@ final class Router {
     /// Een pdf die via het deelmenu van de iPhone binnenkwam.
     var shared: SharedPDF?
 }
-enum MediaSection: String, CaseIterable { case discover = "Ontdek", agenda = "Agenda", downloads = "Downloads", watch = "Jellyfin", requests = "Aanvragen" }
+enum MediaSection: String, CaseIterable { case discover = "Ontdek", agenda = "Agenda", downloads = "Downloads", watch = "Jellyfin", books = "Boeken", requests = "Aanvragen" }
