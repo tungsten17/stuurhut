@@ -6,7 +6,7 @@ def call(path, data=None, token=None, form=False):
     headers = {"Content-Type": "application/x-www-form-urlencoded" if form else "application/json"}
     if token: headers["Authorization"] = "Bearer " + token
     with urllib.request.urlopen(urllib.request.Request(base + path, body, headers), timeout=30) as r: return json.loads(r.read() or b"null")
-for _ in range(120):
+for _ in range(75):
     try: call("/api/onboarding"); break
     except Exception: time.sleep(2)
 client = base + "/"

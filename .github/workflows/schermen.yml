@@ -20,8 +20,8 @@ jobs:
           mkdir ha
           printf 'frontend:\nconfig:\nsystem_log:\nsun:\nrepairs:\nbackup:\nscript:\nscene:\nautomation:\n  - {alias: Lampen aan bij zonsondergang, id: a1, trigger: [{platform: sun, event: sunset}], action: []}\n  - {alias: Wasmachine klaar, id: a2, trigger: [{platform: sun, event: sunrise}], action: []}\n' > ha/configuration.yaml
           pip install -q homeassistant==2026.12.3
-          nohup hass -c ha > hass.log 2>&1 &
-          python Tests/ha-setup.py http://127.0.0.1:8123 ha.token || { tail -60 hass.log; exit 1; }
+          (PYTHONUNBUFFERED=1 python -m homeassistant -c "$PWD/ha" -v > hass.log 2>&1; echo "gestopt: $?" >> hass.log) &
+          python Tests/ha-setup.py http://127.0.0.1:8123 ha.token || { echo LOGBEGIN; grep -vE "DEBUG" hass.log | tail -40 | cut -c1-300; tail -3 hass.log; pgrep -fl homeassistant; exit 1; }
       - name: Bouwen
         run: |
           xcodebuild build -project Stuurhut.xcodeproj -target Stuurhut -configuration Debug -sdk iphonesimulator \

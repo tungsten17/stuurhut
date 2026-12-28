@@ -56,7 +56,7 @@ struct HomeAssistantView: View {
                     Button("Opnieuw verbinden") { Task { await services.resolveHomeAssistant() } }
                 }
             } else if let error { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
-            Section {
+            if !services.homeAssistantUnreachable { Section {
                 HStack {
                     StateBadge(text: config == nil ? "Verbinden…" : "Verbonden", color: config == nil ? .gray : .green)
                     Spacer()
