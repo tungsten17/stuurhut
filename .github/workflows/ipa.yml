@@ -1,0 +1,40 @@
+name: IPA bouwen
+on:
+  push:
+    branches: [main]
+    paths: ['Stuurhut/**', 'Stuurhut.xcodeproj/**', 'Info.plist', '.github/workflows/ipa.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ipa
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bouwen
+        run: |
+          set -o pipefail
+          xcodebuild build -project Stuurhut.xcodeproj -target Stuurhut -configuration Release -sdk iphoneos \
+            SYMROOT="$PWD/build" CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build.log | grep -E "error:|warning: .*Stuurhut|BUILD" || { grep -E "error" build.log | head -40; exit 1; }
+      - name: IPA maken
+        run: |
+          mkdir Payload
+          cp -R build/Release-iphoneos/Stuurhut.app Payload/
+          test -f Payload/Stuurhut.app/Stuurhut
+          plutil -p Payload/Stuurhut.app/Info.plist
+          zip -qry Stuurhut.ipa Payload
+          ls -la Stuurhut.ipa
+      - name: Fouten melden
+        if: failure()
+        run: grep -E "error:" build.log | sort -u | head -40 | sed 's/^/::error::/' || true
+      - name: Klaarzetten als download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete nieuwste --yes --cleanup-tag || true
+          gh release create nieuwste Stuurhut.ipa --target "$GITHUB_SHA" --title "Stuurhut (build ${{ github.run_number }})" --notes "Niet-ondertekende IPA. Installeer met je sideload-app."

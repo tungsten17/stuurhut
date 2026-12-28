@@ -1,0 +1,152 @@
+import Foundation
+
+enum Format {
+    static func bytes(_ value: Double) -> String {
+        let units = ["B", "kB", "MB", "GB", "TB", "PB"]
+        var v = max(value, 0), i = 0
+        while v >= 1000, i < units.count - 1 { v /= 1000; i += 1 }
+        let digits = i == 0 || v >= 100 ? 0 : 1
+        return String(format: "%.\(digits)f", v).replacingOccurrences(of: ".", with: ",") + " " + units[i]
+    }
+    static func kilobytes(_ value: Double) -> String { bytes(value * 1024) }
+    static func percent(_ value: Double) -> String { "\(Int(value.rounded()))%" }
+
+    static func date(_ iso: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: iso) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: iso)
+    }
+    static func uptime(since iso: String?, now: Date = Date()) -> String? {
+        guard let iso, let start = date(iso) else { return nil }
+        let minutes = Int(now.timeIntervalSince(start) / 60)
+        guard minutes >= 0 else { return nil }
+        let d = minutes / 1440, h = minutes % 1440 / 60, m = minutes % 60
+        if d > 0 { return d == 1 ? "1 dag, \(h) uur" : "\(d) dagen, \(h) uur" }
+        return h > 0 ? "\(h) uur, \(m) min" : "\(m) min"
+    }
+    /// Verwijdert kleurcodes en andere stuurtekens uit logregels.
+    static func plain(_ text: String) -> String {
+        text.replacingOccurrences(of: "\u{1B}\\[[0-9;?]*[A-Za-z]", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\r", with: "")
+    }
+}
+
+struct ServerConfig: Codable, Equatable, Sendable {
+    var name: String
+    var addresses: [String]
+
+    var urls: [URL] { addresses.compactMap(Self.normalize) }
+
+    static func normalize(_ input: String) -> URL? {
+        var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        if !text.lowercased().hasPrefix("http://"), !text.lowercased().hasPrefix("https://") { text = "http://" + text }
+        guard var parts = URLComponents(string: text), let host = parts.host, !host.isEmpty else { return nil }
+        parts.path = ""
+        parts.query = nil
+        parts.fragment = nil
+        return parts.url
+    }
+
+    /// Waar zit dit adres? Voor de aanduiding in beeld en de waarschuwing bij onversleuteld verkeer.
+    enum Kind { case lan, tailscale, internet }
+    static func kind(of url: URL) -> Kind {
+        let host = (url.host ?? "").lowercased()
+        if host.hasSuffix(".ts.net") { return .tailscale }
+        if host == "localhost" || host.hasSuffix(".local") || host.hasSuffix(".lan") || !host.contains(".") { return .lan }
+        let p = host.split(separator: ".").compactMap { Int($0) }
+        guard p.count == 4 else { return .internet }
+        if p[0] == 100, (64...127).contains(p[1]) { return .tailscale }
+        if p[0] == 10 || p[0] == 127 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && (16...31).contains(p[1])) { return .lan }
+        return .internet
+    }
+}
+
+/// Bepaalt welk adres hoort bij de webpagina van een container.
+enum WebLink {
+    static let webUILabel = "net.unraid.docker.webui"
+    private static let notWeb: Set<Int> = [22, 53, 1883, 3306, 5432, 6379, 27017]
+
+    static func url(for container: Container, all: [Container], apiURL: String?, custom: String?, server: URL) -> URL? {
+        guard let host = server.host else { return nil }
+        if let custom = custom?.trimmingCharacters(in: .whitespaces), !custom.isEmpty {
+            if let port = Int(custom) { return URL(string: "http://\(host):\(port)") }
+            return URL(string: custom.contains("://") ? custom : "http://" + custom)
+        }
+        let mode = container.hostConfig?.networkMode ?? "bridge"
+        let ownAddress = ["br", "eth", "bond", "macvlan", "ipvlan"].contains { mode.hasPrefix($0) } && mode != "bridge"
+        if ownAddress, let apiURL, let url = URL(string: apiURL) { return url }
+
+        // Deelt deze container het netwerk van een andere (zoals een VPN)? Dan staan de poorten daar.
+        var ports = container.ports
+        if mode.hasPrefix("container:") {
+            let id = String(mode.dropFirst("container:".count))
+            ports = all.first { $0.dockerID == id || $0.name == id }?.ports ?? []
+        }
+        if let template = container.labels?[webUILabel]?.text, !template.isEmpty,
+           let url = resolve(template, host: host, ports: ports) { return url }
+        if let apiURL, var parts = URLComponents(string: apiURL), let old = parts.host {
+            if URL(string: "http://\(old)").map({ ServerConfig.kind(of: $0) != .internet }) ?? false { parts.host = host }
+            return parts.url
+        }
+        let port = ports.filter { $0.type == "TCP" }.compactMap(\.publicPort).filter { !notWeb.contains($0) }.min()
+        return port.flatMap { URL(string: "http://\(host):\($0)") }
+    }
+
+    static func resolve(_ template: String, host: String, ports: [Container.Port]) -> URL? {
+        var text = template.replacingOccurrences(of: "[IP]", with: host)
+        while let range = text.range(of: #"\[PORT:\d+\]"#, options: .regularExpression) {
+            let inner = Int(text[range].dropFirst(6).dropLast()) ?? 0
+            let outer = ports.first { $0.privatePort == inner && $0.type == "TCP" && $0.publicPort != nil }?.publicPort ?? inner
+            text.replaceSubrange(range, with: String(outer))
+        }
+        return URL(string: text)
+    }
+}
+
+/// JavaScript voor de Unraid-webinterface. Draait pas als je daar bent ingelogd.
+enum GUIScript {
+    static let isLoggedIn = "typeof csrf_token !== 'undefined' && csrf_token !== '' && typeof openTerminal === 'function'"
+
+    static func literal(_ text: String) -> String {
+        let data = (try? JSONEncoder().encode([text])) ?? Data("[\"\"]".utf8)
+        return String(String(decoding: data, as: UTF8.self).dropFirst().dropLast())
+    }
+    static func terminal() -> String { open(tag: "ttyd", name: "", more: "", path: "/webterminal/ttyd/") }
+    static func console(container: String, shell: String) -> String {
+        let name = container.replacingOccurrences(of: "[ #]", with: "_", options: .regularExpression)
+        return open(tag: "docker", name: name, more: shell, path: "/logterminal/\(name)/")
+    }
+    private static func open(tag: String, name: String, more: String, path: String) -> String {
+        """
+        (function(){
+          var q = new URLSearchParams({tag: \(literal(tag)), name: \(literal(name)), more: \(literal(more))});
+          fetch('/webGui/include/OpenTerminal.php?' + q.toString(), {credentials: 'same-origin'})
+            .then(function(){ setTimeout(function(){ window.location.href = \(literal(path)); }, 400); });
+        })(); true
+        """
+    }
+    static func power(_ command: String) -> String {
+        """
+        (function(){
+          var f = document.createElement('form');
+          f.method = 'POST'; f.action = '/webGui/include/Boot.php';
+          [['cmd', \(literal(command))], ['csrf_token', csrf_token]].forEach(function(p){
+            var i = document.createElement('input'); i.type = 'hidden'; i.name = p[0]; i.value = p[1]; f.appendChild(i);
+          });
+          document.body.appendChild(f); HTMLFormElement.prototype.submit.call(f);
+        })(); true
+        """
+    }
+    static func key(_ sequence: String) -> String {
+        """
+        (function(){ var t = window.term; if (!t) return;
+          if (typeof t.input === 'function') t.input(\(literal(sequence)), true);
+          else if (t._core && t._core.coreService) t._core.coreService.triggerDataEvent(\(literal(sequence)), true);
+          t.focus();
+        })(); true
+        """
+    }
+}

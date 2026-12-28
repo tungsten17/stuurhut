@@ -1,0 +1,7 @@
+build/
+build.log
+Payload/
+*.ipa
+node_modules/
+xcuserdata/
+.DS_Store

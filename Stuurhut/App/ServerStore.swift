@@ -1,0 +1,336 @@
+import SwiftUI
+
+struct AppAlert: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+}
+
+enum ContainerAction: String {
+    case start, stop, restart, pause, unpause, update
+
+    var query: String {
+        switch self {
+        case .start: return Q.startContainer
+        case .stop: return Q.stopContainer
+        case .restart: return Q.restartContainer
+        case .pause: return Q.pauseContainer
+        case .unpause: return Q.unpauseContainer
+        case .update: return Q.updateContainer
+        }
+    }
+}
+
+enum VMAction {
+    case start, stop, pause, resume, reboot, forceStop, reset
+    var query: String {
+        switch self {
+        case .start: return Q.startVM
+        case .stop: return Q.stopVM
+        case .pause: return Q.pauseVM
+        case .resume: return Q.resumeVM
+        case .reboot: return Q.rebootVM
+        case .forceStop: return Q.forceStopVM
+        case .reset: return Q.resetVM
+        }
+    }
+}
+
+/// De actuele toestand van de server, gedeeld door alle schermen.
+@MainActor @Observable
+final class ServerStore {
+    // Instellingen
+    private(set) var config: ServerConfig
+    private(set) var hasKey: Bool
+    private(set) var customLinks: [String: String]
+    var isConfigured: Bool { hasKey && !config.urls.isEmpty }
+
+    // Verbinding
+    private(set) var address: URL?
+    private(set) var connectionError: String?
+    var alert: AppAlert?
+
+    // Gegevens
+    private(set) var system: SystemInfo?
+    private(set) var metrics: Metrics?
+    private(set) var cpuHistory: [Double] = []
+    private(set) var sensors: [Sensor] = []
+    private(set) var containers: [Container] = []
+    private(set) var containersError: String?
+    private(set) var extras: [String: ContainerExtras] = [:]
+    private(set) var updates: [String: String] = [:]
+    private(set) var stats: [String: ContainerStats] = [:]
+    private(set) var vms: [VirtualMachine] = []
+    private(set) var vmsError: String?
+    private(set) var array: StorageArray?
+    private(set) var arrayError: String?
+    private(set) var shares: [Share] = []
+    private(set) var unread: NotificationCountReply.Counts?
+    /// Namen van containers en ID's van VM's waar nu een actie op loopt.
+    private(set) var busy: Set<String> = []
+
+    @ObservationIgnored private var client: UnraidClient
+
+    private static let configKey = "server", linksKey = "customLinks", keyAccount = "apiKey"
+
+    init() {
+        let defaults = UserDefaults.standard
+        let saved = defaults.data(forKey: Self.configKey).flatMap { try? JSONDecoder().decode(ServerConfig.self, from: $0) }
+        let config = saved ?? ServerConfig(name: "Mijn server", addresses: [])
+        let key = Keychain.read(Self.keyAccount) ?? ""
+        self.config = config
+        hasKey = !key.isEmpty
+        customLinks = defaults.dictionary(forKey: Self.linksKey) as? [String: String] ?? [:]
+        client = UnraidClient(addresses: config.urls, apiKey: key)
+    }
+
+    // MARK: Instellingen
+
+    /// Test de gegevens en bewaart ze pas als ze werken. Een lege sleutel betekent: houd de huidige.
+    func save(_ new: ServerConfig, key: String) async throws {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let useKey = trimmed.isEmpty ? (Keychain.read(Self.keyAccount) ?? "") : trimmed
+        guard !new.urls.isEmpty, !useKey.isEmpty else { throw APIError.notConfigured }
+        let candidate = UnraidClient(addresses: new.urls, apiKey: useKey)
+        let reply: SystemReply = try await candidate.run(Operation(query: Q.system))
+        guard Keychain.write(useKey, account: Self.keyAccount) else {
+            throw APIError.server("De sleutel kon niet veilig worden bewaard op deze iPhone.")
+        }
+        UserDefaults.standard.set(try JSONEncoder().encode(new), forKey: Self.configKey)
+        clear()
+        client = candidate
+        config = new
+        system = reply.info
+        address = await candidate.currentAddress()
+        hasKey = true
+    }
+
+    func forget() {
+        Keychain.write(nil, account: Self.keyAccount)
+        UserDefaults.standard.removeObject(forKey: Self.configKey)
+        UserDefaults.standard.removeObject(forKey: Self.linksKey)
+        clear()
+        customLinks = [:]
+        config = ServerConfig(name: "Mijn server", addresses: [])
+        client = UnraidClient(addresses: [], apiKey: "")
+        hasKey = false
+    }
+
+    private func clear() {
+        system = nil; metrics = nil; cpuHistory = []; sensors = []; containers = []; extras = [:]; updates = [:]
+        stats = [:]; vms = []; array = nil; shares = []; unread = nil; address = nil
+        connectionError = nil; containersError = nil; vmsError = nil; arrayError = nil
+    }
+
+    func setCustomLink(_ link: String, for name: String) {
+        let text = link.trimmingCharacters(in: .whitespaces)
+        customLinks[name] = text.isEmpty ? nil : text
+        UserDefaults.standard.set(customLinks, forKey: Self.linksKey)
+    }
+
+    // MARK: Ophalen
+
+    func fetch<T: Decodable & Sendable>(_ query: String, _ variables: [String: JSONValue] = [:], timeout: TimeInterval = 20) async throws -> T {
+        let client = self.client
+        do {
+            let reply: T = try await client.run(Operation(query: query, variables: variables, timeout: timeout))
+            address = await client.currentAddress()
+            connectionError = nil
+            return reply
+        } catch let error as APIError {
+            if error == .unreachable || error == .unauthorized {
+                connectionError = error.localizedDescription
+                if error == .unreachable { address = nil }
+            }
+            throw error
+        }
+    }
+
+    /// Na terugkeer in de app kan het netwerk anders zijn: zoek opnieuw het juiste adres.
+    func reconnect() async {
+        guard isConfigured else { return }
+        do {
+            address = try await client.resolve(force: true)
+            connectionError = nil
+        } catch is CancellationError {
+        } catch {
+            address = nil
+            connectionError = error.localizedDescription
+        }
+    }
+
+    func loadSystem() async {
+        if let reply: SystemReply = try? await fetch(Q.system) { system = reply.info }
+    }
+
+    func loadMetrics() async {
+        guard let reply: MetricsReply = try? await fetch(Q.metrics) else { return }
+        metrics = reply.metrics
+        if let cpu = reply.metrics.cpu?.percentTotal {
+            cpuHistory.append(cpu)
+            if cpuHistory.count > 40 { cpuHistory.removeFirst(cpuHistory.count - 40) }
+        }
+    }
+
+    func loadTemperatures() async {
+        guard let reply: TemperatureReply = try? await fetch(Q.temperature) else { return }
+        sensors = reply.metrics.temperature?.sensors.filter(\.isPlausible) ?? []
+    }
+
+    var processorTemperature: Sensor? { sensors.first(where: \.isProcessor) ?? sensors.max { $0.current.value < $1.current.value } }
+
+    func loadContainers() async {
+        do {
+            let reply: DockerReply<ContainerList> = try await fetch(Q.containers)
+            containers = reply.docker.containers.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            containersError = nil
+        } catch let error as APIError {
+            containersError = error.localizedDescription
+        } catch {}
+    }
+
+    /// Aanvullende gegevens. De app werkt ook als deze niet beschikbaar zijn.
+    func loadContainerExtras() async {
+        if let reply: DockerReply<ContainerExtrasList> = try? await fetch(Q.containerExtras) {
+            extras = Dictionary(reply.docker.containers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        }
+        if let reply: DockerReply<UpdateStatusList> = try? await fetch(Q.containerUpdates) {
+            updates = Dictionary(reply.docker.containerUpdateStatuses.map { ($0.name, $0.updateStatus) }, uniquingKeysWith: { a, _ in a })
+        }
+    }
+
+    func checkForUpdates() async {
+        do {
+            let _: Ignored = try await fetch(Q.refreshDigests, timeout: 180)
+            await loadContainerExtras()
+        } catch { show("Controleren op updates lukt niet", error) }
+    }
+
+    func followStats() async {
+        guard let base = try? await client.resolve() else { return }
+        for await item in StatsStream.updates(base: base, apiKey: client.apiKey) { stats[item.dockerID] = item }
+    }
+
+    func loadVMs() async {
+        do {
+            let reply: VMReply = try await fetch(Q.vms)
+            vms = (reply.vms.domains ?? []).sorted { $0.title < $1.title }
+            vmsError = nil
+        } catch let error as APIError {
+            vmsError = error.localizedDescription
+        } catch {}
+    }
+
+    func loadArray() async {
+        do {
+            let reply: ArrayReply = try await fetch(Q.array)
+            array = reply.array
+            arrayError = nil
+        } catch let error as APIError {
+            arrayError = error.localizedDescription
+        } catch {}
+    }
+
+    func loadShares() async {
+        if let reply: SharesReply = try? await fetch(Q.shares) {
+            shares = reply.shares.sorted { ($0.name ?? "") < ($1.name ?? "") }
+        }
+    }
+
+    func loadUnread() async {
+        if let reply: NotificationCountReply = try? await fetch(Q.notificationCount) { unread = reply.notifications.overview.unread }
+    }
+
+    // MARK: Containers
+
+    func container(named name: String) -> Container? { containers.first { $0.name == name } }
+    func hasUpdate(_ c: Container) -> Bool { ["UPDATE_AVAILABLE", "REBUILD_READY"].contains(updates[c.name] ?? "") }
+    var updatable: [Container] { containers.filter(hasUpdate) }
+
+    /// Containers die het netwerk van deze container gebruiken en dus mee uitvallen.
+    func dependents(of c: Container) -> [Container] {
+        containers.filter { $0.hostConfig?.networkMode == "container:\(c.dockerID)" || $0.hostConfig?.networkMode == "container:\(c.name)" }
+    }
+
+    func webURL(for c: Container) -> URL? {
+        guard let server = address ?? config.urls.first else { return nil }
+        return WebLink.url(for: c, all: containers, apiURL: extras[c.apiID]?.webUiUrl, custom: customLinks[c.name], server: server)
+    }
+
+    var webApps: [Container] { containers.filter { $0.isRunning && webURL(for: $0) != nil } }
+
+    func perform(_ action: ContainerAction, on c: Container) async {
+        guard !busy.contains(c.name) else { return }
+        busy.insert(c.name)
+        defer { busy.remove(c.name) }
+        do {
+            let _: Ignored = try await fetch(action.query, ["id": .string(c.apiID)], timeout: action == .update ? 900 : 60)
+        } catch { show(c.name, error) }
+        await loadContainers()
+        if action == .update { await loadContainerExtras() }
+    }
+
+    func updateAll() async {
+        let list = updatable
+        guard !list.isEmpty else { return }
+        let names = Set(list.map(\.name))
+        busy.formUnion(names)
+        defer { busy.subtract(names) }
+        do {
+            let _: Ignored = try await fetch(Q.updateContainers, ["ids": .array(list.map { .string($0.apiID) })], timeout: 1500)
+        } catch { show("Updates", error) }
+        await loadContainers()
+        await loadContainerExtras()
+    }
+
+    func setAutostart(_ on: Bool, for c: Container) async {
+        busy.insert(c.name)
+        defer { busy.remove(c.name) }
+        do {
+            // Eerst verversen: Unraid vervangt de hele lijst, dus die moet actueel en compleet zijn.
+            let fresh: DockerReply<ContainerList> = try await fetch(Q.containers)
+            let entries = AutostartPlan.entries(fresh.docker.containers, changing: c.name, to: on)
+            let _: Ignored = try await fetch(Q.autostart, ["entries": entries])
+        } catch { show(c.name, error) }
+        await loadContainers()
+    }
+
+    func remove(_ c: Container, withImage: Bool) async -> Bool {
+        busy.insert(c.name)
+        defer { busy.remove(c.name) }
+        do {
+            let _: Ignored = try await fetch(Q.removeContainer, ["id": .string(c.apiID), "withImage": .bool(withImage)], timeout: 120)
+            await loadContainers()
+            return true
+        } catch {
+            show(c.name, error)
+            await loadContainers()
+            return false
+        }
+    }
+
+    // MARK: VM's, opslag en meldingen
+
+    func perform(_ action: VMAction, on vm: VirtualMachine) async {
+        guard !busy.contains(vm.id) else { return }
+        busy.insert(vm.id)
+        defer { busy.remove(vm.id) }
+        do { let _: Ignored = try await fetch(action.query, ["id": .string(vm.id)], timeout: 60) }
+        catch { show(vm.title, error) }
+        await loadVMs()
+    }
+
+    func runArray(_ query: String, _ variables: [String: JSONValue] = [:]) async {
+        guard !busy.contains("array") else { return }
+        busy.insert("array")
+        defer { busy.remove("array") }
+        do { let _: Ignored = try await fetch(query, variables, timeout: 180) }
+        catch { show("Opslag", error) }
+        await loadArray()
+    }
+
+    func show(_ title: String, _ error: Error) {
+        if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+        alert = AppAlert(title: title, message: error.localizedDescription)
+    }
+}
