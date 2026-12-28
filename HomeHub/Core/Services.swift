@@ -61,12 +61,18 @@ enum ServiceError: LocalizedError, Equatable {
 }
 
 #if !canImport(FoundationNetworking)
-/// Na een geweigerde login stuurt iOS het verzoek uit zichzelf nog eens. Dat telt op de server als extra foute poging, dus dat houden we tegen.
-private final class NoSecondTry: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    static let shared = NoSecondTry()
+/// Na een geweigerde login stuurt iOS het verzoek uit zichzelf nog eens. Dat telt op de server als extra foute poging,
+/// dus we breken het af en onthouden dat de login geweigerd is.
+private final class LoginGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var refused = false
+    var wasRefused: Bool { lock.lock(); defer { lock.unlock() }; return refused }
     func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        let isLogin = [NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest].contains(challenge.protectionSpace.authenticationMethod)
-        completionHandler(isLogin ? .rejectProtectionSpace : .performDefaultHandling, nil)
+        guard [NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest].contains(challenge.protectionSpace.authenticationMethod) else {
+            return completionHandler(.performDefaultHandling, nil)
+        }
+        lock.lock(); refused = true; lock.unlock()
+        completionHandler(.cancelAuthenticationChallenge, nil)
     }
 }
 #endif
@@ -104,7 +110,9 @@ enum HTTP {
             #if canImport(FoundationNetworking)
             (data, response) = try await Net.session.data(for: request)
             #else
-            (data, response) = try await Net.session.data(for: request, delegate: NoSecondTry.shared)
+            let login = LoginGuard()
+            do { (data, response) = try await Net.session.data(for: request, delegate: login) }
+            catch { if login.wasRefused { throw ServiceError.unauthorized(service) }; throw error }
             #endif
         }
         catch let error as URLError {
