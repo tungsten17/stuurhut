@@ -65,7 +65,7 @@ struct ContainerIcon: View {
                 shape.fill(Color("IconTile"))
                 Image(uiImage: image).resizable().interpolation(.high).scaledToFit().padding(size * 0.15)
             } else {
-                shape.fill(Color.accentColor.gradient)
+                shape.fill(Color(red: 0, green: 0.43, blue: 0.46).gradient)
                 Image(systemName: AppIcons.symbol(for: container)).font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
             }
         }
@@ -100,7 +100,7 @@ struct RowLabel: View {
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             if opensPage {
                 Spacer(minLength: 8)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel)).accessibilityHidden(true)
             }
         }
         .contentShape(Rectangle())
