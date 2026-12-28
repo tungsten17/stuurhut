@@ -8,6 +8,8 @@ struct MediaView: View {
             Group {
                 switch router.mediaSection {
                 case .discover: DiscoverView()
+                case .agenda: AgendaView()
+                case .watch: JellyfinView()
                 case .downloads: DownloadsView()
                 case .requests: RequestsView()
                 }
@@ -371,7 +373,7 @@ private struct DownloadsView: View {
                     Button { showAdd = true } label: { Label("Voeg toe", systemImage: "plus") }
                 }
             }
-            .sheet(isPresented: $showAdd) { NavigationStack { AddTorrentView { await load() } } }
+            .sheet(isPresented: $showAdd) { NavigationStack { AddTorrentView { await load() } }.lockable() }
             .confirmationDialog("Download verwijderen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                                 titleVisibility: .visible, presenting: deleting) { t in
                 Button("Verwijder uit de lijst") { act { try await $0.delete(t.hash, withFiles: false) } }

@@ -65,7 +65,7 @@ struct DockerView: View {
                 }
             }
             .refreshable { await store.loadContainers(); await store.loadContainerExtras() }
-            .fullScreenCover(item: $web) { WebScreen(target: $0) }
+            .navigationDestination(item: $web) { WebScreen(target: $0) }
             .stopConfirmation($stopping, store: store)
             .confirmationDialog("Alle updates installeren?", isPresented: $confirmUpdateAll, titleVisibility: .visible) {
                 Button("Installeer updates") { Task { await store.updateAll() } }
@@ -95,7 +95,7 @@ struct DockerView: View {
                 if store.busy.contains(c.name) { ProgressView() }
                 else if c.isRunning, let url = store.webURL(for: c) {
                     Button { web = WebTarget(title: c.name, url: url) } label: {
-                        Image(systemName: "safari").font(.title3).frame(width: 40, height: 40)
+                        Image(systemName: "macwindow").font(.title3).frame(width: 40, height: 40)
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Open \(c.name)")
@@ -153,8 +153,8 @@ struct ContainerView: View {
         }
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(item: $web) { WebScreen(target: $0) }
-        .fullScreenCover(item: $gui) { GUIScreen(task: $0) }
+        .navigationDestination(item: $web) { WebScreen(target: $0) }
+        .navigationDestination(item: $gui) { GUIScreen(task: $0) }
         .stopConfirmation($stopping, store: store)
         .task { await poll(every: 6) { await store.loadContainers() } }
         .task { await store.followStats() }
@@ -180,7 +180,7 @@ struct ContainerView: View {
                                 Text("Open app").font(.body.weight(.semibold))
                                 Text(url.absoluteString).font(.caption).foregroundStyle(.secondary)
                             }
-                        } icon: { Image(systemName: "safari") }
+                        } icon: { Image(systemName: "macwindow") }
                     }
                     .contextMenu {
                         Link(destination: url) { Label("Open in Safari", systemImage: "safari") }

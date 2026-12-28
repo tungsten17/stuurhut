@@ -153,3 +153,93 @@ enum GUIScript {
         """
     }
 }
+
+/// Gebruikersnaam en wachtwoord van een webpagina, om automatisch in te loggen.
+struct SiteLogin: Codable, Equatable, Sendable {
+    var user, password: String
+    /// Naam waaronder de login van de Unraid-webinterface wordt bewaard. Containers gebruiken hun eigen naam.
+    static let unraid = "unraid:webinterface"
+
+    /// Alleen op precies hetzelfde adres mag de app een wachtwoord invullen.
+    static func isSameSite(_ a: URL?, _ b: URL?) -> Bool {
+        guard let a, let b, let host = a.host?.lowercased(), host == b.host?.lowercased(), let scheme = a.scheme?.lowercased(), scheme == b.scheme?.lowercased() else { return false }
+        let standard = scheme == "https" ? 443 : 80
+        return (a.port ?? standard) == (b.port ?? standard)
+    }
+}
+
+/// JavaScript dat een inlogformulier herkent en invult.
+enum LoginScript {
+    /// Geeft "none" (geen formulier), "form" (formulier gevonden) of "sent" (ingevuld en verstuurd).
+    static func run(_ login: SiteLogin?, on site: URL) -> String {
+        """
+        (function(login, origin){
+          if (location.origin !== origin) return 'none';
+          var where = (location.pathname + location.hash).toLowerCase();
+          if (!/\\/(login|signin|sign-in|auth)\\b/.test(where) && where !== '/') return 'none';
+          var seen = function(e){ return !e.disabled && e.getClientRects().length > 0; };
+          var all = function(q, root){ return Array.prototype.slice.call(root.querySelectorAll(q)).filter(seen); };
+          var pw = all('input[type=password]', document);
+          if (!pw.length) { var other = all('.btnManual', document)[0]; if (other) other.click(); return 'none'; }
+          if (pw.length !== 1 || pw[0].autocomplete === 'new-password') return 'none';
+          var box = pw[0].form || document.body;
+          var names = all('input[type=text],input[type=email],input:not([type])', box);
+          if (names.length > 1) return 'none';
+          if (!login) return 'form';
+          var set = function(e, value){
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, value);
+            ['input', 'change'].forEach(function(n){ e.dispatchEvent(new Event(n, {bubbles: true})); });
+          };
+          if (names[0]) set(names[0], login[0]);
+          set(pw[0], login[1]);
+          all('input[type=checkbox]', box).forEach(function(c){ if (/remember/i.test(c.name + c.id + c.className) && !c.checked) c.click(); });
+          setTimeout(function(){
+            var go = all('button[type=submit],input[type=submit]', box)[0] || all('button:not([type=button])', box)[0];
+            if (go) go.click(); else if (pw[0].form) pw[0].form.requestSubmit();
+          }, 250);
+          return 'sent';
+        })(\(login.map { "[\(GUIScript.literal($0.user)), \(GUIScript.literal($0.password))]" } ?? "null"), \(GUIScript.literal(origin(site))))
+        """
+    }
+    /// Zoals de browser het adres van een site schrijft: zonder pad en zonder standaardpoort.
+    static func origin(_ url: URL) -> String {
+        let scheme = url.scheme?.lowercased() ?? "http", host = url.host?.lowercased() ?? ""
+        guard let port = url.port, port != (scheme == "https" ? 443 : 80) else { return "\(scheme)://\(host)" }
+        return "\(scheme)://\(host):\(port)"
+    }
+}
+
+/// Een pagina uit de Unraid-webinterface.
+struct UnraidPage: Codable, Equatable, Identifiable, Sendable {
+    let title, path: String
+    var id: String { path }
+
+    static func parse(_ json: String) -> [UnraidPage] {
+        let all = (try? JSONDecoder().decode([UnraidPage].self, from: Data(json.utf8))) ?? []
+        return all.filter { $0.path.hasPrefix("/") && !$0.path.hasPrefix("//") && !$0.title.isEmpty }
+    }
+}
+
+extension GUIScript {
+    /// Alle tegels op de pagina's Settings en Tools, inclusief die van plugins.
+    static let pages = """
+    JSON.stringify(Array.prototype.map.call(document.querySelectorAll('.Panel a[href]'), function(a){
+      return {path: a.getAttribute('href'), title: (a.querySelector('.PanelText') || a).textContent.trim()};
+    }))
+    """
+    /// Haalt de kop, het menu en de voettekst van Unraid weg; de app heeft zijn eigen navigatie.
+    static func chrome(hidden: Bool) -> String {
+        """
+        (function(){
+          var id = 'homehub-stijl', old = document.getElementById(id);
+          if (old) old.remove();
+          if (!\(hidden)) return;
+          var s = document.createElement('style'); s.id = id;
+          s.textContent = '#header,#menu,#footer,.back_to_top{display:none!important}' +
+            '#displaybox,.Theme--sidebar #displaybox{padding:12px 12px 32px!important;margin:0!important;max-width:none!important}' +
+            'body{padding-top:0!important}';
+          (document.head || document.documentElement).appendChild(s);
+        })(); true
+        """
+    }
+}

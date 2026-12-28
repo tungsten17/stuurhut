@@ -44,6 +44,7 @@ jobs:
         run: |
           xcodebuild build -project HomeHub.xcodeproj -target HomeHub -configuration Debug -sdk iphonesimulator \
             SYMROOT="$PWD/build" FRAMEWORK_SEARCH_PATHS="$PWD/framework" OTHER_LDFLAGS="-framework TailscaleKit" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=arm64 > build.log 2>&1 || { grep error: build.log | sort -u; exit 1; }
+          grep warning: build.log | sort -u | head -30
       - name: Schermen
         run: |
           node Tests/demo.mjs 18080 & 
@@ -60,7 +61,9 @@ jobs:
           shot media 04-ontdek 9; shot mediadetail 05-detail 9; shot downloads 06-downloads 8; shot requests 07-aanvragen 8
           shot ha 08-ha 12; shot haauto 09-automatiseringen 8; shot haentries 10-integraties 8; shot haweb 11-ha-web 30
           shot documents 12-documenten 7; shot pages 13-unraid 5; shot more 14-beheer 5; shot service 15-koppelen 5
-          shot storage 16-opslag 6; shot terminal 17-terminal 12; shot tailscale 20-tailscale 25
+          shot storage 16-opslag 6; shot terminal 17-terminal 12; shot agenda 21-agenda 8; shot jellyfin 22-jellyfin 8; shot indexers 23-zoekbronnen 7; shot drives 24-schijven 7
+          shot websonarr 25-autologin 12; shot webradarr 26-zonder-login 9; shot unraidpage 27-unraidpagina 12; shot pages 28-unraid-lijst 15; shot logins 29-logins 6
+          shot share 30-delen 9; shot sharelabel 31-label 9; shot reboot 32-herstart 14; shot locked 33-slot 6; shot tailscale 20-tailscale 25
           xcrun simctl ui "$ID" appearance dark; shot root 18-donker 9; shot media 19-ontdek-donker 8
           grep -E 'ERROR|Traceback' hass.log | tail -20 >> demo.log || true
           cp demo.log shots/

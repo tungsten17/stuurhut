@@ -8,6 +8,7 @@ struct StartView: View {
     @State private var web: WebTarget?
     @State private var gui: GUITask?
     @State private var showScanner = false
+    @State private var showLabels = false
     @State private var torrents: [Torrent] = []
 
     var body: some View {
@@ -26,9 +27,10 @@ struct StartView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle(store.config.name)
             .refreshable { await refresh() }
-            .fullScreenCover(item: $web) { WebScreen(target: $0) }
-            .fullScreenCover(item: $gui) { GUIScreen(task: $0) }
-            .sheet(isPresented: $showScanner) { NavigationStack { DocumentsView(startsScanning: true, showsClose: true) } }
+            .navigationDestination(item: $web) { WebScreen(target: $0) }
+            .navigationDestination(item: $gui) { GUIScreen(task: $0) }
+            .sheet(isPresented: $showScanner) { NavigationStack { DocumentsView(startsScanning: true, showsClose: true) }.lockable() }
+            .navigationDestination(isPresented: $showLabels) { LabelsView() }
             .task { await poll(every: 3) { await store.loadMetrics() } }
             .task {
                 await poll(every: 20) {
@@ -56,10 +58,7 @@ struct StartView: View {
     private var actions: some View {
         HStack(alignment: .top, spacing: 8) {
             QuickAction(title: "Scannen", icon: "doc.viewfinder") { showScanner = true }
-            QuickAction(title: "Label printen", icon: "printer") {
-                if let url = services.baseURL(.labels, store) { web = WebTarget(title: "Label printen", url: url) }
-                else { store.alert = AppAlert(title: "Label printen", message: "De container labelprint is niet gevonden.") }
-            }
+            QuickAction(title: "Label printen", icon: "printer") { showLabels = true }
             QuickAction(title: "Film zoeken", icon: "magnifyingglass") { router.mediaSection = .discover; router.tab = .media }
             QuickAction(title: "Terminal", icon: "terminal") { gui = .terminal }
         }

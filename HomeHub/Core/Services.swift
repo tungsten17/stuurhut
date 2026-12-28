@@ -5,7 +5,7 @@ import FoundationNetworking
 
 /// De apps op de server die een eigen scherm hebben.
 enum Service: String, CaseIterable, Identifiable, Sendable {
-    case seerr, qbittorrent, paperless, homeAssistant, labels
+    case seerr, qbittorrent, jellyfin, sonarr, radarr, prowlarr, paperless, homeAssistant, scrutiny, labels
 
     var id: String { rawValue }
     var title: String {
@@ -15,8 +15,15 @@ enum Service: String, CaseIterable, Identifiable, Sendable {
         case .paperless: return "Paperless"
         case .homeAssistant: return "Home Assistant"
         case .labels: return "Labels"
+        case .jellyfin: return "Jellyfin"
+        case .sonarr: return "Sonarr"
+        case .radarr: return "Radarr"
+        case .prowlarr: return "Prowlarr"
+        case .scrutiny: return "Scrutiny"
         }
     }
+    /// Werkt zonder sleutel, dus koppelen hoeft niet.
+    var isOpen: Bool { self == .labels || self == .scrutiny }
 
     /// Herkent de container aan image of naam.
     func matches(_ c: Container) -> Bool {
@@ -27,6 +34,10 @@ enum Service: String, CaseIterable, Identifiable, Sendable {
         case .paperless: return image.contains("paperless-ngx") || name == "paperless-ngx"
         case .labels: return name.contains("labelprint") || image.contains("labelprint")
         case .homeAssistant: return false
+        case .jellyfin, .sonarr, .radarr, .prowlarr, .scrutiny:
+            // Alleen de app zelf, dus niet een hulpje met de naam erin zoals "sonarr-exporter".
+            let repository = image.split(separator: "/").last.map(String.init) ?? image
+            return name == rawValue || repository.split(separator: ":").first.map(String.init) == rawValue
         }
     }
 }
@@ -59,13 +70,13 @@ enum HTTP {
 
     static func send(_ service: String, _ base: URL, _ path: String, query: [(String, String)] = [],
                      method: String = "GET", headers: [String: String] = [:], body: Data? = nil, type: String? = nil,
-                     timeout: TimeInterval = 20) async throws -> Data {
-        try await exchange(service, base, path, query: query, method: method, headers: headers, body: body, type: type, timeout: timeout).0
+                     timeout: TimeInterval = 20, accept: Set<Int> = []) async throws -> Data {
+        try await exchange(service, base, path, query: query, method: method, headers: headers, body: body, type: type, timeout: timeout, accept: accept).0
     }
 
     static func exchange(_ service: String, _ base: URL, _ path: String, query: [(String, String)] = [],
                          method: String = "GET", headers: [String: String] = [:], body: Data? = nil, type: String? = nil,
-                         timeout: TimeInterval = 20) async throws -> (Data, HTTPURLResponse) {
+                         timeout: TimeInterval = 20, accept: Set<Int> = []) async throws -> (Data, HTTPURLResponse) {
         guard let url = url(base, path, query) else { throw ServiceError.unreachable(service) }
         var request = URLRequest(url: url)
         request.httpMethod = method
@@ -82,6 +93,7 @@ enum HTTP {
         }
         guard let http = response as? HTTPURLResponse else { throw ServiceError.unreadable(service) }
         let code = http.statusCode
+        if accept.contains(code) { return (data, http) }
         switch code {
         case 200..<300: return (data, http)
         case 401, 403: throw ServiceError.unauthorized(service)

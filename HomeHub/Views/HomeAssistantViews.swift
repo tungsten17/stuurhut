@@ -42,7 +42,7 @@ struct HomeAssistantView: View {
                 } else { list }
             }
             .navigationTitle("Thuis")
-            .fullScreenCover(item: $page) { HAWebScreen(page: $0) }
+            .navigationDestination(item: $page) { HAWebScreen(page: $0) }
             .task(id: services.homeAssistantURL) { await poll(every: 15) { await load() } }
             .task { if services.homeAssistantURL == nil { await services.resolveHomeAssistant() } }
         }

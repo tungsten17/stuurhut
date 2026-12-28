@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import VisionKit
 
 /// Een document dat klaarstaat om naar Paperless te gaan.
-private struct Draft: Identifiable {
+struct Draft: Identifiable {
     let id = UUID()
     let data: Data
     let filename: String
@@ -89,7 +89,7 @@ struct DocumentsView: View {
             }
         }
         .sheet(item: $draft) { item in
-            NavigationStack { SendDocumentView(draft: item) { title in sent = "\(title) is verstuurd. Paperless verwerkt het nu."; await load() } }
+            NavigationStack { SendDocumentView(draft: item) { title in sent = "\(title) is verstuurd. Paperless verwerkt het nu."; await load() } }.lockable()
         }
     }
 
@@ -134,7 +134,7 @@ struct DocumentsView: View {
     }
 }
 
-private struct SendDocumentView: View {
+struct SendDocumentView: View {
     let draft: Draft
     let onSent: (String) async -> Void
     @Environment(ServerStore.self) private var store
@@ -214,7 +214,7 @@ private struct DocumentPreview: View {
     }
 }
 
-private struct PDFPreview: UIViewRepresentable {
+struct PDFPreview: UIViewRepresentable {
     let data: Data
     func makeUIView(context: Context) -> PDFView {
         let view = PDFView()

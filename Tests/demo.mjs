@@ -35,13 +35,14 @@ http.createServer((q, r) => {
       if (q.headers['x-api-key'] !== 'geheim' || !answers[name]) return r.end('{"errors":[{"message":"x","extensions":{"code":"UNAUTHENTICATED"}}],"data":null}');
       return r.end(JSON.stringify({ data: answers[name]() }));
     }
-    if (path === '/login') { log('LOGIN ' + q.method); if (q.method === 'POST') { r.setHeader('set-cookie', 'in=1; path=/'); r.statusCode = 302; r.setHeader('location', '/Main'); return r.end(); } return html('<form method=post>Inloggen<input name=password></form><script>setTimeout(()=>document.forms[0].submit(),2500)</script>'); }
+    if (path === '/login') { if (q.method === 'POST') { log('UNRAID login ' + (/username=root/.test(b) && /password=geheim/.test(b) ? 'goed' : 'FOUT')); r.setHeader('set-cookie', 'in=1; path=/'); r.statusCode = 302; r.setHeader('location', '/Main'); return r.end(); } return html('<form method=post action=/login><input name=username type=text placeholder=Gebruikersnaam><input name=password type=password placeholder=Wachtwoord><button type=submit>Inloggen</button></form>'); }
     if (!/in=1/.test(q.headers.cookie ?? '') && path !== '/') { r.statusCode = 302; r.setHeader('location', '/login'); return r.end(); }
     if (path.startsWith('/webGui') || path.startsWith('/webterminal')) log(`${q.method} ${q.url} ${b}`);
     if (path.endsWith('OpenTerminal.php')) return r.end('');
     if (path === '/webterminal/ttyd/') return html('root@server:~# <span id=o></span><script>window.term={input:s=>o.textContent+=escape(s),focus(){}}</script>');
     if (path.endsWith('Boot.php')) return html('<h2>Reboot - server</h2>System is going down... <script>setTimeout(()=>location="/Main",3000)</script>');
-    html(path === '/' ? 'Sonarr testpagina' : 'Unraid Main<script>var csrf_token="tok";function openTerminal(){}</script>');
+    const tiles = (path === '/Settings' ? [['/Settings/DockerSettings', 'Docker'], ['/Settings/AuroraThemeSettings', 'Aurora Theme'], ['/Settings/ca.turbo', 'Turbo Write']] : path === '/Tools' ? [['/Tools/Eventlog', 'Archived Notifications']] : []).map(([h, t]) => `<div class=Panel><a href="${h}"><span></span><div class=PanelText>${t}</div></a></div>`).join('');
+    html(path === '/' ? 'Sonarr testpagina' : `<div id=header style="background:#c40;padding:30px">KOP VAN UNRAID</div><div id=menu>MENU</div><div id=displaybox><h2>${path}</h2>${tiles}<p>Instelling <input value=waarde></p></div><div id=footer>VOET</div>` + '<script>var csrf_token="tok";function openTerminal(){}</script>');
   });
 }).listen(port);
 
@@ -75,4 +76,54 @@ serve(8000, (q, path, query, body, json) => {
   if (q.method === 'POST') { log('PAPERLESS upload'); return json('taak'); }
   json({ count: 3, results: [{ id: 1, title: 'Energierekening december', created: '2026-12-18' }, { id: 2, title: 'Polis zorgverzekering 2027', created: '2026-12-02' }, { id: 3, title: 'Garantiebewijs wasmachine', created: '2026-11-21' }] });
 });
-serve(9180, (q, path, query, body, json, r) => { r.setHeader('content-type', 'text/html'); r.end(page('Label printen')); });
+
+const arr = (port, name, api, answer) => serve(port, (q, path, query, body, json, r) => {
+  // Inlogpagina zoals de echte apps die hebben.
+  if (!path.startsWith('/api')) {
+    const inside = /arr=1/.test(q.headers.cookie ?? '');
+    if (q.method === 'POST') { log(`${name} login ${/username=martijn/.test(body) && /password=geheim/.test(body) ? 'goed' : 'FOUT'}`); r.setHeader('set-cookie', 'arr=1; path=/'); r.statusCode = 302; r.setHeader('location', '/'); return r.end(); }
+    if (!inside && path !== '/login') { r.statusCode = 302; r.setHeader('location', '/login?returnUrl=%2F'); return r.end(); }
+    r.setHeader('content-type', 'text/html');
+    return r.end(page(inside ? `<h1>${name}</h1>Je bent ingelogd.` : `<h1>${name}</h1><form method=post action=/login><input name=username><input type=password name=password><input type=checkbox name=rememberMe><button type=submit>Log in</button></form>`));
+  }
+  if (q.headers['x-api-key'] !== 'geheim') return json({ error: 'Unauthorized' }, 401);
+  if (q.method !== 'GET') log(`${name} ${q.method} ${q.url}`);
+  answer(path.replace(api, ''), query, json, q);
+});
+const day = n => new Date(Date.now() + n * 864e5).toISOString().replace(/\.\d+/, '');
+arr(8989, 'Sonarr', '/api/v3', (path, query, json) => {
+  if (path === '/calendar') return json([['Severance', 2, 5, 'Trojan\'s Horse', 0.3], ['The Bear', 4, 1, 'Groundhogs', 0.4], ['Shōgun', 2, 2, 'Servants of Two Masters', 1.2], ['Dark', 1, 1, 'Secrets', -1, true]].map(([t, s, e, n, d, f], id) => ({ id, title: n, seasonNumber: s, episodeNumber: e, airDateUtc: day(d), hasFile: !!f, series: { title: t } })));
+  if (path === '/queue') return json({ records: [{ id: 7, title: 'Severance.S02E04', status: 'warning', trackedDownloadStatus: 'warning', series: { title: 'Severance' }, episode: { title: 'x', seasonNumber: 2, episodeNumber: 4 }, statusMessages: [{ title: 'Severance.S02E04', messages: ['Geen bestanden gevonden om te importeren'] }] }, { id: 8, title: 'goed', status: 'downloading', trackedDownloadStatus: 'ok' }] });
+  if (path === '/health') return json([]);
+  json({ version: '4' });
+});
+arr(7878, 'Radarr', '/api/v3', (path, query, json) => {
+  if (path === '/calendar') return json([{ id: 1, title: 'The Batman Part II', inCinemas: day(-90), digitalRelease: day(2), hasFile: false }]);
+  if (path === '/queue') return json({ records: [] });
+  if (path === '/health') return json([{ type: 'warning', message: 'Zoekbronnen niet bereikbaar' }]);
+  json({ version: '6' });
+});
+arr(9696, 'Prowlarr', '/api/v1', (path, query, json) => {
+  if (path === '/indexer') return json([{ id: 1, name: 'LimeTorrents', enable: true, protocol: 'torrent' }, { id: 2, name: 'EZTV', enable: true, protocol: 'torrent' }, { id: 3, name: 'Internet Archive', enable: false, protocol: 'torrent' }]);
+  if (path === '/indexerstatus') return json([{ id: 1, indexerId: 2, disabledTill: day(0.2) }]);
+  if (path === '/indexer/testall') return json([{ id: 1, isValid: true, validationFailures: [] }, { id: 2, isValid: false, validationFailures: [{}] }], 400);
+  if (path === '/health') return json([]);
+  json({ version: '2' });
+});
+serve(8096, (q, path, query, body, json, r) => {
+  if (path.includes('/Images/')) { r.statusCode = 404; return r.end(); }
+  if (q.headers.authorization !== 'MediaBrowser Token="geheim"') return json({}, 401);
+  if (q.method !== 'GET') { log(`JELLYFIN ${q.method} ${path}`); r.statusCode = 204; return r.end(); }
+  if (path === '/Users') return json([{ Id: 'u1' }]);
+  if (path === '/Sessions') return json([{ Id: 's1', UserName: 'Martijn', Client: 'Jellyfin Android TV', DeviceName: 'Woonkamer', SupportsMediaControl: true, PlayState: { PositionTicks: 5, IsPaused: false }, NowPlayingItem: { Id: 'x', Name: 'Hello, Ms. Cobel', SeriesName: 'Severance', IndexNumber: 1, ParentIndexNumber: 2, RunTimeTicks: 10 } }, { Id: 's2', UserName: 'x' }]);
+  if (path === '/Items/Latest') return json(['Dune: Part Two', 'Arrival', 'Dark', 'The Bear', 'Oppenheimer'].map((Name, i) => ({ Id: 'i' + i, Name, Type: 'Movie', ProductionYear: 2024 - i })));
+  json({ Version: '12' });
+});
+serve(8082, (q, path, query, body, json) => json({ success: true, data: { summary: { a: { device: { device_name: 'sda', model_name: 'ADATA SU630', capacity: 480103981056, device_status: 0 }, smart: { power_on_hours: 4576, collector_date: day(-0.5) } }, b: { device: { device_name: 'nvme0n1', model_name: 'WD Blue SN570 1TB', capacity: 1000204886016, device_status: 0 }, smart: { temp: 42, power_on_hours: 2498, collector_date: day(-0.5) } } } } }));
+const png = Buffer.from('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', 'base64');
+serve(9180, (q, path, query, body, json, r) => {
+  if (q.method !== 'POST') { r.setHeader('content-type', 'text/html'); return r.end(page('Label printen')); }
+  if (!body.startsWith('%PDF')) return json({ ok: false, error: 'geen leesbare pdf' }, 400);
+  if (path === '/print') { log('LABEL print ' + body.length); return json({ ok: true, labels: 2, size_mm: [100, 150] }); }
+  r.setHeader('content-type', 'image/png'); r.setHeader('X-Labels', '2'); r.end(png);
+});

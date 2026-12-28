@@ -36,6 +36,8 @@ struct HomeHubApp: App {
                 }
                 if lock.isLocked && screen != "locked" { LockView() }
             }
+            .onOpenURL { router.receive($0, store) }
+            .sheet(item: $router.shared) { SharedPDFView(pdf: $0).lockable() }
             .environment(store)
             .environment(services)
             .environment(router)
@@ -79,6 +81,20 @@ private struct PreviewScreen: View {
     @Environment(Router.self) private var router
     @Environment(EmbeddedTailscale.self) private var tailscale
     @Environment(AppLock.self) private var lock
+
+    /// Doet alsof iOS een gedeelde pdf in de Inbox van de app heeft gezet.
+    private static func sample() -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Inbox")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent("Retourlabel.pdf")
+        let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842)).pdfData { page in
+            page.beginPage()
+            ("Retourlabel\nVoorbeeldstraat 1\n1234 AB Teststad" as NSString).draw(at: CGPoint(x: 60, y: 80), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 30)])
+        }
+        try? data.write(to: url)
+        return url
+    }
+
     var body: some View {
         switch name {
         case "media": MediaView()
@@ -102,12 +118,23 @@ private struct PreviewScreen: View {
         case "notifications": NavigationStack { NotificationsView() }
         case "settings": NavigationStack { SetupView(isFirstRun: false) }
         case "setup": NavigationStack { SetupView(isFirstRun: true) }
-        case "terminal": GUIScreen(task: .terminal)
+        case "terminal": NavigationStack { GUIScreen(task: .terminal) }
+        case "agenda": MediaView().onAppear { router.mediaSection = .agenda }.task { await store.loadContainers() }
+        case "jellyfin": MediaView().onAppear { router.mediaSection = .watch }.task { await store.loadContainers() }
+        case "indexers": NavigationStack { IndexersView() }
+        case "drives": NavigationStack { DriveHealthView() }
+        case "logins": NavigationStack { LoginsView() }
+        case "share": RootView().onAppear { router.receive(Self.sample(), store) }
+        case "sharelabel": NavigationStack { LabelPrintView(pdf: (try? Data(contentsOf: Self.sample())) ?? Data()) {} }
+        case "unraidpage": NavigationStack { GUIScreen(task: .page("/Settings"), title: "Alle instellingen") }
+        case "websonarr", "webradarr":
+            let port = name == "websonarr" ? 8989 : 7878
+            NavigationStack { WebScreen(target: WebTarget(title: String(name.dropFirst(3)), url: URL(string: "http://127.0.0.1:\(port)")!)) }
         #if DEBUG
-        case "locked": GUIScreen(task: .terminal).onAppear { lock.lockForTest() }
+        case "locked": NavigationStack { GUIScreen(task: .terminal) }.onAppear { lock.lockForTest() }
         #endif
-        case "reboot": GUIScreen(task: .reboot)
-        case "web": WebScreen(target: WebTarget(title: "sonarr", url: store.config.urls[0]))
+        case "reboot": NavigationStack { GUIScreen(task: .reboot) }
+        case "web": NavigationStack { WebScreen(target: WebTarget(title: "sonarr", url: store.config.urls[0])) }
         default: RootView()
         }
     }
@@ -116,7 +143,7 @@ private struct PreviewScreen: View {
 private struct HAWebProbe: View {
     @Environment(ServicesStore.self) private var services
     var body: some View {
-        Group { if services.homeAssistantURL != nil { HAWebScreen(page: HAPage(title: "Instellingen", icon: "gearshape", path: "/config/dashboard")) } }
+        NavigationStack { if services.homeAssistantURL != nil { HAWebScreen(page: HAPage(title: "Instellingen", icon: "gearshape", path: "/config/dashboard")) } }
             .task { await services.resolveHomeAssistant() }
     }
 }

@@ -2,9 +2,7 @@ import SwiftUI
 
 struct MoreView: View {
     @Environment(ServerStore.self) private var store
-    @Environment(ServicesStore.self) private var services
     @State private var gui: GUITask?
-    @State private var web: WebTarget?
     @State private var power: GUITask?
 
     var body: some View {
@@ -12,6 +10,7 @@ struct MoreView: View {
             List {
                 Section("Unraid") {
                     NavigationLink { StorageView() } label: { Label("Opslag", systemImage: "internaldrive") }
+                    NavigationLink { DriveHealthView() } label: { Label("Schijfgezondheid", systemImage: "stethoscope") }
                     NavigationLink { VMsView() } label: { Label("Virtuele machines", systemImage: "display") }
                     NavigationLink { NotificationsView() } label: {
                         Label("Meldingen", systemImage: "bell").badge(store.unread?.total ?? 0)
@@ -23,14 +22,14 @@ struct MoreView: View {
                     NavigationLink { UnraidPagesView() } label: { Label("Alle Unraid-instellingen", systemImage: "gearshape.2") }
                     Button { gui = .terminal } label: { Label("Terminal", systemImage: "terminal") }
                 } footer: {
-                    Text("Hier log je één keer in met je Unraid-wachtwoord. De app bewaart dat wachtwoord niet.")
+                    Text("Deze onderdelen vragen je Unraid-wachtwoord. Stel automatisch inloggen in, dan vult de app het voor je in.")
                 }
                 Section("Documenten") {
                     NavigationLink { DocumentsView() } label: { Label("Paperless", systemImage: "doc.on.doc") }
-                    Button {
-                        if let url = services.baseURL(.labels, store) { web = WebTarget(title: "Label printen", url: url) }
-                        else { store.alert = AppAlert(title: "Label printen", message: "De container labelprint is niet gevonden.") }
-                    } label: { Label("Label printen", systemImage: "printer") }
+                    NavigationLink { LabelsView() } label: { Label("Label printen", systemImage: "printer") }
+                }
+                Section("Downloads") {
+                    NavigationLink { IndexersView() } label: { Label("Zoekbronnen", systemImage: "magnifyingglass") }
                 }
                 Section("Server") {
                     Button { power = .reboot } label: { Label("Herstart server", systemImage: "arrow.clockwise") }
@@ -38,13 +37,13 @@ struct MoreView: View {
                 }
                 Section {
                     NavigationLink { ServicesView() } label: { Label("Gekoppelde apps", systemImage: "link") }
+                    NavigationLink { LoginsView() } label: { Label("Automatisch inloggen", systemImage: "key") }
                     if EmbeddedTailscale.isAvailable { NavigationLink { TailscaleView() } label: { Label("Tailscale", systemImage: "lock.shield") } }
                     NavigationLink { SetupView(isFirstRun: false) } label: { Label("Instellingen", systemImage: "gearshape") }
                 }
             }
             .navigationTitle("Beheer")
-            .fullScreenCover(item: $gui) { GUIScreen(task: $0) }
-            .fullScreenCover(item: $web) { WebScreen(target: $0) }
+            .navigationDestination(item: $gui) { GUIScreen(task: $0) }
             .confirmationDialog(power == .reboot ? "Server herstarten?" : "Server uitschakelen?",
                                 isPresented: Binding(get: { power != nil }, set: { if !$0 { power = nil } }),
                                 titleVisibility: .visible, presenting: power) { task in

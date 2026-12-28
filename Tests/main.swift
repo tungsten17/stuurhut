@@ -91,6 +91,47 @@ check(slowHome == lan, "thuis heeft voorrang")
 let awayNow = await HTTP.firstReachable([lan, ts]) { $0 == ts }
 check(awayNow == ts, "anders Tailscale")
 
+// Nieuwe apps
+func image(_ name: String, _ image: String) -> Container {
+    try! JSONDecoder().decode(Container.self, from: Data(#"{"id":"srv:x","names":["/\#(name)"],"image":"\#(image)","state":"RUNNING","status":"Up","autoStart":false,"autoStartOrder":null,"autoStartWait":null,"labels":{},"hostConfig":{"networkMode":"bridge"},"ports":[]}"#.utf8))
+}
+check(Service.scrutiny.matches(image("schijven", "ghcr.io/analogj/scrutiny:master-omnibus")) && Service.sonarr.matches(image("sonarr", "x")) && !Service.sonarr.matches(image("sonarr-hulp", "ghcr.io/x/sonarr-exporter")), "nieuwe apps herkennen")
+let site = URL(string: "http://192.168.1.10:8989/login")
+check(SiteLogin.isSameSite(site, URL(string: "http://192.168.1.10:8989")) && !SiteLogin.isSameSite(site, URL(string: "http://192.168.1.10:80")) && !SiteLogin.isSameSite(site, URL(string: "https://192.168.1.10:8989")) && !SiteLogin.isSameSite(site, URL(string: "http://192.168.1.11:8989")) && !SiteLogin.isSameSite(nil, nil) && SiteLogin.isSameSite(lan, URL(string: "http://192.168.1.10:80/x")), "wachtwoord alleen op hetzelfde adres")
+check(LoginScript.origin(site!) == "http://192.168.1.10:8989" && LoginScript.origin(URL(string: "http://Tower.local:80/x")!) == "http://tower.local", "adres voor het inlogscript")
+if let path = ProcessInfo.processInfo.environment["SCRIPT_OUT"] {
+    let login = SiteLogin(user: "mar\"tijn", password: "ge'he\\im</script>")
+    try! LoginScript.run(login, on: URL(string: "http://login.test")!).write(toFile: path + "/login.js", atomically: true, encoding: .utf8)
+    try! LoginScript.run(nil, on: URL(string: "http://login.test")!).write(toFile: path + "/detect.js", atomically: true, encoding: .utf8)
+    try! GUIScript.chrome(hidden: true).write(toFile: path + "/chrome.js", atomically: true, encoding: .utf8)
+    try! GUIScript.pages.write(toFile: path + "/pages.js", atomically: true, encoding: .utf8)
+}
+check(UnraidPage.parse(#"[{"title":"Docker","path":"/Settings/DockerSettings"},{"title":"x","path":"javascript:alert(1)"},{"title":"x","path":"//evil"}]"#).count == 1, "Unraid-pagina's lezen")
+let drives = try! Scrutiny.parse(Data(#"{"data":{"summary":{"a":{"device":{"archived":false,"device_name":"sda","model_name":"SU630","capacity":480103981056,"device_status":0},"smart":{"collector_date":"2026-12-27T23:00:02Z","power_on_hours":4576}},"b":{"device":{"device_name":"nvme0n1","capacity":1,"device_status":2},"smart":{"temp":42}}}},"success":true}"#.utf8))
+check(drives.map(\.name) == ["nvme0n1", "sda"] && !drives[0].isHealthy && drives[0].temperature == 42 && drives[1].age == "6 maanden gebruikt", "schijfgezondheid lezen")
+if let text = ProcessInfo.processInfo.environment["DEMO_HOST"], ProcessInfo.processInfo.environment["DEMO_HOST"] != "" {
+    func at(_ port: Int) -> URL { URL(string: "http://\(text):\(port)")! }
+    let from = Date().addingTimeInterval(-3 * 86400), to = Date().addingTimeInterval(14 * 86400)
+    let tv = Arr(.sonarr, base: at(8989), key: "geheim"), film = Arr(.radarr, base: at(7878), key: "geheim")
+    try await tv.check()
+    let episodes = try await tv.calendar(from: from, to: to), films = try await film.calendar(from: from, to: to)
+    check(episodes.first?.detail.hasPrefix("S02E05") == true && films.first?.detail == "Online", "agenda van Sonarr en Radarr")
+    let stuck = try await tv.problems(); check(stuck.count == 1 && stuck[0].name == "Severance S02E04" && !stuck[0].reason.isEmpty, "vastgelopen download")
+    try await tv.replace(stuck[0].id); check(true, "andere versie zoeken")
+    do { try await Arr(.sonarr, base: at(8989), key: "fout").check(); check(false, "Sonarr foute sleutel") } catch let e as ServiceError { check(e == .unauthorized("Sonarr"), "Sonarr foute sleutel") }
+    let p = Prowlarr(base: at(9696), key: "geheim")
+    let sources = try await p.indexers(), off = try await p.paused(), broken = try await p.testAll()
+    check(sources.count == 3 && off == [2] && broken == [2], "zoekbronnen van Prowlarr")
+    let j = Jellyfin(base: at(8096), key: "geheim")
+    let watching = try await j.playing(), latest = try await j.latest()
+    check(watching.count == 1 && watching[0].progress == 0.5 && latest.count > 3, "Jellyfin")
+    try await j.control(watching[0].id, "PlayPause"); check(true, "Jellyfin pauzeren")
+    let printer = LabelPrinter(base: at(9180))
+    let shown = try await printer.preview(Data("%PDF-1.4".utf8), label: 1); check(shown.count == 2 && !shown.image.isEmpty, "labelvoorbeeld")
+    let printed = try await printer.print(Data("%PDF-1.4".utf8)); check(printed == 2, "label printen")
+    do { _ = try await printer.print(Data("nee".utf8)); check(false, "kapotte pdf") } catch let e as ServiceError { check(e.localizedDescription == "Labelprinter: geen leesbare pdf", "kapotte pdf") }
+}
+
 // Tegen een echte Home Assistant en qBittorrent, als die draaien.
 let env = ProcessInfo.processInfo.environment
 if let url = env["HA_URL"].flatMap(URL.init(string:)), let token = env["HA_TOKEN"] {

@@ -52,7 +52,18 @@ struct UnraidPagesView: View {
         ]),
     ]
     @State private var search = ""
-    @State private var gui: GUITask?
+    @State private var gui: Opened?
+    @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    @AppStorage("unraidPages") private var saved = ""
+    @State private var scanner: WebController?
+
+    private struct Opened: Hashable { let title, path: String }
+    /// Pagina's die Unraid zelf nog meer toont, zoals die van plugins.
+    private var others: [UnraidPage] {
+        let known = Set(groups.flatMap(\.pages).map(\.path))
+        return UnraidPage.parse(saved).filter { !known.contains($0.path) && (search.isEmpty || $0.title.localizedCaseInsensitiveContains(search)) }
+    }
 
     var body: some View {
         List {
@@ -61,14 +72,42 @@ struct UnraidPagesView: View {
                 if !pages.isEmpty {
                     Section(group.title) {
                         ForEach(pages) { page in
-                            Button { gui = .page(page.path) } label: { Label(page.title, systemImage: page.icon).foregroundStyle(.primary) }
+                            Button { gui = Opened(title: page.title, path: page.path) } label: { Label(page.title, systemImage: page.icon).foregroundStyle(.primary) }
                         }
                     }
                 }
             }
+            if services.logins[SiteLogin.unraid] == nil {
+                Section {
+                    NavigationLink { LoginEditor(site: SiteLogin.unraid, title: "Unraid") } label: { Label("Automatisch inloggen", systemImage: "key") }
+                } footer: { Text("Stel dit één keer in. Daarna openen alle pagina's direct en verschijnen hier ook de instellingen van je plugins.") }
+            } else if !others.isEmpty {
+                Section("Overig en plugins") {
+                    ForEach(others) { page in
+                        Button { gui = Opened(title: page.title, path: page.path) } label: { Label(page.title, systemImage: "puzzlepiece.extension").foregroundStyle(.primary) }
+                    }
+                }
+            }
         }
+        .background { if let scanner { WebContainer(controller: scanner).frame(width: 390, height: 700).opacity(0.01).allowsHitTesting(false).accessibilityHidden(true) } }
         .navigationTitle("Unraid-instellingen")
         .searchable(text: $search, prompt: "Zoek een instelling")
-        .fullScreenCover(item: $gui) { GUIScreen(task: $0) }
+        .navigationDestination(item: $gui) { GUIScreen(task: .page($0.path), title: $0.title) }
+        .task(id: services.logins[SiteLogin.unraid]) { await scan() }
+    }
+
+    /// Logt op de achtergrond in, haalt de lijst op en maakt zo ook de pagina's direct klaar voor gebruik.
+    private func scan() async {
+        guard services.usableLogin(SiteLogin.unraid) != nil, let base = store.address ?? store.config.urls.first else { return }
+        let web = WebController()
+        web.prepare(SiteLogin.unraid, services)
+        scanner = web
+        defer { scanner = nil }
+        let settings = await web.pages(at: "/Settings", base: base)
+        guard !settings.isEmpty else { return }
+        let tools = await web.pages(at: "/Tools", base: base)
+        var seen = Set<String>()
+        let all = (settings + tools).filter { seen.insert($0.path).inserted }
+        if let data = try? JSONEncoder().encode(all) { saved = String(decoding: data, as: UTF8.self) }
     }
 }

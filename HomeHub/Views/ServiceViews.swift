@@ -3,7 +3,7 @@ import SwiftUI
 struct ServicesView: View {
     @Environment(ServicesStore.self) private var services
     var body: some View {
-        List(Service.allCases.filter { $0 != .labels }) { service in
+        List(Service.allCases.filter { !$0.isOpen }) { service in
             NavigationLink { ServiceSetupView(service: service) } label: {
                 LabeledContent(service.title, value: services.isConfigured(service) ? "Gekoppeld" : service == .qbittorrent ? "Zonder wachtwoord" : "Niet gekoppeld")
             }
@@ -23,7 +23,7 @@ struct ConnectPrompt: View {
         } description: { Text(text) } actions: {
             Button("Koppel \(service.title)") { isOpen = true }.buttonStyle(.borderedProminent)
         }
-        .sheet(isPresented: $isOpen) { NavigationStack { ServiceSetupView(service: service, showsClose: true) } }
+        .sheet(isPresented: $isOpen) { NavigationStack { ServiceSetupView(service: service, showsClose: true) }.lockable() }
     }
 }
 
@@ -47,11 +47,13 @@ struct ServiceSetupView: View {
         case .qbittorrent: return "Heeft je qBittorrent geen wachtwoord? Laat dit dan leeg. Gebruik anders je inloggegevens van qBittorrent. Een API-sleutel uit de WebUI-instellingen (begint met qbt_) werkt ook; de gebruikersnaam doet er dan niet toe."
         case .paperless: return "Open Paperless, klik rechtsboven op je naam en kies Mijn profiel. Kopieer daar de API-token."
         case .homeAssistant: return "Open Home Assistant, klik linksonder op je naam en kies Beveiliging. Maak onderaan een token met lange levensduur. Gebruik een beheerdersaccount."
-        case .labels: return ""
+        case .sonarr, .radarr, .prowlarr: return "Open \(service.title) en ga naar Settings → General. Kopieer daar de API Key."
+        case .jellyfin: return "Open Jellyfin en ga naar Beheer → Dashboard → API-sleutels. Maak daar een nieuwe sleutel met de naam HomeHub."
+        case .labels, .scrutiny: return ""
         }
     }
     private var secretLabel: String {
-        let base = service == .qbittorrent ? "Wachtwoord of API-sleutel" : service == .seerr ? "API-sleutel" : "Token"
+        let base = service == .qbittorrent ? "Wachtwoord of API-sleutel" : [.seerr, .jellyfin, .sonarr, .radarr, .prowlarr].contains(service) ? "API-sleutel" : "Token"
         return services.secrets[service] == nil ? base : "\(base) (leeg = houden)"
     }
     private var canSave: Bool {

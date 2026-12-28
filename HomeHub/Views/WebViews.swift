@@ -1,7 +1,8 @@
 import SwiftUI
 import WebKit
 
-struct WebTarget: Identifiable {
+/// De webpagina van een container. De naam bepaalt ook welke bewaarde login erbij hoort.
+struct WebTarget: Identifiable, Hashable {
     let title: String
     let url: URL
     var id: String { url.absoluteString }
@@ -36,13 +37,25 @@ enum GUITask: Hashable, Identifiable {
 }
 
 @MainActor @Observable
-final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
+final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    enum LoginState { case none, needed, rejected }
     @ObservationIgnored let webView: WKWebView
     @ObservationIgnored private var pendingScript: String?
     private(set) var isLoading = false
     private(set) var canGoBack = false
     private(set) var error: String?
     private(set) var isWaitingForLogin = false
+    /// Staat er een inlogformulier in beeld, en is automatisch inloggen al geprobeerd?
+    private(set) var loginState = LoginState.none
+
+    @ObservationIgnored var login: SiteLogin?
+    @ObservationIgnored var onRejected: (() -> Void)?
+    /// Verberg de eigen kop en menubalk van Unraid.
+    @ObservationIgnored var hidesChrome = false { didSet { applyChrome() } }
+    @ObservationIgnored private var site: URL?
+    @ObservationIgnored private var didSendLogin = false
+    @ObservationIgnored private var watcher: Task<Void, Never>?
+    @ObservationIgnored private var downloads: [ObjectIdentifier: URL] = [:]
 
     /// Pagina die na het inloggen moet openen, als de site naar een andere pagina doorstuurde.
     @ObservationIgnored private var wantedPath: String?
@@ -51,7 +64,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         if let homeAssistant { HomeAssistantLogin(homeAssistant).install(in: config.userContentController) }
-        webView = WKWebView(frame: .zero, configuration: config)
+        webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 700), configuration: config)
         super.init()
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -62,7 +75,64 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
         pendingScript = script
         wantedPath = path
         error = nil
+        site = url
+        didSendLogin = false
         webView.load(URLRequest(url: url))
+    }
+
+    // MARK: Automatisch inloggen
+
+    func use(_ login: SiteLogin?) {
+        self.login = login
+        didSendLogin = false
+        watchLogin()
+    }
+
+    /// Kijkt na het laden of er een inlogformulier verschijnt. Vult hooguit één keer per bezoek iets in,
+    /// want Unraid blokkeert je na drie foute pogingen.
+    private func watchLogin() {
+        watcher?.cancel()
+        watcher = Task { [weak self] in
+            for _ in 0..<40 {
+                guard let self, let site = self.site, SiteLogin.isSameSite(self.webView.url, site) else { return }
+                let answer = await self.run(LoginScript.run(self.didSendLogin ? nil : self.login, on: site)) as? String
+                guard !Task.isCancelled else { return }
+                var pause = 0.5
+                switch answer {
+                case "sent":
+                    self.didSendLogin = true
+                    self.loginState = .none
+                    pause = 6
+                case "form":
+                    if self.didSendLogin, self.loginState != .rejected { self.onRejected?() }
+                    self.loginState = self.didSendLogin ? .rejected : .needed
+                    pause = 2
+                default: self.loginState = .none
+                }
+                try? await Task.sleep(for: .seconds(pause))
+                if Task.isCancelled { return }
+            }
+        }
+    }
+
+    private func run(_ script: String) async -> Any? {
+        await withCheckedContinuation { done in webView.evaluateJavaScript(script) { result, _ in done.resume(returning: result) } }
+    }
+
+    private func applyChrome() { webView.evaluateJavaScript(GUIScript.chrome(hidden: hidesChrome), completionHandler: nil) }
+
+    /// Leest welke pagina's Unraid zelf bij Settings of Tools toont.
+    func pages(at path: String, base: URL) async -> [UnraidPage] {
+        guard let url = URL(string: path, relativeTo: base)?.absoluteURL else { return [] }
+        open(url, afterLogin: path)
+        for _ in 0..<30 {
+            try? await Task.sleep(for: .milliseconds(600))
+            if Task.isCancelled || loginState == .rejected { return [] }
+            guard webView.url?.path == path, !webView.isLoading else { continue }
+            let found = UnraidPage.parse(await run(GUIScript.pages) as? String ?? "")
+            if !found.isEmpty { return found }
+        }
+        return []
     }
 
     func reload() { error = nil; if webView.url == nil { return }; webView.reload() }
@@ -70,9 +140,13 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { isLoading = true; error = nil }
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { if hidesChrome { applyChrome() } }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isLoading = false
         canGoBack = webView.canGoBack
+        if hidesChrome { applyChrome() }
+        watchLogin()
         if let path = wantedPath {
             // Unraid stuurt je na het inloggen naar de startpagina; ga dan alsnog naar de gekozen pagina.
             if webView.url?.path == path { wantedPath = nil; isWaitingForLogin = false; return }
@@ -111,6 +185,28 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
         error = failure.localizedDescription
     }
 
+    // Bestanden die de pagina aanbiedt, zoals een back-up, gaan naar het deelmenu.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        let header = (navigationResponse.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") ?? ""
+        return !navigationResponse.canShowMIMEType || header.lowercased().hasPrefix("attachment") ? .download : .allow
+    }
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self; isLoading = false }
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self; isLoading = false }
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent(suggestedFilename.replacingOccurrences(of: "/", with: "-"))
+        downloads[ObjectIdentifier(download)] = file
+        return file
+    }
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let file = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = webView
+        sheet.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        _ = present(sheet)
+    }
+
     // Links die een nieuw venster willen, openen we in hetzelfde scherm.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = navigationAction.request.url, url.scheme?.hasPrefix("http") == true { webView.load(navigationAction.request) }
@@ -138,7 +234,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
         if !present(alert) { completionHandler(nil) }
     }
 
-    private func present(_ alert: UIAlertController) -> Bool {
+    private func present(_ alert: UIViewController) -> Bool {
         guard var top = webView.window?.rootViewController else { return false }
         while let next = top.presentedViewController { top = next }
         guard !top.isBeingDismissed, !(top is UIAlertController) else { return false }
@@ -179,28 +275,18 @@ private final class HomeAssistantLogin: NSObject, WKScriptMessageHandler {
 struct HAWebScreen: View {
     let page: HAPage
     @Environment(ServicesStore.self) private var services
-    @Environment(\.dismiss) private var dismiss
     @State private var controller: WebController?
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let controller {
-                    WebContainer(controller: controller).ignoresSafeArea(edges: .bottom)
-                        .overlay { WebStatus(controller: controller) { open(controller) } }
-                } else { ContentUnavailableView("Home Assistant is niet bereikbaar", systemImage: "wifi.exclamationmark") }
-            }
-            .navigationTitle(page.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Sluit") { dismiss() } }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { controller?.webView.goBack() } label: { Label("Terug", systemImage: "chevron.left") }
-                    Button { controller?.reload() } label: { Label("Ververs", systemImage: "arrow.clockwise") }
-                }
-            }
+        Group {
+            if let controller {
+                WebContainer(controller: controller)
+                    .overlay { WebStatus(controller: controller) { open(controller) } }
+                    .toolbar { WebToolbar(controller: controller) { Button { controller.reload() } label: { Label("Ververs", systemImage: "arrow.clockwise") } } }
+            } else { ContentUnavailableView("Home Assistant is niet bereikbaar", systemImage: "wifi.exclamationmark") }
         }
-        .lockable()
+        .navigationTitle(page.title)
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard controller == nil, let client = services.homeAssistant else { return }
             let new = WebController(homeAssistant: client)
@@ -215,49 +301,68 @@ struct HAWebScreen: View {
     }
 }
 
-private struct WebContainer: UIViewRepresentable {
+struct WebContainer: UIViewRepresentable {
     let controller: WebController
     func makeUIView(context: Context) -> WKWebView { controller.webView }
     func updateUIView(_ view: WKWebView, context: Context) {}
 }
 
-/// De webpagina van een container.
+/// Terug binnen de pagina en een menu, gelijk voor alle webpagina's.
+private struct WebToolbar<Items: View>: ToolbarContent {
+    let controller: WebController
+    @ViewBuilder let items: Items
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if controller.canGoBack {
+                Button { controller.webView.goBack() } label: { Label("Vorige pagina", systemImage: "arrow.uturn.backward") }
+            }
+            Menu { items } label: { Label("Meer", systemImage: "ellipsis.circle") }
+        }
+    }
+}
+
+/// De webpagina van een container, als gewoon scherm in de app.
 struct WebScreen: View {
     let target: WebTarget
-    @State private var controller = WebController()
-    @Environment(\.dismiss) private var dismiss
+    @Environment(ServicesStore.self) private var services
     @Environment(\.openURL) private var openURL
+    @State private var controller = WebController()
+    @State private var editLogin = false
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            LoginBanner(controller: controller) { editLogin = true }
             WebContainer(controller: controller)
-                .ignoresSafeArea(edges: .bottom)
                 .overlay { WebStatus(controller: controller) { controller.open(target.url) } }
-                .navigationTitle(target.title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) { Button("Sluit") { dismiss() } }
-                    ToolbarItemGroup(placement: .topBarTrailing) {
-                        Button { controller.webView.goBack() } label: { Label("Terug", systemImage: "chevron.left") }.disabled(!controller.canGoBack)
-                        Menu {
-                            Button { controller.reload() } label: { Label("Ververs", systemImage: "arrow.clockwise") }
-                            Button { openURL(controller.webView.url ?? target.url) } label: { Label("Open in Safari", systemImage: "safari") }
-                        } label: { Label("Meer", systemImage: "ellipsis.circle") }
-                    }
-                }
         }
-        .lockable()
-        .onAppear { if controller.webView.url == nil { controller.open(target.url) } }
+        .navigationTitle(target.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            WebToolbar(controller: controller) {
+                Button { controller.reload() } label: { Label("Ververs", systemImage: "arrow.clockwise") }
+                Button { editLogin = true } label: { Label("Automatisch inloggen", systemImage: "key") }
+                Button { openURL(controller.webView.url ?? target.url) } label: { Label("Open in Safari", systemImage: "safari") }
+            }
+        }
+        .loginSheet($editLogin, site: target.title, title: target.title, controller: controller)
+        .onAppear {
+            guard controller.webView.url == nil else { return }
+            controller.prepare(target.title, services)
+            controller.open(target.url)
+        }
     }
 }
 
 /// De Unraid-webinterface, terminal en aan/uit.
 struct GUIScreen: View {
     let task: GUITask
+    var title: String?
     @Environment(ServerStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
+    @Environment(ServicesStore.self) private var services
     @State private var controller = WebController()
     @State private var started = false
+    @State private var editLogin = false
+    @AppStorage("showUnraidMenu") private var showMenu = false
 
     private let keys: [(String, String)] = [
         ("esc", "\u{1B}"), ("tab", "\t"), ("ctrl C", "\u{03}"), ("ctrl D", "\u{04}"), ("ctrl Z", "\u{1A}"),
@@ -265,46 +370,45 @@ struct GUIScreen: View {
     ]
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if controller.isWaitingForLogin {
-                    Text(task.isPower ? "Log in. Daarna wordt de actie direct uitgevoerd." : "Log in om verder te gaan.")
-                        .font(.subheadline).padding(10).frame(maxWidth: .infinity).background(Color.accentColor.opacity(0.15))
-                }
-                WebContainer(controller: controller)
-                    .overlay { WebStatus(controller: controller, retry: task.isPower ? nil : { open() }) }
-                if task.isTerminal && !controller.isWaitingForLogin {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(keys, id: \.0) { key in
-                                Button(key.0) { controller.sendKey(key.1) }
-                                    .font(.system(.callout, design: .monospaced)).buttonStyle(.bordered)
-                            }
+        VStack(spacing: 0) {
+            LoginBanner(controller: controller, note: task.isPower ? "Log in. Daarna wordt de actie direct uitgevoerd." : nil) { editLogin = true }
+            WebContainer(controller: controller)
+                .overlay { WebStatus(controller: controller, retry: task.isPower ? nil : { open() }) }
+            if task.isTerminal && !controller.isWaitingForLogin {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(keys, id: \.0) { key in
+                            Button(key.0) { controller.sendKey(key.1) }
+                                .font(.system(.callout, design: .monospaced)).buttonStyle(.bordered)
                         }
-                        .padding(8)
                     }
-                    .background(.bar)
+                    .padding(8)
                 }
+                .background(.bar)
             }
-            .navigationTitle(task.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Sluit") { dismiss() } }
+        }
+        .navigationTitle(title ?? task.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(task.isTerminal ? .hidden : .automatic, for: .tabBar)
+        .toolbar {
+            WebToolbar(controller: controller) {
                 // Geen verversknop bij aan/uit: dat zou de opdracht opnieuw versturen.
                 if !task.isPower {
-                    ToolbarItemGroup(placement: .topBarTrailing) {
-                        if !task.isTerminal {
-                            Button { controller.webView.goBack() } label: { Label("Terug", systemImage: "chevron.left") }.disabled(!controller.canGoBack)
-                        }
-                        Button { task.isTerminal ? open() : controller.reload() } label: { Label("Ververs", systemImage: "arrow.clockwise") }
-                    }
+                    Button { task.isTerminal ? open() : controller.reload() } label: { Label("Ververs", systemImage: "arrow.clockwise") }
+                }
+                Button { editLogin = true } label: { Label("Automatisch inloggen", systemImage: "key") }
+                if case .page = task {
+                    Toggle(isOn: $showMenu) { Label("Toon menu van Unraid", systemImage: "menubar.rectangle") }
                 }
             }
         }
-        .lockable()
+        .loginSheet($editLogin, site: SiteLogin.unraid, title: "Unraid", controller: controller)
+        .onChange(of: showMenu) { _, show in controller.hidesChrome = !show }
         .onAppear {
             guard !started else { return }
             started = true
+            controller.prepare(SiteLogin.unraid, services)
+            controller.hidesChrome = !showMenu
             open()
         }
     }

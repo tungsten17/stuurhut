@@ -10,19 +10,28 @@ final class ServicesStore {
     private(set) var homeAssistantURL: URL?
     private(set) var homeAssistantUnreachable = false
 
+    /// Bewaarde logins voor webpagina's, per site.
+    private(set) var logins: [String: SiteLogin] = [:]
+    /// Logins die de site weigerde. Die probeert de app niet nog eens tot je ze aanpast.
+    @ObservationIgnored private var rejected: Set<String> = []
+
     @ObservationIgnored private var torrentClient: QBittorrent?
     @ObservationIgnored private var resolveCount = 0
-    private static let userKey = "qbittorrentUser", haKey = "homeAssistant"
+    private static let userKey = "qbittorrentUser", haKey = "homeAssistant", loginsKey = "sitesWithLogin"
 
     init() {
         let defaults = UserDefaults.standard
         qbittorrentUser = defaults.string(forKey: Self.userKey) ?? "admin"
         homeAssistantAddresses = defaults.stringArray(forKey: Self.haKey) ?? []
         for service in Service.allCases { secrets[service] = Keychain.read("service.\(service.rawValue)") }
+        for site in defaults.stringArray(forKey: Self.loginsKey) ?? [] {
+            if let text = Keychain.read("login.\(site)"), let login = try? JSONDecoder().decode(SiteLogin.self, from: Data(text.utf8)) { logins[site] = login }
+        }
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
         if env["HOMEHUB_DEMO"] != nil {
-            for service in [Service.seerr, .paperless] { secrets[service] = "geheim" }
+            for service in [Service.seerr, .paperless, .jellyfin, .sonarr, .radarr, .prowlarr] { secrets[service] = "geheim" }
+            logins = [SiteLogin.unraid: SiteLogin(user: "root", password: "geheim"), "sonarr": SiteLogin(user: "martijn", password: "geheim")]
             if let url = env["HOMEHUB_HA"], let token = env["HOMEHUB_HA_TOKEN"] {
                 homeAssistantAddresses = [url]
                 secrets[.homeAssistant] = token
@@ -60,13 +69,26 @@ final class ServicesStore {
         torrentClient = client
         return client
     }
+    /// Sonarr of Radarr.
+    func arr(_ service: Service, _ server: ServerStore) -> Arr? {
+        guard let key = secrets[service], let url = baseURL(service, server) else { return nil }
+        return Arr(service, base: url, key: key)
+    }
+    func prowlarr(_ server: ServerStore) -> Prowlarr? {
+        guard let key = secrets[.prowlarr], let url = baseURL(.prowlarr, server) else { return nil }
+        return Prowlarr(base: url, key: key)
+    }
+    func jellyfin(_ server: ServerStore) -> Jellyfin? {
+        guard let key = secrets[.jellyfin], let url = baseURL(.jellyfin, server) else { return nil }
+        return Jellyfin(base: url, key: key)
+    }
     var homeAssistant: HomeAssistant? {
         guard let url = homeAssistantURL, let token = secrets[.homeAssistant] else { return nil }
         return HomeAssistant(base: url, token: token)
     }
 
     func isConfigured(_ service: Service) -> Bool {
-        service == .labels || (secrets[service] != nil && (service != .homeAssistant || !homeAssistantAddresses.isEmpty))
+        service.isOpen || (secrets[service] != nil && (service != .homeAssistant || !homeAssistantAddresses.isEmpty))
     }
 
     func resolveHomeAssistant() async {
@@ -107,7 +129,16 @@ final class ServicesStore {
             _ = try await QBittorrent(base: url, user: user, secret: secret).transfer()
             qbittorrentUser = user
             UserDefaults.standard.set(user, forKey: Self.userKey)
-        case .labels: return
+        case .sonarr, .radarr:
+            guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
+            try await Arr(service, base: url, key: secret).check()
+        case .prowlarr:
+            guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
+            try await Prowlarr(base: url, key: secret).check()
+        case .jellyfin:
+            guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
+            try await Jellyfin(base: url, key: secret).check()
+        case .labels, .scrutiny: return
         }
         guard Keychain.write(secret, account: "service.\(service.rawValue)") else {
             throw APIError.server("De sleutel kon niet veilig worden bewaard op deze iPhone.")
@@ -125,7 +156,25 @@ final class ServicesStore {
             UserDefaults.standard.removeObject(forKey: Self.haKey)
         }
     }
-    func disconnectAll() { Service.allCases.forEach(disconnect) }
+    func disconnectAll() {
+        Service.allCases.forEach(disconnect)
+        Array(logins.keys).forEach { _ = saveLogin(nil, for: $0) }
+    }
+
+    // MARK: Automatisch inloggen
+
+    /// De login die de app nu mag invullen.
+    func usableLogin(_ site: String) -> SiteLogin? { rejected.contains(site) ? nil : logins[site] }
+    func reject(_ site: String) { rejected.insert(site) }
+
+    func saveLogin(_ login: SiteLogin?, for site: String) -> Bool {
+        let text = login.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) }
+        guard Keychain.write(text, account: "login.\(site)") else { return false }
+        logins[site] = login
+        rejected.remove(site)
+        UserDefaults.standard.set(logins.keys.sorted(), forKey: Self.loginsKey)
+        return true
+    }
 }
 
 enum AppTab: Hashable { case start, docker, media, home, manage }
@@ -135,5 +184,7 @@ enum AppTab: Hashable { case start, docker, media, home, manage }
 final class Router {
     var tab = AppTab.start
     var mediaSection = MediaSection.discover
+    /// Een pdf die via het deelmenu van de iPhone binnenkwam.
+    var shared: SharedPDF?
 }
-enum MediaSection: String, CaseIterable { case discover = "Ontdek", downloads = "Downloads", requests = "Aanvragen" }
+enum MediaSection: String, CaseIterable { case discover = "Ontdek", agenda = "Agenda", downloads = "Downloads", watch = "Jellyfin", requests = "Aanvragen" }
