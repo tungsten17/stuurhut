@@ -34,7 +34,7 @@ struct HomeHubApp: App {
                 } else {
                     NavigationStack { SetupView(isFirstRun: true) }
                 }
-                if lock.isLocked && screen != "locked" { LockView() }
+                if lock.isLocked { LockView() }
             }
             .onOpenURL { router.receive($0, store) }
             .sheet(item: $router.shared) { SharedPDFView(pdf: $0).lockable() }
@@ -127,11 +127,12 @@ private struct PreviewScreen: View {
         case "share": RootView().onAppear { router.receive(Self.sample(), store) }
         case "sharelabel": NavigationStack { LabelPrintView(pdf: (try? Data(contentsOf: Self.sample())) ?? Data()) {} }
         case "unraidpage": NavigationStack { GUIScreen(task: .page("/Settings"), title: "Alle instellingen") }
-        case "websonarr", "webradarr":
-            let port = name == "websonarr" ? 8989 : 7878
+        case "pagesfound": NavigationStack { UnraidPagesView(search: "Tur") }
+        case "websonarr", "webradarr", "webprowlarr":
+            let port = name == "websonarr" ? 8989 : name == "webradarr" ? 7878 : 9696
             NavigationStack { WebScreen(target: WebTarget(title: String(name.dropFirst(3)), url: URL(string: "http://127.0.0.1:\(port)")!)) }
         #if DEBUG
-        case "locked": NavigationStack { GUIScreen(task: .terminal) }.onAppear { lock.lockForTest() }
+        case "locked": RootView().onAppear { lock.lockForTest() }
         #endif
         case "reboot": NavigationStack { GUIScreen(task: .reboot) }
         case "web": NavigationStack { WebScreen(target: WebTarget(title: "sonarr", url: store.config.urls[0])) }

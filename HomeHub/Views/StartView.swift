@@ -27,6 +27,9 @@ struct StartView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle(store.config.name)
             .refreshable { await refresh() }
+            #if DEBUG
+            .onAppear { if ProcessInfo.processInfo.environment["HOMEHUB_SCREEN"] == "tabweb" { web = WebTarget(title: "sonarr", url: URL(string: "http://127.0.0.1:8989")!) } }
+            #endif
             .navigationDestination(item: $web) { WebScreen(target: $0) }
             .navigationDestination(item: $gui) { GUIScreen(task: $0) }
             .sheet(isPresented: $showScanner) { NavigationStack { DocumentsView(startsScanning: true, showsClose: true) }.lockable() }

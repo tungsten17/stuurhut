@@ -31,7 +31,7 @@ final class ServicesStore {
         let env = ProcessInfo.processInfo.environment
         if env["HOMEHUB_DEMO"] != nil {
             for service in [Service.seerr, .paperless, .jellyfin, .sonarr, .radarr, .prowlarr] { secrets[service] = "geheim" }
-            logins = [SiteLogin.unraid: SiteLogin(user: "root", password: "geheim"), "sonarr": SiteLogin(user: "martijn", password: "geheim")]
+            logins = [SiteLogin.unraid: SiteLogin(user: "root", password: "geheim"), "sonarr": SiteLogin(user: "martijn", password: "geheim"), "prowlarr": SiteLogin(user: "martijn", password: "verkeerd")]
             if let url = env["HOMEHUB_HA"], let token = env["HOMEHUB_HA_TOKEN"] {
                 homeAssistantAddresses = [url]
                 secrets[.homeAssistant] = token

@@ -51,7 +51,7 @@ struct UnraidPagesView: View {
             Page(title: "Alle hulpmiddelen", icon: "wrench.and.screwdriver", path: "/Tools"),
         ]),
     ]
-    @State private var search = ""
+    @State var search = ""
     @State private var gui: Opened?
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services

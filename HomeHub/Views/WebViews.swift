@@ -144,7 +144,9 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownl
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isLoading = false
-        canGoBack = webView.canGoBack
+        // Teruggaan naar het inlogscherm heeft geen zin.
+        let previous = webView.backForwardList.backItem?.url.path.lowercased() ?? ""
+        canGoBack = webView.canGoBack && !previous.contains("/login")
         if hidesChrome { applyChrome() }
         watchLogin()
         if let path = wantedPath {
@@ -310,10 +312,11 @@ struct WebContainer: UIViewRepresentable {
 /// Terug binnen de pagina en een menu, gelijk voor alle webpagina's.
 private struct WebToolbar<Items: View>: ToolbarContent {
     let controller: WebController
+    var showsBack = true
     @ViewBuilder let items: Items
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if controller.canGoBack {
+            if controller.canGoBack && showsBack {
                 Button { controller.webView.goBack() } label: { Label("Vorige pagina", systemImage: "arrow.uturn.backward") }
             }
             Menu { items } label: { Label("Meer", systemImage: "ellipsis.circle") }
@@ -391,7 +394,7 @@ struct GUIScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(task.isTerminal ? .hidden : .automatic, for: .tabBar)
         .toolbar {
-            WebToolbar(controller: controller) {
+            WebToolbar(controller: controller, showsBack: !task.isPower && !task.isTerminal) {
                 // Geen verversknop bij aan/uit: dat zou de opdracht opnieuw versturen.
                 if !task.isPower {
                     Button { task.isTerminal ? open() : controller.reload() } label: { Label("Ververs", systemImage: "arrow.clockwise") }
@@ -409,6 +412,8 @@ struct GUIScreen: View {
             started = true
             controller.prepare(SiteLogin.unraid, services)
             controller.hidesChrome = !showMenu
+            // Terugvegen zou een herstart opnieuw kunnen versturen.
+            if task.isPower { controller.webView.allowsBackForwardNavigationGestures = false }
             open()
         }
     }

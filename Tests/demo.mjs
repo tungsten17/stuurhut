@@ -81,7 +81,7 @@ const arr = (port, name, api, answer) => serve(port, (q, path, query, body, json
   // Inlogpagina zoals de echte apps die hebben.
   if (!path.startsWith('/api')) {
     const inside = /arr=1/.test(q.headers.cookie ?? '');
-    if (q.method === 'POST') { log(`${name} login ${/username=martijn/.test(body) && /password=geheim/.test(body) ? 'goed' : 'FOUT'}`); r.setHeader('set-cookie', 'arr=1; path=/'); r.statusCode = 302; r.setHeader('location', '/'); return r.end(); }
+    if (q.method === 'POST') { const good = /username=martijn/.test(body) && /password=geheim/.test(body); log(`${name} login ${good ? 'goed' : 'geweigerd'}`); r.statusCode = 302; if (good) r.setHeader('set-cookie', 'arr=1; path=/'); r.setHeader('location', good ? '/' : '/login?loginFailed=true'); return r.end(); }
     if (!inside && path !== '/login') { r.statusCode = 302; r.setHeader('location', '/login?returnUrl=%2F'); return r.end(); }
     r.setHeader('content-type', 'text/html');
     return r.end(page(inside ? `<h1>${name}</h1>Je bent ingelogd.` : `<h1>${name}</h1><form method=post action=/login><input name=username><input type=password name=password><input type=checkbox name=rememberMe><button type=submit>Log in</button></form>`));

@@ -15,15 +15,40 @@ struct MediaView: View {
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
-                Picker("Onderdeel", selection: $router.mediaSection) {
-                    ForEach(MediaSection.allCases, id: \.self) { Text($0.rawValue) }
-                }
-                .pickerStyle(.segmented).padding(.horizontal).padding(.vertical, 8)
-                .background(Color(.systemBackground))
+                SectionBar(selection: $router.mediaSection)
             }
             .navigationTitle("Media")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: MediaItem.self) { MediaDetailView(id: $0.tmdbID, isTV: $0.isTV, title: $0.displayTitle) }
+        }
+    }
+}
+
+/// Onderdelen van Media. Schuift opzij, zodat namen nooit worden afgekapt.
+private struct SectionBar: View {
+    @Binding var selection: MediaSection
+    var body: some View {
+        ScrollViewReader { scroll in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(MediaSection.allCases, id: \.self) { section in
+                        let isOn = section == selection
+                        Button { selection = section } label: {
+                            Text(section.rawValue).font(.subheadline.weight(isOn ? .semibold : .regular))
+                                .foregroundStyle(isOn ? Color.white : Color.primary)
+                                .padding(.horizontal, 14).frame(minHeight: 36)
+                                .background(isOn ? Color.accentColor : Color(.tertiarySystemFill), in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
+                        .id(section)
+                    }
+                }
+                .padding(.horizontal).padding(.vertical, 8)
+            }
+            .background(Color(.systemBackground))
+            .onChange(of: selection, initial: true) { _, new in withAnimation { scroll.scrollTo(new) } }
         }
     }
 }
