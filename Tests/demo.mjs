@@ -76,7 +76,8 @@ serve(8000, (q, path, query, body, json, r) => {
   if (q.headers.authorization !== 'Token geheim') return json({ detail: 'nee' }, 401);
   if (path.endsWith('/thumb/')) { r.setHeader('content-type', 'image/png'); return r.end(png); }
   if (path.endsWith('/preview/') || path.endsWith('/download/')) { r.setHeader('content-type', 'application/pdf'); return r.end(pdf); }
-  if (q.method !== 'GET') { log(`PAPERLESS ${q.method} ${path} ${path.includes('post_document') ? '' : body}`); if (q.method === 'DELETE') { r.statusCode = 204; return r.end(); } return json(path === '/api/correspondents/' ? { id: 99, name: 'Ziggo' } : path.includes('post_document') ? 'taak' : { id: 1 }); }
+  if (q.method !== 'GET') { log(`PAPERLESS ${q.method} ${path} ${path.includes('post_document') ? '' : body}`); if (q.method === 'DELETE') { r.statusCode = 204; return r.end(); } return json(path === '/api/correspondents/' ? { id: 99, name: 'Ziggo' } : path.includes('post_document') ? (/Dubbel/.test(body) ? 'taak-dubbel' : 'taak') : { id: 1 }); }
+  if (path === '/api/tasks/') { const id = query.get('task_id'); return json([{ task_id: id, status: id === 'taak' ? 'SUCCESS' : 'FAILURE', result: id === 'taak' ? 'Success. New document id 9 created' : 'Dubbel.pdf: Not consuming Dubbel.pdf: It is a duplicate of Polis (#2).' }]); }
   const list = (...a) => json({ count: a.length, next: null, results: a });
   if (path === '/api/correspondents/') return list({ id: 1, name: 'Vattenfall', document_count: 2 }, { id: 2, name: 'Zilveren Kruis', document_count: 1 }, { id: 3, name: 'Coolblue', document_count: 2 });
   if (path === '/api/document_types/') return list({ id: 1, name: 'Factuur' }, { id: 2, name: 'Polis' }, { id: 3, name: 'Garantie' });

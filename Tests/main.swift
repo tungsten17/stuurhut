@@ -198,6 +198,8 @@ if let text = ProcessInfo.processInfo.environment["DEMO_HOST"], ProcessInfo.proc
     check(bySender.map(\.title) == ["Coolblue", "Vattenfall", "Zilveren Kruis", "Zonder afzender"], "documenten per afzender: \(bySender.map(\.title))")
     var paper = archive[0]; paper.title = "Nieuw"; paper.document_type = nil; paper.tags = [1, 2]
     try await papers.update(paper); let sender = try await papers.create(.correspondents, "Ziggo"); try await papers.delete(3); check(sender.id == 99, "document aanpassen en verwijderen")
+    let job = try await papers.upload(Data("%PDF".utf8), filename: "a.pdf", title: "a", mime: "application/pdf"), twice = try await papers.upload(Data("%PDF".utf8), filename: "Dubbel.pdf", title: "Dubbel", mime: "application/pdf")
+    let fine = try await papers.result(of: job ?? ""), refused = try await papers.result(of: twice ?? ""); check(fine == .added && refused == .refused("Dit document staat al in Paperless"), "uitkomst van het versturen")
     let plate = try await papers.thumbnail(1); check(!plate.isEmpty && paper.filename() == "Nieuw.pdf", "voorbeeldplaatje")
     let seen = try await j.history(); check(seen.films["438631"] != nil && seen.series["371980"] == Format.date("2026-11-02T20:00:00Z"), "kijkgeschiedenis")
     let bigFilms = try await film.stored(seen), bigSeries = try await tv.stored(seen)

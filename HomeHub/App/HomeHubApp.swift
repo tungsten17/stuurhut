@@ -107,7 +107,7 @@ private struct PreviewScreen: View {
         case "haentries": NavigationStack { HAIntegrationsView() }.task { await services.resolveHomeAssistant() }
         case "haweb": HAWebProbe()
         case "tailscale": NavigationStack { TailscaleView() }.task { await tailscale.setEnabled(true) }
-        case "documents": NavigationStack { DocumentsView() }.task { await store.loadContainers() }
+        case "documents", "upload": NavigationStack { DocumentsView() }.task { await store.loadContainers() }
         case "pages": NavigationStack { UnraidPagesView() }
         case "service": NavigationStack { ServiceSetupView(service: .seerr) }
         case "docker": DockerView().task { await store.loadContainerExtras() }

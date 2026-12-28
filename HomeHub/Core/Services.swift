@@ -495,11 +495,34 @@ struct Paperless: Sendable {
     func preview(_ id: Int) async throws -> Data {
         try await HTTP.send(name, base, "/api/documents/\(id)/preview/", headers: ["Authorization": "Token \(token)"], timeout: 90)
     }
-    func upload(_ file: Data, filename: String, title: String, mime: String) async throws {
+    private struct Job: Decodable { let task_id, status: String?; let result: JSONValue? }
+    enum UploadResult: Equatable, Sendable { case added, stillBusy, refused(String) }
+
+    /// Wacht tot Paperless het bestand heeft verwerkt. Dan pas weet je zeker dat het gelukt is.
+    func result(of job: String, patience: TimeInterval = 180) async throws -> UploadResult {
+        let end = Date().addingTimeInterval(patience)
+        while Date() < end {
+            let list: [Job] = try HTTP.decode(name, try await HTTP.send(name, base, "/api/tasks/", query: [("task_id", job)], headers: ["Authorization": "Token \(token)", "Accept": "application/json; version=9"]))
+            if let found = list.first(where: { $0.task_id == job }) {
+                if found.status == "SUCCESS" { return .added }
+                if ["FAILURE", "REVOKED"].contains(found.status ?? "") {
+                    let text = found.result?.text ?? ""
+                    return .refused(text.localizedCaseInsensitiveContains("duplicate") ? "Dit document staat al in Paperless" : text.isEmpty ? "Paperless kon dit bestand niet verwerken" : text)
+                }
+            }
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+        return .stillBusy
+    }
+
+    /// Geeft het nummer van de verwerking terug.
+    @discardableResult
+    func upload(_ file: Data, filename: String, title: String, mime: String) async throws -> String? {
         let boundary = "homehub-\(UUID().uuidString)"
         let body = Self.multipart(file, filename: filename, title: title, mime: mime, boundary: boundary)
-        _ = try await HTTP.send(name, base, "/api/documents/post_document/", method: "POST", headers: headers,
-                                body: body, type: "multipart/form-data; boundary=\(boundary)", timeout: 180)
+        let reply = try await HTTP.send(name, base, "/api/documents/post_document/", method: "POST", headers: headers,
+                                        body: body, type: "multipart/form-data; boundary=\(boundary)", timeout: 180)
+        return (try? JSONDecoder().decode(JSONValue.self, from: reply))?.text
     }
     static func multipart(_ file: Data, filename: String, title: String, mime: String, boundary: String) -> Data {
         func clean(_ text: String) -> String { text.replacingOccurrences(of: "[\"\r\n]", with: "_", options: .regularExpression) }

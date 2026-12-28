@@ -104,7 +104,7 @@ private struct PaperlessShareView: View {
         if services.secrets[.paperless] == nil {
             ConnectPrompt(service: .paperless, text: "Daarna kun je deze pdf versturen.")
         } else {
-            SendDocumentView(draft: Draft(data: pdf.data, filename: pdf.filename, mime: "application/pdf", pages: nil, title: pdf.title)) { _ in onDone() }
+            SendDocumentView(draft: Draft(data: pdf.data, filename: pdf.filename, mime: "application/pdf", pages: nil, title: pdf.title)) { _, _ in onDone() }
                 .navigationBarBackButtonHidden()
         }
     }

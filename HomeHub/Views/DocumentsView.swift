@@ -5,7 +5,9 @@ import UniformTypeIdentifiers
 import VisionKit
 
 /// Een document dat klaarstaat om naar Paperless te gaan.
-struct Draft: Identifiable {
+struct Draft: Identifiable, Hashable {
+    static func == (a: Draft, b: Draft) -> Bool { a.id == b.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
     let id = UUID()
     let data: Data
     let filename: String
@@ -35,7 +37,7 @@ struct DocumentsView: View {
     @State private var photos: [PhotosPickerItem] = []
     @State private var draft: Draft?
     @State private var didStart = false
-    @State private var sent: String?
+    @State private var uploads = UploadQueue.shared
     @State private var editing: PaperlessDocument?
     @State private var deleting: [PaperlessDocument] = []
     @State private var selection: Set<Int> = []
@@ -77,7 +79,7 @@ struct DocumentsView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14, pinnedViews: []) {
                 if !isSelecting && search.isEmpty { addButtons }
-                if let sent { Label(sent, systemImage: "checkmark.circle").font(.subheadline).foregroundStyle(.secondary) }
+                UploadsPanel(queue: uploads) { await load() }
                 if let error { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
                 filterBar
                 ForEach(grouping.groups(shown, catalog)) { group in
@@ -113,16 +115,20 @@ struct DocumentsView: View {
             }
             .ignoresSafeArea()
         }
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.pdf, .jpeg, .png]) { result in
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.pdf, .image, .plainText], allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let url): read(url)
-            case .failure(let failure): store.show("Bestand openen", failure)
+            case .success(let urls): Task { await uploads.add(files: urls, services.paperless(store)); await load() }
+            case .failure(let failure): error = "Bestand openen lukt niet: \(failure.localizedDescription)"
             }
         }
+        #if DEBUG
+        .task { if ProcessInfo.processInfo.environment["HOMEHUB_SCREEN"] == "upload" { try? await Task.sleep(for: .seconds(3)); await uploads.add(files: [Self.testFile("Factuur internet"), Self.testFile("Dubbel")], services.paperless(store)); await load() } }
+        #endif
         .photosPicker(isPresented: $isPickingPhotos, selection: $photos, maxSelectionCount: 20, selectionBehavior: .ordered, matching: .images)
         .onChange(of: photos) { _, items in if !items.isEmpty { Task { await read(items) } } }
-        .sheet(item: $draft) { item in
-            NavigationStack { SendDocumentView(draft: item) { title in sent = "\(title) is verstuurd. Paperless verwerkt het nu."; await load() } }.lockable()
+        // Geen venster maar een gewoon scherm: een venster opent niet als de fotokiezer of scanner nog aan het sluiten is.
+        .navigationDestination(item: $draft) { item in
+            SendDocumentView(draft: item) { title, job in Task { await uploads.follow(title, job, services.paperless(store)); await load() } }.navigationBarBackButtonHidden()
         }
         .sheet(item: $editing) { item in NavigationStack { EditDocumentView(document: item, catalog: $catalog) { await load() } }.lockable() }
         .documentSheets(files)
@@ -276,32 +282,29 @@ struct DocumentsView: View {
     private func prepare(_ images: [UIImage], name: String) {
         let title = "\(name) \(Date().formatted(.iso8601.year().month().day()))"
         let data = Self.pdf(images)
-        Task { try? await Task.sleep(for: .milliseconds(500)); draft = Draft(data: data, filename: title + ".pdf", mime: "application/pdf", pages: images.count, title: title) }
+        draft = Draft(data: data, filename: title + ".pdf", mime: "application/pdf", pages: images.count, title: title)
     }
     private func read(_ items: [PhotosPickerItem]) async {
         var images: [UIImage] = []
         for item in items { if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { images.append(image) } }
         photos = []
-        if images.isEmpty { store.alert = AppAlert(title: "Foto's", message: "Deze foto's konden niet worden geopend.") } else { prepare(images, name: "Foto") }
+        if images.isEmpty { error = "Deze foto's konden niet worden geopend." } else { prepare(images, name: "Foto") }
     }
 
     private func scan() {
         if VNDocumentCameraViewController.isSupported { isScanning = true }
-        else { store.alert = AppAlert(title: "Scannen", message: "Dit apparaat kan geen documenten scannen.") }
-    }
-
-    private func read(_ url: URL) {
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let data = try Data(contentsOf: url)
-            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/pdf"
-            draft = Draft(data: data, filename: url.lastPathComponent, mime: mime, pages: nil, title: url.deletingPathExtension().lastPathComponent)
-        } catch { store.show("Bestand openen", error) }
+        else { error = "Dit apparaat kan geen documenten scannen." }
     }
 
     /// Maakt één pdf in A4-breedte, met de foto's als jpeg zodat het bestand klein blijft.
-    static func pdf(_ images: [UIImage]) -> Data {
+    #if DEBUG
+    static func testFile(_ name: String) -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name + ".pdf")
+        try? UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842)).pdfData { $0.beginPage() }.write(to: url)
+        return url
+    }
+    #endif
+    nonisolated static func pdf(_ images: [UIImage]) -> Data {
         UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842)).pdfData { context in
             for image in images {
                 let page = CGRect(x: 0, y: 0, width: 595, height: 595 * image.size.height / max(image.size.width, 1))
@@ -324,9 +327,126 @@ struct DocumentsView: View {
     }
 }
 
+/// Bestanden die naar Paperless gaan. Blijft bestaan als je naar een ander scherm gaat.
+@MainActor @Observable
+final class UploadQueue {
+    enum State: Equatable { case sending, processing, done, busy, failed(String) }
+    struct Item: Identifiable { let id = UUID(); let title: String; var state: State; var draft: Draft? }
+    static let shared = UploadQueue()
+    private(set) var items: [Item] = []
+
+    func add(files: [URL], _ client: Paperless?) async {
+        for url in files {
+            let title = url.deletingPathExtension().lastPathComponent
+            guard let draft = await Task.detached(operation: { Self.read(url) }).value else {
+                items.insert(Item(title: title, state: .failed("Dit bestand kan niet worden geopend"), draft: nil), at: 0)
+                continue
+            }
+            let item = Item(title: title, state: .sending, draft: draft)
+            items.insert(item, at: 0)
+            await send(item.id, client)
+        }
+    }
+    func retry(_ id: UUID, _ client: Paperless?) async { await send(id, client) }
+    func remove(_ id: UUID) { items.removeAll { $0.id == id } }
+
+    /// Volgt een document dat al is verstuurd.
+    func follow(_ title: String, _ job: String?, _ client: Paperless?) async {
+        let item = Item(title: title, state: .processing, draft: nil)
+        items.insert(item, at: 0)
+        await wait(item.id, job, client)
+    }
+
+    private func send(_ id: UUID, _ client: Paperless?) async {
+        guard let draft = items.first(where: { $0.id == id })?.draft else { return }
+        guard let client else { set(id, .failed("Paperless is niet bereikbaar")); return }
+        set(id, .sending)
+        do {
+            let job = try await client.upload(draft.data, filename: draft.filename, title: draft.title, mime: draft.mime)
+            set(id, .processing)
+            await wait(id, job, client)
+        } catch { set(id, .failed(error.localizedDescription)) }
+    }
+    private func wait(_ id: UUID, _ job: String?, _ client: Paperless?) async {
+        guard let job, let client else { set(id, .busy); return }
+        switch try? await client.result(of: job) {
+        case .added: set(id, .done)
+        case .refused(let reason): set(id, .failed(reason))
+        case .stillBusy, nil: set(id, .busy)
+        }
+    }
+    private func set(_ id: UUID, _ state: State) { if let i = items.firstIndex(where: { $0.id == id }) { items[i].state = state } }
+
+    /// Leest ook bestanden uit iCloud die nog niet op de iPhone staan.
+    nonisolated private static func read(_ url: URL) -> Draft? {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        var data: Data?, problem: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &problem) { data = try? Data(contentsOf: $0) }
+        guard var data, !data.isEmpty else { return nil }
+        let type = UTType(filenameExtension: url.pathExtension)
+        var name = url.lastPathComponent, mime = type?.preferredMIMEType ?? "application/pdf"
+        // Paperless leest geen HEIC, dus zulke foto's worden een pdf.
+        if type?.conforms(to: .image) == true, type != .jpeg, type != .png {
+            guard let image = UIImage(data: data) else { return nil }
+            data = DocumentsView.pdf([image])
+            name = url.deletingPathExtension().lastPathComponent + ".pdf"
+            mime = "application/pdf"
+        }
+        return Draft(data: data, filename: name, mime: mime, pages: nil, title: url.deletingPathExtension().lastPathComponent)
+    }
+}
+
+private struct UploadsPanel: View {
+    let queue: UploadQueue
+    let onDone: () async -> Void
+    @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    var body: some View {
+        if !queue.items.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(queue.items) { item in
+                    HStack(spacing: 12) {
+                        Group {
+                            switch item.state {
+                            case .sending, .processing: ProgressView()
+                            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                            case .busy: Image(systemName: "clock.fill").foregroundStyle(.secondary)
+                            case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            }
+                        }
+                        .frame(width: 26)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title).font(.body.weight(.medium)).lineLimit(1)
+                            Text(text(item.state)).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 4)
+                        if case .failed = item.state, item.draft != nil { Button("Opnieuw") { Task { await queue.retry(item.id, services.paperless(store)); await onDone() } }.font(.subheadline.weight(.semibold)) }
+                        if item.state != .sending {
+                            Button { queue.remove(item.id) } label: { Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(Color.secondary).frame(width: 32, height: 32) }.accessibilityLabel("Verberg")
+                        }
+                    }
+                    .padding(12)
+                    if item.id != queue.items.last?.id { Divider().padding(.leading, 50) }
+                }
+            }
+            .card()
+        }
+    }
+    private func text(_ state: UploadQueue.State) -> String {
+        switch state {
+        case .sending: return "Versturen naar Paperless…"
+        case .processing: return "Paperless verwerkt het document…"
+        case .done: return "Toegevoegd aan Paperless"
+        case .busy: return "Verstuurd, Paperless is nog bezig"
+        case .failed(let reason): return reason
+        }
+    }
+}
+
 struct SendDocumentView: View {
     let draft: Draft
-    let onSent: (String) async -> Void
+    let onSent: (String, String?) async -> Void
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services
     @Environment(\.dismiss) private var dismiss
@@ -365,8 +485,8 @@ struct SendDocumentView: View {
         isSending = true
         defer { isSending = false }
         do {
-            try await client.upload(draft.data, filename: draft.filename, title: title.trimmingCharacters(in: .whitespaces), mime: draft.mime)
-            await onSent(title.isEmpty ? draft.filename : title)
+            let job = try await client.upload(draft.data, filename: draft.filename, title: title.trimmingCharacters(in: .whitespaces), mime: draft.mime)
+            await onSent(title.isEmpty ? draft.filename : title, job)
             dismiss()
         } catch { self.error = error.localizedDescription }
     }
