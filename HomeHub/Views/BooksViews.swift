@@ -73,7 +73,7 @@ struct BooksView: View {
             } actions: { if !hasBindery { Button("Koppel Bindery") { linkBindery = true }.buttonStyle(.borderedProminent) } }
         }
         // Bij een kleine bibliotheek zou deze rij alleen maar herhalen wat eronder staat.
-        if books.count > 12 {
+        if !recent.isEmpty {
             section("Nieuw toegevoegd") {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) { ForEach(recent.prefix(20)) { card($0).frame(width: 112) } }
@@ -145,9 +145,7 @@ struct BooksView: View {
 
     private func row(_ item: FoundBook) -> some View {
         HStack(spacing: 14) {
-            Color.clear.frame(width: 50, height: 75)
-                .overlay { Poster(url: item.imageUrl.flatMap { URL(string: $0, relativeTo: services.baseURL(.bindery, store))?.absoluteURL }, title: "") }
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            FoundCover(book: item)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(2)
                 Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -188,7 +186,7 @@ struct BooksView: View {
             let page = try await client.page(CalibreWeb.all)
             books = page.books
             next = page.next
-            recent = books.count > 12 ? ((try? await client.page(CalibreWeb.recent).books) ?? []) : []
+            recent = books.count > 12 || page.next != nil ? ((try? await client.page(CalibreWeb.recent).books) ?? []) : []
             error = nil
             hasLoaded = true
         } catch is CancellationError {} catch { self.error = error.localizedDescription }
@@ -263,6 +261,26 @@ struct BooksView: View {
             try await client.setIngestPath(path)
             needsLink = false
         } catch { store.show("Koppelen", error) }
+    }
+}
+
+/// Kaft van een boek dat je kunt ophalen. Bindery geeft die door, met de sleutel.
+private struct FoundCover: View {
+    let book: FoundBook
+    @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    @State private var image: UIImage?
+    var body: some View {
+        ZStack {
+            Color.accentColor.opacity(0.14)
+            if let image { Image(uiImage: image).resizable().scaledToFill() } else { Image(systemName: "book.closed.fill").foregroundStyle(Color.accentColor.opacity(0.6)) }
+        }
+        .frame(width: 50, height: 75).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous)).accessibilityHidden(true)
+        .task(id: book.id) {
+            guard image == nil, let path = book.imageUrl, !path.isEmpty else { return }
+            if path.hasPrefix("http") { image = await IconCache.shared.first(of: [URL(string: path)].compactMap { $0 }) }
+            else if let data = try? await services.bindery(store)?.image(path) { image = UIImage(data: data) }
+        }
     }
 }
 

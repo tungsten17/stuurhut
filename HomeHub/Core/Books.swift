@@ -169,6 +169,11 @@ struct Bindery: Sendable {
             "authorName": .string(book.author?.authorName ?? ""), "searchOnAdd": .bool(true), "mediaType": .string("ebook"),
         ], timeout: 120, accept: [409])
     }
+    /// Kaften staan als "/api/v1/images?url=…" in de zoekresultaten.
+    func image(_ path: String) async throws -> Data {
+        guard path.hasPrefix("/"), !path.hasPrefix("//") else { throw ServiceError.unreadable(name) }
+        return try await HTTP.send(name, base, path, headers: ["X-Api-Key": key], timeout: 30)
+    }
     func queue() async throws -> [BookDownload] {
         let queue: Queue = try HTTP.decode(name, try await call("/queue"))
         return queue.items ?? []

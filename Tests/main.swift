@@ -151,6 +151,7 @@ if let text = ProcessInfo.processInfo.environment["DEMO_HOST"], ProcessInfo.proc
     let bin = Bindery(base: at(8787), key: "geheim")
     try await bin.check()
     let offers = try await bin.search("hobbit"); check(offers.count == 3 && offers[0].detail == "J.R.R. Tolkien · 1937" && offers[1].libraryBookId == 4, "boeken zoeken in Bindery")
+    let picture = try await bin.image(offers[0].imageUrl ?? ""); check(!picture.isEmpty, "kaft via Bindery")
     try await bin.add(offers[0]); try await bin.add(offers[1]); check(true, "boek ophalen, ook als het er al staat")
     let coming = try await bin.queue(); check(coming.count == 3 && coming[0].fraction == 0.4 && coming[1].hasFailed && coming[2].isDone, "boeken onderweg")
     let before = try await bin.ingestPath(); try await bin.setIngestPath("/data/books/ingest"); let after = try await bin.ingestPath()

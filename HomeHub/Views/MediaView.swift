@@ -49,7 +49,7 @@ private struct SectionBar: View {
                 .padding(.horizontal).padding(.vertical, 8)
             }
             .background(Color(.systemBackground))
-            .onChange(of: selection, initial: true) { _, new in withAnimation { scroll.scrollTo(new) } }
+            .onChange(of: selection, initial: true) { _, new in withAnimation { scroll.scrollTo(new, anchor: .center) } }
         }
     }
 }
