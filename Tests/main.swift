@@ -111,6 +111,7 @@ if let path = ProcessInfo.processInfo.environment["SCRIPT_OUT"] {
     try! LoginScript.run(login, on: URL(string: "http://login.test")!).write(toFile: path + "/login.js", atomically: true, encoding: .utf8)
     try! LoginScript.run(nil, on: URL(string: "http://login.test")!).write(toFile: path + "/detect.js", atomically: true, encoding: .utf8)
     try! GUIScript.chrome(hidden: true).write(toFile: path + "/chrome.js", atomically: true, encoding: .utf8)
+    try! GUIScript.paste("echo \"hoi\"\r\necho 'twee' $HOME \u{1B}[201~\u{3}\n\n").write(toFile: path + "/paste.js", atomically: true, encoding: .utf8)
     try! GUIScript.pages.write(toFile: path + "/pages.js", atomically: true, encoding: .utf8)
 }
 check(UnraidPage.parse(#"[{"title":"Docker","path":"/Settings/DockerSettings"},{"title":"x","path":"javascript:alert(1)"},{"title":"x","path":"//evil"}]"#).count == 1, "Unraid-pagina's lezen")

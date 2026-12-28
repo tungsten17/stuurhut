@@ -143,6 +143,20 @@ enum GUIScript {
         })(); true
         """
     }
+    /// Plakt tekst in de terminal. Er wordt nooit vanzelf op enter gedrukt: regeleinden aan het eind vallen weg,
+    /// en stuurtekens gaan eruit omdat die ongezien iets anders kunnen doen dan wat je ziet.
+    static func paste(_ text: String) -> String {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let safe = String(String.UnicodeScalarView(lines.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || !($0.value < 32 || (127...159).contains($0.value)) }))
+        let clean = safe.trimmingCharacters(in: .newlines)
+        return """
+        (function(){ var t = window.term, s = \(literal(clean)); if (!t || !s) return;
+          if (typeof t.paste === 'function') t.paste(s);
+          else if (typeof t.input === 'function') t.input(s.replace(/\\n/g, '\\r'), true);
+          t.focus();
+        })(); true
+        """
+    }
     static func key(_ sequence: String) -> String {
         """
         (function(){ var t = window.term; if (!t) return;

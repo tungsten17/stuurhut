@@ -144,6 +144,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownl
     }
 
     func reload() { error = nil; if webView.url == nil { return }; webView.reload() }
+    func paste(_ text: String) { webView.evaluateJavaScript(GUIScript.paste(text), completionHandler: nil) }
     func sendKey(_ sequence: String) { webView.evaluateJavaScript(GUIScript.key(sequence), completionHandler: nil) }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { isLoading = true; error = nil }
@@ -388,6 +389,12 @@ struct GUIScreen: View {
             if task.isTerminal && !controller.isWaitingForLogin {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
+                        // De plakknop van iOS zelf: die mag bij het klembord zonder steeds toestemming te vragen.
+                        PasteButton(payloadType: String.self) { texts in
+                            let text = texts.joined(separator: "\n")
+                            Task { @MainActor in controller.paste(text) }
+                        }
+                        .labelStyle(.titleAndIcon).buttonBorderShape(.capsule)
                         ForEach(keys, id: \.0) { key in
                             Button(key.0) { controller.sendKey(key.1) }
                                 .font(.system(.callout, design: .monospaced)).buttonStyle(.bordered)

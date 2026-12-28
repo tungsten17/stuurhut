@@ -20,6 +20,7 @@ struct MediaView: View {
             }
             .navigationTitle("Media")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: Book.self) { BookDetailView(book: $0) }
             .navigationDestination(for: MediaItem.self) { MediaDetailView(id: $0.tmdbID, isTV: $0.isTV, title: $0.displayTitle) }
         }
     }
@@ -58,14 +59,19 @@ private struct SectionBar: View {
 
 private struct Shelf: Identifiable { let title: String; let items: [MediaItem]; var id: String { title } }
 
-private struct DiscoverView: View {
+struct DiscoverView: View {
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services
     @State private var shelves: [Shelf] = []
     @State private var results: [MediaItem] = []
-    @State private var search = ""
+    @State var search = ""
+    @State private var kind = Kind.all
+    @State private var books: [Book] = []
     @State private var error: String?
     @State private var isLoading = true
+    enum Kind: String, CaseIterable { case all = "Alles", films = "Films", series = "Series", books = "Boeken" }
+    private var hasBooks: Bool { services.secrets[.calibre] != nil || services.secrets[.bindery] != nil }
+    private var shown: [MediaItem] { results.filter { kind == .all || (kind == .series) == $0.isTV } }
 
     var body: some View {
         if services.secrets[.seerr] == nil {
@@ -79,8 +85,34 @@ private struct DiscoverView: View {
                         Button("Probeer opnieuw") { Task { await load() } }
                     }
                 } else if !search.isEmpty {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12)], spacing: 18) {
-                        ForEach(results) { item in NavigationLink(value: item) { PosterCard(item: item) }.buttonStyle(.plain) }
+                    VStack(alignment: .leading, spacing: 26) {
+                        Picker("Soort", selection: $kind) {
+                            ForEach(Kind.allCases.filter { $0 != .books || hasBooks }, id: \.self) { Text($0.rawValue) }
+                        }
+                        .pickerStyle(.segmented)
+                        if kind != .books {
+                            MediaBlock(title: kind == .all ? "Films en series" : kind.rawValue) {
+                                if shown.isEmpty { Text(isLoading ? "Zoeken…" : "Niets gevonden.").foregroundStyle(.secondary) }
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12, alignment: .top)], spacing: 18) {
+                                    // Bij Alles blijven de boeken zo zonder lang scrollen in beeld.
+                                    ForEach(kind == .all && hasBooks ? Array(shown.prefix(6)) : shown) { item in NavigationLink(value: item) { PosterCard(item: item) }.buttonStyle(.plain) }
+                                }
+                                if kind == .all, hasBooks, shown.count > 6 {
+                                    HStack {
+                                        Button("Alle films") { kind = .films }
+                                        Button("Alle series") { kind = .series }
+                                    }
+                                    .buttonStyle(.bordered).buttonBorderShape(.capsule).font(.subheadline)
+                                }
+                            }
+                        }
+                        // Blijft bestaan bij het wisselen, zodat een lopende aanvraag zichtbaar blijft.
+                        if hasBooks {
+                            BookResults(search: search, isCompact: kind == .all)
+                                .frame(maxHeight: kind == .all || kind == .books ? nil : 0).clipped()
+                                .opacity(kind == .all || kind == .books ? 1 : 0)
+                                .accessibilityHidden(kind == .films || kind == .series)
+                        }
                     }
                     .padding()
                 } else {
@@ -96,13 +128,23 @@ private struct DiscoverView: View {
                                 }
                             }
                         }
+                        if !books.isEmpty {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Nieuw in je boeken").font(.title3.weight(.semibold)).padding(.horizontal)
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    LazyHStack(alignment: .top, spacing: 14) { ForEach(books) { BookCard(book: $0).frame(width: 112) } }.padding(.horizontal)
+                                }
+                                .scrollClipDisabled()
+                            }
+                        }
                     }
                     .padding(.vertical)
                 }
             }
-            .overlay { if isLoading && (search.isEmpty ? shelves.isEmpty : results.isEmpty) && error == nil { ProgressView() } }
-            .searchable(text: $search, prompt: "Zoek een film of serie")
+            .overlay { if isLoading && search.isEmpty && shelves.isEmpty && error == nil { ProgressView() } }
+            .searchable(text: $search, prompt: hasBooks ? "Zoek films, series en boeken" : "Zoek een film of serie")
             .refreshable { await load() }
+            .task(id: services.baseURL(.calibre, store)) { books = Array(((try? await services.calibre(store)?.page(CalibreWeb.recent).books) ?? []).prefix(20)) }
             .task(id: services.baseURL(.seerr, store)) { if shelves.isEmpty { await load() } }
             .task(id: search) { await find() }
         }

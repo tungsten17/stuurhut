@@ -122,6 +122,7 @@ private struct PreviewScreen: View {
         case "agenda": MediaView().onAppear { router.mediaSection = .agenda }.task { await store.loadContainers() }
         case "jellyfin": MediaView().onAppear { router.mediaSection = .watch }.task { await store.loadContainers() }
         case "books", "bookswrong": MediaView().onAppear { router.mediaSection = .books }.task { await store.loadContainers() }
+        case "alles": NavigationStack { DiscoverView(search: "hobbit").navigationDestination(for: MediaItem.self) { _ in EmptyView() } }.task { await store.loadContainers() }
         case "booksearch": NavigationStack { BooksView(search: "hobbit") }.task { await store.loadContainers() }
         case "book": NavigationStack { BookDetailView(book: Book(id: "1", title: "Max Havelaar", summary: "Een koloniaal bestuurder komt op voor de bevolking van Lebak.", series: "", published: "1860-05-14", cover: "/opds/cover/1", authors: ["Multatuli"], files: [BookFile(format: "EPUB", path: "/opds/download/1/epub/", size: 612000), BookFile(format: "PDF", path: "/opds/download/1/pdf/", size: 2400000)])) }.task { await store.loadContainers() }
         case "indexers": NavigationStack { IndexersView() }

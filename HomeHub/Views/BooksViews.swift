@@ -6,26 +6,16 @@ struct BooksView: View {
     @State private var recent: [Book] = []
     @State private var books: [Book] = []
     @State private var next: String?
-    @State private var results: [Book] = []
-    @State private var found: [FoundBook] = []
     @State private var queue: [BookDownload] = []
-    /// Wat er met een gevraagd boek gebeurt, per zoekresultaat.
-    @State private var progress: [String: Progress] = [:]
-    @State private var askAuthor: FoundBook?
-    @State private var authorName = ""
-    private enum Progress: Equatable { case searching, done(String), retry(String) }
     @State var search = ""
     @State private var error: String?
-    @State private var findError: String?
     @State private var hasLoaded = false
-    @State private var isSearching = false
     @State private var isLoadingMore = false
     @State private var needsLink = false
     @State private var linkBindery = false
     @State private var removing: BookDownload?
 
     private var hasBindery: Bool { services.secrets[.bindery] != nil }
-    private let columns = [GridItem(.adaptive(minimum: 100), spacing: 14, alignment: .top)]
 
     var body: some View {
         if services.secrets[.calibre] == nil {
@@ -35,7 +25,7 @@ struct BooksView: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
-                    if search.trimmingCharacters(in: .whitespaces).isEmpty { library } else { searchResults }
+                    if search.trimmingCharacters(in: .whitespaces).isEmpty { library } else { BookResults(search: search) }
                 }
                 .padding().frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -47,17 +37,7 @@ struct BooksView: View {
                 await checkLink()
                 await poll(every: 10) { await loadQueue() }
             }
-            .task(id: search) { await find() }
-            #if DEBUG
-            .task { if ProcessInfo.processInfo.environment["HOMEHUB_SCREEN"] == "booksearch" { try? await Task.sleep(for: .seconds(3)); for item in found { Task { await add(item) } } } }
-            #endif
-            .navigationDestination(for: Book.self) { BookDetailView(book: $0) }
             .sheet(isPresented: $linkBindery) { NavigationStack { ServiceSetupView(service: .bindery, showsClose: true) }.lockable() }
-            .alert("Wie is de schrijver?", isPresented: Binding(get: { askAuthor != nil }, set: { if !$0 { askAuthor = nil } }), presenting: askAuthor) { item in
-                TextField("Naam van de schrijver", text: $authorName)
-                Button("Haal op") { let name = authorName; Task { await add(item, author: name) } }
-                Button("Annuleer", role: .cancel) {}
-            } message: { Text("Bij \($0.title) staat geen schrijver. Met de naam erbij kan Bindery het boek zoeken.") }
             .confirmationDialog("Download verwijderen?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                                 titleVisibility: .visible, presenting: removing) { item in
                 Button("Verwijder", role: .destructive) { Task { await remove(item) } }
@@ -71,7 +51,7 @@ struct BooksView: View {
         if let error { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
         if needsLink { linkCard }
         if !queue.isEmpty {
-            section("Onderweg") {
+            MediaBlock(title: "Onderweg") {
                 VStack(spacing: 14) { ForEach(queue) { download($0) } }.padding(14).card()
             }
         }
@@ -85,16 +65,16 @@ struct BooksView: View {
         }
         // Bij een kleine bibliotheek zou deze rij alleen maar herhalen wat eronder staat.
         if !recent.isEmpty {
-            section("Nieuw toegevoegd") {
+            MediaBlock(title: "Nieuw toegevoegd") {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 14) { ForEach(recent.prefix(20)) { card($0).frame(width: 112) } }
+                    LazyHStack(alignment: .top, spacing: 14) { ForEach(recent.prefix(20)) { BookCard(book: $0).frame(width: 112) } }
                 }
                 .scrollClipDisabled()
             }
         }
         if !books.isEmpty {
-            section("Alle boeken") {
-                grid(books)
+            MediaBlock(title: "Alle boeken") {
+                BookGrid(books: books)
                 if next != nil { ProgressView().frame(maxWidth: .infinity).onAppear { Task { await loadMore() } } }
             }
         }
@@ -126,78 +106,6 @@ struct BooksView: View {
         }
     }
 
-    // MARK: Zoeken
-
-    @ViewBuilder private var searchResults: some View {
-        section("In je bibliotheek") {
-            if results.isEmpty { Text(isSearching ? "Zoeken…" : "Niet gevonden in je bibliotheek.").foregroundStyle(.secondary) } else { grid(results) }
-        }
-        section("Boek ophalen") {
-            if !hasBindery {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Koppel Bindery om nieuwe boeken te zoeken en op te halen.").foregroundStyle(.secondary)
-                    Button("Koppel Bindery") { linkBindery = true }.buttonStyle(.bordered)
-                }
-            } else if let findError {
-                Label(findError, systemImage: "exclamationmark.triangle").font(.subheadline)
-            } else if found.isEmpty {
-                Text(isSearching ? "Zoeken…" : "Geen boeken gevonden.").foregroundStyle(.secondary)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(found) { item in
-                        row(item)
-                        if item.id != found.last?.id { Divider().padding(.leading, 78) }
-                    }
-                }
-                .card()
-            }
-        }
-    }
-
-    private func row(_ item: FoundBook) -> some View {
-        HStack(spacing: 14) {
-            FoundCover(book: item)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                if !item.detail.isEmpty { Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
-                switch progress[item.id] {
-                case .searching: Text("Zoeken naar een download…").font(.caption).foregroundStyle(.secondary)
-                case .done(let text): Label(text, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
-                case .retry(let text): Text(text).font(.caption).foregroundStyle(.orange)
-                case nil: EmptyView()
-                }
-            }
-            Spacer(minLength: 4)
-            switch progress[item.id] {
-            case .searching: ProgressView()
-            case .done: EmptyView()
-            case .retry, nil:
-                Button(progress[item.id] == nil ? "Haal op" : "Opnieuw") { Task { await add(item) } }
-                    .font(.subheadline.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule)
-            }
-        }
-        .padding(14)
-    }
-
-    // MARK: Onderdelen
-
-    private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) { Text(title).font(.title3.weight(.semibold)); content() }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-    private func grid(_ list: [Book]) -> some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 20) { ForEach(list) { card($0) } }
-    }
-    private func card(_ book: Book) -> some View {
-        NavigationLink(value: book) {
-            VStack(alignment: .leading, spacing: 6) {
-                BookCover(book: book)
-                Text(book.title).font(.caption.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
-                Text(book.author).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            }
-        }
-        .buttonStyle(PressStyle())
-    }
-
     // MARK: Laden
 
     private func load() async {
@@ -227,6 +135,120 @@ struct BooksView: View {
         queue = all.filter { !$0.isDone }
         if finished { await load() }
     }
+    private func remove(_ item: BookDownload) async {
+        do { try await services.bindery(store)?.remove(item.id) } catch { store.show(item.name, error) }
+        await loadQueue()
+    }
+
+    // MARK: Bindery aan de bibliotheek koppelen
+
+    private func checkLink() async {
+        guard let client = services.bindery(store), let path = try? await client.ingestPath() else { needsLink = false; return }
+        needsLink = path.isEmpty
+    }
+    private func link() async {
+        func folders(_ service: Service) async throws -> [(from: String, to: String)] {
+            guard let id = store.containers.first(where: service.matches)?.apiID else { return [] }
+            let reply: DockerReply<ContainerDetailsReply> = try await store.fetch(Q.containerDetails, ["id": .string(id)])
+            return (reply.docker.container?.mounts ?? []).compactMap { m in
+                guard let from = m["Source"]?.text, let to = m["Destination"]?.text else { return nil }
+                return (from, to)
+            }
+        }
+        do {
+            guard let client = services.bindery(store),
+                  let path = Bindery.ingestPath(library: try await folders(.calibre), bindery: try await folders(.bindery)) else {
+                store.alert = AppAlert(title: "Koppelen lukt niet", message: "Bindery kan niet bij de invoermap van Calibre-Web. Geef beide containers toegang tot dezelfde map.")
+                return
+            }
+            try await client.setIngestPath(path)
+            needsLink = false
+        } catch { store.show("Koppelen", error) }
+    }
+}
+
+/// Zoekt boeken in je bibliotheek en via Bindery. Wordt gebruikt bij Boeken en bij Ontdek.
+struct BookResults: View {
+    let search: String
+    /// Laat een kop weg als er niets in je eigen bibliotheek staat, voor als er ook films en series in beeld zijn.
+    var isCompact = false
+    @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    @State private var results: [Book] = []
+    @State private var found: [FoundBook] = []
+    @State private var findError: String?
+    @State private var isSearching = false
+    @State private var linkBindery = false
+    /// Wat er met een gevraagd boek gebeurt, per zoekresultaat.
+    @State private var progress: [String: Progress] = [:]
+    @State private var askAuthor: FoundBook?
+    @State private var authorName = ""
+    private enum Progress: Equatable { case searching, done(String), retry(String) }
+    private var hasBindery: Bool { services.secrets[.bindery] != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 26) {
+        if !isCompact || !results.isEmpty { MediaBlock(title: isCompact ? "Boeken in je bibliotheek" : "In je bibliotheek") {
+            if results.isEmpty { Text(isSearching ? "Zoeken…" : "Niet gevonden in je bibliotheek.").foregroundStyle(.secondary) } else { BookGrid(books: results) }
+        } }
+        MediaBlock(title: isCompact ? "Boeken om op te halen" : "Boek ophalen") {
+            if !hasBindery {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Koppel Bindery om nieuwe boeken te zoeken en op te halen.").foregroundStyle(.secondary)
+                    Button("Koppel Bindery") { linkBindery = true }.buttonStyle(.bordered)
+                }
+            } else if let findError {
+                Label(findError, systemImage: "exclamationmark.triangle").font(.subheadline)
+            } else if found.isEmpty {
+                Text(isSearching ? "Zoeken…" : "Geen boeken gevonden.").foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(found) { item in
+                        row(item)
+                        if item.id != found.last?.id { Divider().padding(.leading, 78) }
+                    }
+                }
+                .card()
+            }
+        }
+        }
+        .task(id: search) { await find() }
+            #if DEBUG
+            .task { if ProcessInfo.processInfo.environment["HOMEHUB_SCREEN"] == "booksearch" { try? await Task.sleep(for: .seconds(3)); for item in found { Task { await add(item) } } } }
+            #endif
+            .alert("Wie is de schrijver?", isPresented: Binding(get: { askAuthor != nil }, set: { if !$0 { askAuthor = nil } }), presenting: askAuthor) { item in
+                TextField("Naam van de schrijver", text: $authorName)
+                Button("Haal op") { let name = authorName; Task { await add(item, author: name) } }
+                Button("Annuleer", role: .cancel) {}
+            } message: { Text("Bij \($0.title) staat geen schrijver. Met de naam erbij kan Bindery het boek zoeken.") }
+        .sheet(isPresented: $linkBindery) { NavigationStack { ServiceSetupView(service: .bindery, showsClose: true) }.lockable() }
+    }
+
+    private func row(_ item: FoundBook) -> some View {
+        HStack(spacing: 14) {
+            FoundCover(book: item)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                if !item.detail.isEmpty { Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                switch progress[item.id] {
+                case .searching: Text("Zoeken naar een download…").font(.caption).foregroundStyle(.secondary)
+                case .done(let text): Label(text, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
+                case .retry(let text): Text(text).font(.caption).foregroundStyle(.orange)
+                case nil: EmptyView()
+                }
+            }
+            Spacer(minLength: 4)
+            switch progress[item.id] {
+            case .searching: ProgressView()
+            case .done: EmptyView()
+            case .retry, nil:
+                Button(progress[item.id] == nil ? "Haal op" : "Opnieuw") { Task { await add(item) } }
+                    .font(.subheadline.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule)
+            }
+        }
+        .padding(14)
+    }
+
     private func find() async {
         let text = search.trimmingCharacters(in: .whitespaces)
         results = []; found = []; findError = nil
@@ -265,41 +287,37 @@ struct BooksView: View {
             case .nothing: progress[item.id] = .retry("Geen download gevonden")
             case .failed(let reason): progress[item.id] = .retry(reason)
             }
-            await loadQueue()
         } catch {
             progress[item.id] = .retry("Dit lukte niet")
             store.show(item.title, error)
         }
     }
-    private func remove(_ item: BookDownload) async {
-        do { try await services.bindery(store)?.remove(item.id) } catch { store.show(item.name, error) }
-        await loadQueue()
-    }
+}
 
-    // MARK: Bindery aan de bibliotheek koppelen
-
-    private func checkLink() async {
-        guard let client = services.bindery(store), let path = try? await client.ingestPath() else { needsLink = false; return }
-        needsLink = path.isEmpty
+struct MediaBlock<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) { Text(title).font(.title3.weight(.semibold)); content }.frame(maxWidth: .infinity, alignment: .leading)
     }
-    private func link() async {
-        func folders(_ service: Service) async throws -> [(from: String, to: String)] {
-            guard let id = store.containers.first(where: service.matches)?.apiID else { return [] }
-            let reply: DockerReply<ContainerDetailsReply> = try await store.fetch(Q.containerDetails, ["id": .string(id)])
-            return (reply.docker.container?.mounts ?? []).compactMap { m in
-                guard let from = m["Source"]?.text, let to = m["Destination"]?.text else { return nil }
-                return (from, to)
+}
+struct BookGrid: View {
+    let books: [Book]
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 14, alignment: .top)], alignment: .leading, spacing: 20) { ForEach(books) { BookCard(book: $0) } }
+    }
+}
+struct BookCard: View {
+    let book: Book
+    var body: some View {
+        NavigationLink(value: book) {
+            VStack(alignment: .leading, spacing: 6) {
+                BookCover(book: book)
+                Text(book.title).font(.caption.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
+                Text(book.author).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
         }
-        do {
-            guard let client = services.bindery(store),
-                  let path = Bindery.ingestPath(library: try await folders(.calibre), bindery: try await folders(.bindery)) else {
-                store.alert = AppAlert(title: "Koppelen lukt niet", message: "Bindery kan niet bij de invoermap van Calibre-Web. Geef beide containers toegang tot dezelfde map.")
-                return
-            }
-            try await client.setIngestPath(path)
-            needsLink = false
-        } catch { store.show("Koppelen", error) }
+        .buttonStyle(PressStyle())
     }
 }
 
