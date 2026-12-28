@@ -97,6 +97,29 @@ struct Arr: Sendable {
     func replace(_ id: Int) async throws {
         _ = try await call("/queue/\(id)", query: [("removeFromClient", "true"), ("blocklist", "true"), ("skipRedownload", "false")], method: "DELETE")
     }
+    private struct StoredRow: Decodable {
+        struct Stats: Decodable { let sizeOnDisk: Double? }
+        let id: Int
+        let title, added: String?
+        let sizeOnDisk: Double?
+        let statistics: Stats?
+        let tmdbId, tvdbId: Int?
+    }
+    /// Alles wat ruimte inneemt, grootste eerst, met de laatste keer dat iemand het keek.
+    func stored(_ history: WatchHistory) async throws -> [StoredMedia] {
+        let isTV = service == .sonarr
+        let rows: [StoredRow] = try HTTP.decode(service.title, try await call(isTV ? "/series" : "/movie"))
+        return rows.compactMap { row in
+            let size = row.sizeOnDisk ?? row.statistics?.sizeOnDisk ?? 0
+            guard size > 0 else { return nil }
+            let watched = isTV ? row.tvdbId.flatMap { history.series[String($0)] } : row.tmdbId.flatMap { history.films[String($0)] }
+            return StoredMedia(number: row.id, title: row.title ?? "Onbekend", isTV: isTV, size: size, added: row.added.flatMap(Format.date), watched: watched)
+        }
+        .sorted { $0.size > $1.size }
+    }
+    func deleteStored(_ id: Int) async throws {
+        _ = try await call(service == .sonarr ? "/series/\(id)" : "/movie/\(id)", query: [("deleteFiles", "true")], method: "DELETE")
+    }
     func health() async throws -> [HealthNote] {
         let notes: [HealthNote] = try HTTP.decode(service.title, try await call("/health"))
         return notes.filter { $0.type != "ok" }
@@ -188,6 +211,30 @@ struct Jellyfin: Sendable {
         let users: [User] = try HTTP.decode("Jellyfin", try await call("/Users"))
         guard let user = users.first else { return [] }
         return try HTTP.decode("Jellyfin", try await call("/Items/Latest", query: [("userId", user.Id), ("limit", "24")]))
+    }
+    private struct Played: Decodable {
+        struct Row: Decodable { struct Data: Decodable { let LastPlayedDate: String? }; let Id: String; let SeriesId: String?; let ProviderIds: [String: String?]?; let UserData: Data? }
+        let Items: [Row]
+    }
+    /// Wanneer iemand in huis een film of serie voor het laatst keek. Telt alle gebruikers mee.
+    func history() async throws -> WatchHistory {
+        let users: [User] = try HTTP.decode("Jellyfin", try await call("/Users"))
+        var result = WatchHistory()
+        func rows(_ user: String, _ type: String, played: Bool) async throws -> [Played.Row] {
+            var query = [("userId", user), ("recursive", "true"), ("includeItemTypes", type), ("fields", "ProviderIds"), ("enableImages", "false")]
+            if played { query.append(("isPlayed", "true")) }
+            let reply: Played = try HTTP.decode("Jellyfin", try await call("/Items", query: query))
+            return reply.Items
+        }
+        func note(_ date: Date?, _ key: String?, _ list: inout [String: Date]) {
+            if let date, let key, !key.isEmpty { list[key] = max(list[key] ?? .distantPast, date) }
+        }
+        for user in users {
+            for film in try await rows(user.Id, "Movie", played: true) { note(film.UserData?.LastPlayedDate.flatMap(Format.date), film.ProviderIds?["Tmdb"] ?? nil, &result.films) }
+            let series = Dictionary(try await rows(user.Id, "Series", played: false).map { ($0.Id, $0.ProviderIds?["Tvdb"] ?? nil) }, uniquingKeysWith: { a, _ in a })
+            for part in try await rows(user.Id, "Episode", played: true) { note(part.UserData?.LastPlayedDate.flatMap(Format.date), part.SeriesId.flatMap { series[$0] ?? nil }, &result.series) }
+        }
+        return result
     }
     func control(_ session: String, _ command: String) async throws { _ = try await call("/Sessions/\(session)/Playing/\(command)", method: "POST") }
     func scan() async throws { _ = try await call("/Library/Refresh", method: "POST") }

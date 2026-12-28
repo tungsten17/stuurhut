@@ -25,10 +25,11 @@ struct MoreView: View {
                     Text("Deze onderdelen vragen je Unraid-wachtwoord. Stel automatisch inloggen in, dan vult de app het voor je in.")
                 }
                 Section("Documenten") {
-                    NavigationLink { DocumentsView() } label: { RowLabel("Paperless", systemImage: "doc.on.doc") }
+                    NavigationLink { DocumentsView() } label: { RowLabel("Documenten", systemImage: "doc.on.doc") }
                     NavigationLink { LabelsView() } label: { RowLabel("Label printen", systemImage: "printer") }
                 }
-                Section("Downloads") {
+                Section("Media") {
+                    NavigationLink { CleanupView() } label: { RowLabel("Opruimen", systemImage: "sparkles") }
                     NavigationLink { IndexersView() } label: { RowLabel("Zoekbronnen", systemImage: "magnifyingglass") }
                 }
                 Section("Server") {

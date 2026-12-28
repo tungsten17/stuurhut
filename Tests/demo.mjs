@@ -21,7 +21,8 @@ const answers = {
   Shares: () => ({ shares: ['appdata', 'data', 'domains', 'isos'].map(n => ({ id: n, name: n, comment: '', free: 796120000, used: 0 })) }),
   NotificationCount: () => ({ notifications: { overview: { unread: { info: 1, warning: 1, alert: 0, total: 2 } } } }),
   Notifications: () => ({ notifications: { list: [{ id: '1', title: 'Docker', subject: 'Update beschikbaar voor sonarr', description: 'Er staat een nieuwe versie klaar.', importance: 'INFO', timestamp: null, formattedTimestamp: '28-12-2026 09:12' }, { id: '2', title: 'Schijf', subject: 'cache is 83% vol', description: 'Pool nadert de limiet.', importance: 'WARNING', timestamp: null, formattedTimestamp: '27-12-2026 22:40' }] } }),
-  LogFiles: () => ({ logFiles: [{ name: 'syslog', path: '/var/log/syslog', size: 120000, modifiedAt: '' }] }),
+  LogFile: () => ({ logFile: { totalLines: 1, content: new Date(Date.now() - 864e5).toISOString().slice(0, 19).replace('T', ' ') + ' klaar zonder fouten' } }),
+  LogFiles: () => ({ logFiles: [{ name: 'gdrive-backup.log', path: '/var/log/gdrive-backup.log', size: 1000, modifiedAt: '' }, { name: 'syslog', path: '/var/log/syslog', size: 120000, modifiedAt: '' }] }),
 };
 const page = b => `<!doctype html><meta name=viewport content="width=device-width"><body style="font:16px monospace;background:#111;color:#ddd;padding:16px">${b}</body>`;
 http.createServer((q, r) => {
@@ -71,11 +72,21 @@ serve(8080, (q, path, query, body, json, r) => {
   if (path.endsWith('categories')) return json({ tv: {}, films: {} });
   json([t('Severance.S02E04.1080p.WEB.H264', 'downloading', 0.62, { dlspeed: 9100000, eta: 420 }), t('Ubuntu 26.04 LTS desktop amd64.iso', 'stalledDL', 0.18), t('Arrival.2016.2160p.UHD.BluRay', 'stalledUP', 1, { upspeed: 830000 }), t('Big Buck Bunny 4K', 'stoppedDL', 0.4), t('Sintel.2010', 'missingFiles', 0.9)]);
 });
-serve(8000, (q, path, query, body, json) => {
+serve(8000, (q, path, query, body, json, r) => {
   if (q.headers.authorization !== 'Token geheim') return json({ detail: 'nee' }, 401);
-  if (q.method === 'POST') { log('PAPERLESS upload'); return json('taak'); }
-  json({ count: 3, results: [{ id: 1, title: 'Energierekening december', created: '2026-12-18' }, { id: 2, title: 'Polis zorgverzekering 2027', created: '2026-12-02' }, { id: 3, title: 'Garantiebewijs wasmachine', created: '2026-11-21' }] });
+  if (path.endsWith('/thumb/')) { r.setHeader('content-type', 'image/png'); return r.end(png); }
+  if (path.endsWith('/preview/') || path.endsWith('/download/')) { r.setHeader('content-type', 'application/pdf'); return r.end(pdf); }
+  if (q.method !== 'GET') { log(`PAPERLESS ${q.method} ${path} ${path.includes('post_document') ? '' : body}`); if (q.method === 'DELETE') { r.statusCode = 204; return r.end(); } return json(path === '/api/correspondents/' ? { id: 99, name: 'Ziggo' } : path.includes('post_document') ? 'taak' : { id: 1 }); }
+  const list = (...a) => json({ count: a.length, next: null, results: a });
+  if (path === '/api/correspondents/') return list({ id: 1, name: 'Vattenfall', document_count: 2 }, { id: 2, name: 'Zilveren Kruis', document_count: 1 }, { id: 3, name: 'Coolblue', document_count: 2 });
+  if (path === '/api/document_types/') return list({ id: 1, name: 'Factuur' }, { id: 2, name: 'Polis' }, { id: 3, name: 'Garantie' });
+  if (path === '/api/tags/') return list({ id: 1, name: 'Belasting', color: '#a6cee3' }, { id: 2, name: 'Betaald', color: '#33a02c' }, { id: 3, name: 'Huis', color: '#e31a1c' });
+  const d = (id, title, created, correspondent, document_type, tags = []) => ({ id, title, created, added: created, correspondent, document_type, tags, mime_type: 'application/pdf', page_count: 2 });
+  const all = [d(1, 'Energierekening december', '2026-12-18', 1, 1, [2, 3]), d(2, 'Polis zorgverzekering 2027', '2026-12-02', 2, 2, [1]), d(3, 'Garantiebewijs wasmachine', '2026-11-21', 3, 3), d(4, 'Factuur koptelefoon', '2026-12-10', 3, 1, [2]), d(5, 'Jaaroverzicht hypotheek', '2025-10-14', null, null, [1, 3]), d(6, 'Energierekening november', '2026-11-18', 1, 1, [2])];
+  const s = (query.get('query') ?? '').toLowerCase();
+  list(...all.filter(x => x.title.toLowerCase().includes(s)));
 });
+const pdf = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>endobj 4 0 obj<</Length 68>>stream\nBT /F 26 Tf 60 740 Td (Energierekening december 2026) Tj ET      \nendstream endobj 5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n');
 
 const arr = (port, name, api, answer) => serve(port, (q, path, query, body, json, r) => {
   // Inlogpagina zoals de echte apps die hebben.
@@ -94,12 +105,14 @@ const day = n => new Date(Date.now() + n * 864e5).toISOString().replace(/\.\d+/,
 arr(8989, 'Sonarr', '/api/v3', (path, query, json) => {
   if (path === '/calendar') return json([['Severance', 2, 5, 'Trojan\'s Horse', 0.3], ['The Bear', 4, 1, 'Groundhogs', 0.4], ['Shōgun', 2, 2, 'Servants of Two Masters', 1.2], ['Dark', 1, 1, 'Secrets', -1, true]].map(([t, s, e, n, d, f], id) => ({ id, title: n, seasonNumber: s, episodeNumber: e, airDateUtc: day(d), hasFile: !!f, series: { title: t } })));
   if (path === '/queue') return json({ records: [{ id: 7, title: 'Severance.S02E04', status: 'warning', trackedDownloadStatus: 'warning', series: { title: 'Severance' }, episode: { title: 'x', seasonNumber: 2, episodeNumber: 4 }, statusMessages: [{ title: 'Severance.S02E04', messages: ['Geen bestanden gevonden om te importeren'] }] }, { id: 8, title: 'goed', status: 'downloading', trackedDownloadStatus: 'ok' }] });
+  if (path === '/series') return json([{ id: 1, title: 'Severance', tvdbId: 371980, added: '2025-01-02T10:00:00Z', statistics: { sizeOnDisk: 68000000000 } }, { id: 2, title: 'Leeg', tvdbId: 1, statistics: { sizeOnDisk: 0 } }]);
   if (path === '/health') return json([]);
   json({ version: '4' });
 });
 arr(7878, 'Radarr', '/api/v3', (path, query, json) => {
   if (path === '/calendar') return json([{ id: 1, title: 'The Batman Part II', inCinemas: day(-90), digitalRelease: day(2), hasFile: false }]);
   if (path === '/queue') return json({ records: [] });
+  if (path.startsWith('/movie')) return json([{ id: 1, title: 'Dune', tmdbId: 438631, sizeOnDisk: 24000000000, added: '2024-03-01T10:00:00Z' }, { id: 2, title: 'Oppenheimer', tmdbId: 872585, sizeOnDisk: 61000000000, added: '2024-02-01T10:00:00Z' }]);
   if (path === '/health') return json([{ type: 'warning', message: 'Zoekbronnen niet bereikbaar' }]);
   json({ version: '6' });
 });
@@ -116,6 +129,7 @@ serve(8096, (q, path, query, body, json, r) => {
   if (q.method !== 'GET') { log(`JELLYFIN ${q.method} ${path}`); r.statusCode = 204; return r.end(); }
   if (path === '/Users') return json([{ Id: 'u1' }]);
   if (path === '/Sessions') return json([{ Id: 's1', UserName: 'Martijn', Client: 'Jellyfin Android TV', DeviceName: 'Woonkamer', SupportsMediaControl: true, PlayState: { PositionTicks: 5, IsPaused: false }, NowPlayingItem: { Id: 'x', Name: 'Hello, Ms. Cobel', SeriesName: 'Severance', IndexNumber: 1, ParentIndexNumber: 2, RunTimeTicks: 10 } }, { Id: 's2', UserName: 'x' }]);
+  if (path === '/Items') { const t = query.get('includeItemTypes'); return json({ Items: t === 'Movie' ? [{ Id: 'm', ProviderIds: { Tmdb: '438631' }, UserData: { LastPlayedDate: '2026-05-01T20:00:00.1234567Z' } }] : t === 'Series' ? [{ Id: 's', ProviderIds: { Tvdb: '371980' } }] : [{ Id: 'e', SeriesId: 's', UserData: { LastPlayedDate: '2026-11-02T20:00:00.0000000Z' } }, { Id: 'e2', SeriesId: 's', UserData: { LastPlayedDate: '2026-10-02T20:00:00.0000000Z' } }] }); }
   if (path === '/Items/Latest') return json(['Dune: Part Two', 'Arrival', 'Dark', 'The Bear', 'Oppenheimer'].map((Name, i) => ({ Id: 'i' + i, Name, Type: 'Movie', ProductionYear: 2024 - i })));
   json({ Version: '12' });
 });

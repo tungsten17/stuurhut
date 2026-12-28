@@ -380,8 +380,66 @@ struct Seerr: Sendable {
 
 struct PaperlessDocument: Decodable, Identifiable, Hashable, Sendable {
     let id: Int
-    let title: String
-    let created, added: String?
+    var title: String
+    var created: String?
+    let added: String?
+    var correspondent, document_type: Int?
+    var tags: [Int]?
+    let mime_type, original_file_name: String?
+    let page_count: Int?
+    static let fieldNames = ["id", "title", "created", "added", "correspondent", "document_type", "tags", "mime_type", "original_file_name", "page_count"]
+    enum CodingKeys: String, CodingKey { case id, title, created, added, correspondent, document_type, tags, mime_type, original_file_name, page_count }
+
+    /// Alleen de datum, bijvoorbeeld "2026-12-18".
+    var day: String { String((created ?? added ?? "").prefix(10)) }
+    var isText: Bool { mime_type?.hasPrefix("text/") ?? false }
+    func filename(_ ending: String = "pdf") -> String {
+        let clean = title.replacingOccurrences(of: "[/\\\\:*?\"<>|\\p{Cntrl}]", with: " ", options: .regularExpression).trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+        return "\(clean.isEmpty ? "Document \(id)" : String(clean.prefix(120))).\(ending)"
+    }
+}
+/// Afzender, documentsoort of label.
+struct PaperlessItem: Decodable, Identifiable, Hashable, Sendable {
+    let id: Int
+    let name: String
+    let color: String?
+    let document_count: Int?
+}
+enum PaperlessKind: String, CaseIterable, Sendable {
+    case correspondents, document_types, tags
+    var title: String { self == .correspondents ? "Afzender" : self == .document_types ? "Soort" : "Label" }
+}
+struct PaperlessCatalog: Equatable, Sendable {
+    var correspondents: [PaperlessItem] = []
+    var types: [PaperlessItem] = []
+    var tags: [PaperlessItem] = []
+    subscript(kind: PaperlessKind) -> [PaperlessItem] {
+        get { kind == .correspondents ? correspondents : kind == .document_types ? types : tags }
+        set { switch kind { case .correspondents: correspondents = newValue; case .document_types: types = newValue; case .tags: tags = newValue } }
+    }
+    func name(_ kind: PaperlessKind, _ id: Int?) -> String? { id.flatMap { id in self[kind].first { $0.id == id }?.name } }
+}
+enum DocumentGrouping: String, CaseIterable, Sendable {
+    case month = "Maand", correspondent = "Afzender", type = "Soort"
+
+    struct Group: Identifiable, Equatable, Sendable { let title: String; let documents: [PaperlessDocument]; var id: String { title } }
+    func groups(_ documents: [PaperlessDocument], _ catalog: PaperlessCatalog) -> [Group] {
+        let sorted = documents.sorted { ($0.day, $0.id) > ($1.day, $1.id) }
+        if self == .month {
+            var result: [(String, [PaperlessDocument])] = []
+            for d in sorted {
+                let title = Format.month(d.day).capitalizedFirst
+                if result.last?.0 == title { result[result.count - 1].1.append(d) } else { result.append((title, [d])) }
+            }
+            return result.map { Group(title: $0.0, documents: $0.1) }
+        }
+        let none = self == .correspondent ? "Zonder afzender" : "Zonder soort"
+        let all = Dictionary(grouping: sorted) { (self == .correspondent ? catalog.name(.correspondents, $0.correspondent) : catalog.name(.document_types, $0.document_type)) ?? none }
+        return all.map { Group(title: $0.key, documents: $0.value) }.sorted { a, b in
+            if (a.title == none) != (b.title == none) { return b.title == none }
+            return a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending
+        }
+    }
 }
 
 struct Paperless: Sendable {
@@ -396,6 +454,43 @@ struct Paperless: Sendable {
         let query = search.isEmpty ? [("ordering", "-added"), ("page_size", "40")] : [("query", search), ("page_size", "40")]
         let page: MediaPage<PaperlessDocument> = try HTTP.decode(name, try await HTTP.send(name, base, "/api/documents/", query: query, headers: headers, timeout: 30))
         return page.results
+    }
+    private struct Page<T: Decodable>: Decodable { let next: String?; let results: [T] }
+
+    /// Alle documenten, zonder de tekst erin zodat het snel blijft.
+    func allDocuments(search: String = "") async throws -> [PaperlessDocument] {
+        let fields = [("fields", PaperlessDocument.fieldNames.joined(separator: ","))]
+        var found: [PaperlessDocument] = []
+        for page in 1...30 {
+            let query = [("page", String(page)), ("page_size", "100"), ("truncate_content", "true"), search.isEmpty ? ("ordering", "-created") : ("query", search)] + fields
+            let reply: Page<PaperlessDocument> = try HTTP.decode(name, try await HTTP.send(name, base, "/api/documents/", query: query, headers: headers, timeout: 45))
+            found += reply.results
+            if reply.next == nil { break }
+        }
+        return found
+    }
+    func catalog() async throws -> PaperlessCatalog {
+        var catalog = PaperlessCatalog()
+        for kind in PaperlessKind.allCases {
+            let reply: Page<PaperlessItem> = try HTTP.decode(name, try await HTTP.send(name, base, "/api/\(kind.rawValue)/", query: [("page_size", "1000"), ("ordering", "name")], headers: headers, timeout: 30))
+            catalog[kind] = reply.results
+        }
+        return catalog
+    }
+    func create(_ kind: PaperlessKind, _ title: String) async throws -> PaperlessItem {
+        try HTTP.decode(name, try await HTTP.send(name, base, "/api/\(kind.rawValue)/", method: "POST", headers: headers, body: HTTP.json(["name": .string(title)]), type: "application/json"))
+    }
+    func update(_ d: PaperlessDocument) async throws {
+        let body: [String: JSONValue] = [
+            "title": .string(d.title), "created": .string(d.day), "correspondent": d.correspondent.map { .number(Double($0)) } ?? .null,
+            "document_type": d.document_type.map { .number(Double($0)) } ?? .null, "tags": .array((d.tags ?? []).map { .number(Double($0)) }),
+        ]
+        _ = try await HTTP.send(name, base, "/api/documents/\(d.id)/", method: "PATCH", headers: headers, body: HTTP.json(body), type: "application/json", timeout: 45)
+    }
+    /// Verplaatst naar de prullenbak van Paperless.
+    func delete(_ id: Int) async throws { _ = try await HTTP.send(name, base, "/api/documents/\(id)/", method: "DELETE", headers: headers) }
+    func thumbnail(_ id: Int) async throws -> Data {
+        try await HTTP.send(name, base, "/api/documents/\(id)/thumb/", headers: ["Authorization": "Token \(token)"], timeout: 30)
     }
     func preview(_ id: Int) async throws -> Data {
         try await HTTP.send(name, base, "/api/documents/\(id)/preview/", headers: ["Authorization": "Token \(token)"], timeout: 90)

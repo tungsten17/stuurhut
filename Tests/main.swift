@@ -103,6 +103,33 @@ check(icons(image("wa-notify", "whatsapp-mcp:latest")) == [cdn + "whatsapp.png"]
 check(icons(image("flaresolverr", "x"), "https://x.nl/f.svg") == [cdn + "flaresolverr.png"] && icons(image("iets", "x"), "https://x.nl/f.svg").isEmpty, "svg wordt overgeslagen")
 check(icons(image("calibre-web-automated", "x")) == [cdn + "calibre-web.png"], "icoon van Calibre-Web")
 check(icons(image("labelprint", "labelprint:latest")).isEmpty && AppIcons.symbol(for: image("labelprint", "x")) == "printer.fill" && AppIcons.symbol(for: image("iets", "x")) == "shippingbox.fill", "anders een symbool")
+// Startscherm
+var nl = Calendar(identifier: .gregorian); nl.timeZone = TimeZone(identifier: "Europe/Amsterdam")!
+let evening = Format.date("2026-12-28T22:20:00Z")!
+let parcelStates = try! JSONDecoder().decode([HAState].self, from: Data(#"""
+[{"entity_id":"sensor.dhl_inkomende_pakketten","state":"1","attributes":{"parcels":[{"carrier":"DHL","barcode":"A","sender":"Megekko B.V.","contents":null,"status":"problem","raw_status":"NOT_HOME_NEW_DELIVERY","delivered":false,"planned_from":"2026-12-29T09:00:00Z","planned_to":"2026-12-29T17:00:00Z","pickup":false}]}},
+{"entity_id":"sensor.postnl_inkomende_pakketten","state":"1","attributes":{"parcels":[{"carrier":"PostNL","barcode":"B","sender":"AE","status":"registered","delivered":false}]}},
+{"entity_id":"sensor.amazon_inkomende_pakketten","state":"1","attributes":{"parcels":[{"carrier":"Amazon","barcode":"C","contents":"Kabel","status":"in_transit","delivered":false}]}},
+{"entity_id":"sensor.dragonfly_bezorgde_pakketten","state":"1","attributes":{"parcels":[{"carrier":"Dragonfly","barcode":"C","contents":"Kabel","status":"delivered","delivered":true,"delivered_at":"2026-12-28T19:54:25.569000+00:00"},{"carrier":"X","barcode":"D","status":"delivered","delivered":true,"delivered_at":"2026-12-23T15:12:00+01:00"}]}},
+{"entity_id":"sensor.dhl_uitgaande_pakketten","state":"1","attributes":{"parcels":[{"carrier":"DHL","barcode":"E","delivered":false}]}},
+{"entity_id":"sensor.backup_last_successful_automatic_backup","state":"2026-12-28T20:32:01+00:00","attributes":{}}]
+"""#.utf8))
+let parcels = Parcel.all(in: parcelStates, now: evening)
+check(parcels.map(\.id) == ["A", "B", "C"] && parcels[2].isDelivered, "pakketjes: volgorde, dubbele en oude: \(parcels.map(\.id))")
+check(parcels[0].when(now: evening, calendar: nl) == "Morgen 10:00–18:00" && parcels[0].status == "Niet thuis, nieuwe poging" && parcels[1].when(now: evening, calendar: nl) == "Aangemeld" && parcels[2].when(now: evening, calendar: nl) == "Bezorgd om 20:54", "pakketjes: tijden")
+let ha = Backup.homeAssistant(parcelStates)!
+check(ha.isFine(now: evening) && !ha.isFine(now: evening.addingTimeInterval(9 * 86400)), "back-up van Home Assistant")
+let log = Backup.log("2026/12/27 03:17:48 INFO : x: Deleted\n2026-12-27 03:17:58 klaar zonder fouten\n", calendar: nl)
+check(log?.succeeded == true && log?.date == Format.date("2026-12-27T02:17:00Z"), "back-up uit logboek")
+check(Backup.log("2026-12-27 03:17:58 klaar MET FOUTEN, zie x")?.succeeded == false && Backup.log("iets anders") == nil, "mislukte back-up herkennen")
+let messages = try! JSONDecoder().decode([ServerNotification].self, from: Data(#"[{"id":"1","title":"Google Drive back-up","subject":"Back-up gelukt","description":"","importance":"INFO","timestamp":"2026-12-27T02:18:00Z"},{"id":"2","title":"Google Drive back-up","subject":"Back-up mislukt","description":"","importance":"WARNING","timestamp":"2026-12-20T02:18:00Z"},{"id":"3","title":"Docker","subject":"x","description":"","importance":"INFO","timestamp":"2026-12-28T02:18:00Z"}]"#.utf8))
+check(Backup.server(messages)?.succeeded == true && Backup.server([messages[1]])?.succeeded == false && Backup.server([messages[2]]) == nil, "back-up uit meldingen")
+var layout = StartLayout.load(#"{"parts":["apps","weg","actions"],"hidden":["downloads"],"favorites":["sonarr"],"hiddenApps":["bazarr"]}"#)
+check(Array(layout.parts.prefix(2)) == [.apps, .actions] && layout.parts.count == StartLayout.Part.allCases.count && !layout.visible.contains(.downloads), "indeling: nieuwe onderdelen komen erbij")
+check(layout.arrange(["bazarr", "jellyfin", "sonarr"], name: { $0 }) == ["sonarr", "jellyfin"], "indeling: favorieten en verborgen apps")
+layout.toggleHidden("sonarr"); layout.toggleFavorite("bazarr")
+check(StartLayout.load(layout.text) == layout && layout.favorites == ["bazarr"] && layout.hiddenApps == ["sonarr"], "indeling bewaren")
+check(StartLayout.load("") == StartLayout(), "indeling: standaard")
 let site = URL(string: "http://192.168.1.10:8989/login")
 check(SiteLogin.isSameSite(site, URL(string: "http://192.168.1.10:8989")) && !SiteLogin.isSameSite(site, URL(string: "http://192.168.1.10:80")) && !SiteLogin.isSameSite(site, URL(string: "https://192.168.1.10:8989")) && !SiteLogin.isSameSite(site, URL(string: "http://192.168.1.11:8989")) && !SiteLogin.isSameSite(nil, nil) && SiteLogin.isSameSite(lan, URL(string: "http://192.168.1.10:80/x")), "wachtwoord alleen op hetzelfde adres")
 check(LoginScript.origin(site!) == "http://192.168.1.10:8989" && LoginScript.origin(URL(string: "http://Tower.local:80/x")!) == "http://tower.local", "adres voor het inlogscript")
@@ -163,6 +190,19 @@ if let text = ProcessInfo.processInfo.environment["DEMO_HOST"], ProcessInfo.proc
     let coming = try await bin.queue(); check(coming.count == 3 && coming[0].fraction == 0.4 && coming[1].hasFailed && coming[2].isDone, "boeken onderweg")
     let before = try await bin.ingestPath(); try await bin.setIngestPath("/data/books/ingest"); let after = try await bin.ingestPath()
     check(before.isEmpty && after == "/data/books/ingest", "Bindery aan bibliotheek koppelen")
+    let papers = Paperless(base: at(8000), token: "geheim")
+    let archive = try await papers.allDocuments(), catalog = try await papers.catalog()
+    check(archive.count == 6 && catalog.correspondents.count == 3 && catalog.tags[0].color == "#a6cee3", "documenten en indeling lezen")
+    let byMonth = DocumentGrouping.month.groups(archive, catalog), bySender = DocumentGrouping.correspondent.groups(archive, catalog)
+    check(byMonth.map(\.title) == ["December 2026", "November 2026", "Oktober 2025"] && byMonth[0].documents.count == 3, "documenten per maand")
+    check(bySender.map(\.title) == ["Coolblue", "Vattenfall", "Zilveren Kruis", "Zonder afzender"], "documenten per afzender: \(bySender.map(\.title))")
+    var paper = archive[0]; paper.title = "Nieuw"; paper.document_type = nil; paper.tags = [1, 2]
+    try await papers.update(paper); let sender = try await papers.create(.correspondents, "Ziggo"); try await papers.delete(3); check(sender.id == 99, "document aanpassen en verwijderen")
+    let plate = try await papers.thumbnail(1); check(!plate.isEmpty && paper.filename() == "Nieuw.pdf", "voorbeeldplaatje")
+    let seen = try await j.history(); check(seen.films["438631"] != nil && seen.series["371980"] == Format.date("2026-11-02T20:00:00Z"), "kijkgeschiedenis")
+    let bigFilms = try await film.stored(seen), bigSeries = try await tv.stored(seen)
+    check(bigFilms.map(\.title) == ["Oppenheimer", "Dune"] && bigFilms[1].watched != nil && bigFilms[0].watched == nil && bigSeries.count == 1 && bigSeries[0].watched != nil, "opruimhulp")
+    try await film.deleteStored(bigFilms[0].number); check(true, "film verwijderen")
     let printer = LabelPrinter(base: at(9180))
     let shown = try await printer.preview(Data("%PDF-1.4".utf8), label: 1); check(shown.count == 2 && !shown.image.isEmpty, "labelvoorbeeld")
     let printed = try await printer.print(Data("%PDF-1.4".utf8)); check(printed == 2, "label printen")

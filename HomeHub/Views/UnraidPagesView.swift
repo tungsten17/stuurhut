@@ -2,9 +2,10 @@ import SwiftUI
 
 /// Alle onderdelen van de Unraid-webinterface, rechtstreeks te openen.
 struct UnraidPagesView: View {
-    private struct Page: Identifiable { let title, icon, path: String; var id: String { path } }
-    private struct PageGroup: Identifiable { let title: String; let pages: [Page]; var id: String { title } }
-    private let groups: [PageGroup] = [
+    struct Page: Identifiable { let title, icon, path: String; var id: String { path } }
+    struct PageGroup: Identifiable { let title: String; let pages: [Page]; var id: String { title } }
+    static var all: [Page] { groups.flatMap(\.pages) }
+    private static let groups: [PageGroup] = [
         PageGroup(title: "Beheren", pages: [
             Page(title: "Apps installeren", icon: "square.and.arrow.down", path: "/Apps"),
             Page(title: "Container toevoegen of aanpassen", icon: "shippingbox", path: "/Docker"),
@@ -61,13 +62,13 @@ struct UnraidPagesView: View {
     private struct Opened: Hashable { let title, path: String }
     /// Pagina's die Unraid zelf nog meer toont, zoals die van plugins.
     private var others: [UnraidPage] {
-        let known = Set(groups.flatMap(\.pages).map(\.path))
+        let known = Set(Self.all.map(\.path))
         return UnraidPage.parse(saved).filter { !known.contains($0.path) && (search.isEmpty || $0.title.localizedCaseInsensitiveContains(search)) }
     }
 
     var body: some View {
         List {
-            ForEach(groups) { group in
+            ForEach(Self.groups) { group in
                 let pages = group.pages.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }
                 if !pages.isEmpty {
                     Section(group.title) {

@@ -420,7 +420,7 @@ struct BookDetailView: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $web) { WebScreen(target: $0) }
-        .sheet(item: $shared, onDismiss: Self.clean) { ShareSheet(url: $0.url).presentationDetents([.medium, .large]) }
+        .sheet(item: $shared, onDismiss: Self.clean) { ShareSheet(urls: [$0.url]).presentationDetents([.medium, .large]) }
     }
 
     private var site: String { store.containers.first(where: Service.calibre.matches)?.name ?? "calibre-web" }
@@ -447,7 +447,7 @@ struct BookDetailView: View {
 }
 
 struct ShareSheet: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: [url], applicationActivities: nil) }
+    let urls: [URL]
+    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: urls, applicationActivities: nil) }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

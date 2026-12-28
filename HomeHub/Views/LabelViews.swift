@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// Een pdf die je vanuit een andere app met HomeHub deelt.
 struct SharedPDF: Identifiable, Equatable {
-    let id = UUID()
+    private(set) var id = UUID()
     let data: Data
     let filename: String
     var title: String { (filename as NSString).deletingPathExtension }
@@ -12,9 +12,25 @@ struct SharedPDF: Identifiable, Equatable {
     init?(url: URL) {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), PDFDocument(data: data) != nil else { return nil }
+        guard let raw = try? Data(contentsOf: url) else { return nil }
+        if PDFDocument(data: raw) != nil { data = raw }
+        else if let image = UIImage(data: raw) { data = DocumentsView.pdf([image]) } // Een foto wordt een pdf van één pagina.
+        else { return nil }
+        filename = url.deletingPathExtension().lastPathComponent + ".pdf"
+    }
+
+    /// Voegt bestanden die je tegelijk deelt samen tot één pdf.
+    init?(joining list: [SharedPDF]) {
+        guard let first = list.first else { return nil }
+        guard list.count > 1 else { self = first; return }
+        let result = PDFDocument()
+        for item in list {
+            guard let part = PDFDocument(data: item.data) else { continue }
+            for index in 0..<part.pageCount { if let page = part.page(at: index) { result.insert(page, at: result.pageCount) } }
+        }
+        guard let data = result.dataRepresentation() else { return nil }
         self.data = data
-        filename = url.lastPathComponent
+        filename = first.filename
     }
 }
 
@@ -22,9 +38,15 @@ extension Router {
     /// iOS zet een gedeeld bestand als kopie klaar in de map Inbox van de app.
     func receive(_ url: URL, _ store: ServerStore) {
         guard url.isFileURL else { return }
-        let pdf = SharedPDF(url: url)
+        if let pdf = SharedPDF(url: url) { arriving.append(pdf) }
         if url.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: url) }
-        Task {
+        collecting?.cancel()
+        collecting = Task {
+            // Deel je meerdere bestanden, dan komen ze kort na elkaar binnen.
+            try? await Task.sleep(for: .milliseconds(400))
+            if Task.isCancelled { return }
+            let pdf = SharedPDF(joining: arriving)
+            arriving = []
             // Wat al openstaat eerst sluiten, anders kan het nieuwe scherm er niet bovenop.
             let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
             if root?.presentedViewController != nil {
@@ -32,7 +54,7 @@ extension Router {
                 root?.dismiss(animated: false)
                 try? await Task.sleep(for: .milliseconds(600))
             }
-            if let pdf { shared = pdf } else { store.alert = AppAlert(title: "Bestand openen", message: "HomeHub kan dit bestand niet als pdf lezen.") }
+            if let pdf { shared = pdf } else { store.alert = AppAlert(title: "Bestand openen", message: "HomeHub kan dit bestand niet openen. Deel een pdf of een foto.") }
         }
     }
 }
@@ -48,7 +70,7 @@ struct SharedPDFView: View {
             VStack(spacing: 0) {
                 PDFPreview(data: pdf.data)
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Wat wil je met deze pdf doen?").font(.headline)
+                    Text("Wat wil je hiermee doen?").font(.headline)
                     NavigationLink { LabelPrintView(pdf: pdf.data) { dismiss() } } label: { choice("Label printen", "printer") }
                         .buttonStyle(.borderedProminent)
                     NavigationLink {

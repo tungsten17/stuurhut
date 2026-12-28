@@ -15,6 +15,11 @@ iPhone- en iPad-app (iOS 18.1+) om een Unraid-server te bedienen. Gemaakt voor U
 ## Boeken
 - **Media → Boeken** toont de bibliotheek van Calibre-Web (OPDS) en haalt boeken op via Bindery. Delen gaat via het deelmenu van iOS.
 
+## Startscherm en documenten
+- **Start** doorzoekt alles tegelijk en toont pakketjes (Home Assistant) en back-ups. De indeling pas je rechtsboven aan.
+- **Beheer → Documenten** toont Paperless op maand, afzender of soort, met delen, printen en aanpassen.
+- **Beheer → Opruimen** verwijdert films en series via Radarr en Sonarr.
+
 ## Goed om te weten
 - Zet nooit een sleutel of wachtwoord in deze repository.
 - De app praat via http met je server. Thuis is dat onversleuteld binnen je eigen netwerk; via Tailscale is het versleuteld.

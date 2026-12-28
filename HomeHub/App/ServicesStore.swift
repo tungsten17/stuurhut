@@ -207,7 +207,11 @@ enum AppTab: Hashable { case start, docker, media, home, manage }
 final class Router {
     var tab = AppTab.start
     var mediaSection = MediaSection.discover
+    /// Zoektekst die vanaf Start naar Ontdek meegaat.
+    var discoverSearch: String?
     /// Een pdf die via het deelmenu van de iPhone binnenkwam.
     var shared: SharedPDF?
+    @ObservationIgnored var arriving: [SharedPDF] = []
+    @ObservationIgnored var collecting: Task<Void, Never>?
 }
 enum MediaSection: String, CaseIterable { case discover = "Ontdek", agenda = "Agenda", downloads = "Downloads", watch = "Jellyfin", books = "Boeken", requests = "Aanvragen" }

@@ -52,6 +52,7 @@ struct HomeHubApp: App {
                 default: break
                 }
             }
+            .task { await services.resolveHomeAssistant() }
             .task { await followNetwork() }
             .onChange(of: store.connectionError) { _, error in if error != nil { Task { await connector.recover() } } }
         }
@@ -125,6 +126,12 @@ private struct PreviewScreen: View {
         case "alles": NavigationStack { DiscoverView(search: "hobbit").navigationDestination(for: MediaItem.self) { _ in EmptyView() } }.task { await store.loadContainers() }
         case "booksearch": NavigationStack { BooksView(search: "hobbit") }.task { await store.loadContainers() }
         case "book": NavigationStack { BookDetailView(book: Book(id: "1", title: "Max Havelaar", summary: "Een koloniaal bestuurder komt op voor de bevolking van Lebak.", series: "", published: "1860-05-14", cover: "/opds/cover/1", authors: ["Multatuli"], files: [BookFile(format: "EPUB", path: "/opds/download/1/epub/", size: 612000), BookFile(format: "PDF", path: "/opds/download/1/pdf/", size: 2400000)])) }.task { await store.loadContainers() }
+        case "document": NavigationStack { DocumentView(document: try! JSONDecoder().decode(PaperlessDocument.self, from: Data(#"{"id":1,"title":"Energierekening december","created":"2026-12-18","correspondent":1,"document_type":1,"tags":[2,3],"page_count":2}"#.utf8)), catalog: .constant(PaperlessCatalog(correspondents: [PaperlessItem(id: 1, name: "Vattenfall", color: nil, document_count: 2)], types: [PaperlessItem(id: 1, name: "Factuur", color: nil, document_count: 2)], tags: [PaperlessItem(id: 2, name: "Betaald", color: "#33a02c", document_count: 1), PaperlessItem(id: 3, name: "Huis", color: "#e31a1c", document_count: 1)]))) {} }.task { await store.loadContainers() }
+        case "editdocument": NavigationStack { EditDocumentView(document: try! JSONDecoder().decode(PaperlessDocument.self, from: Data(#"{"id":1,"title":"Energierekening december","created":"2026-12-18","correspondent":1,"tags":[2]}"#.utf8)), catalog: .constant(PaperlessCatalog(correspondents: [PaperlessItem(id: 1, name: "Vattenfall", color: nil, document_count: 2)], tags: [PaperlessItem(id: 2, name: "Betaald", color: "#33a02c", document_count: 1), PaperlessItem(id: 3, name: "Huis", color: "#e31a1c", document_count: 1)]))) {} }
+        case "cleanup": NavigationStack { CleanupView() }.task { await store.loadContainers() }
+        case "layout": NavigationStack { LayoutEditor(layout: .constant(StartLayout.load(#"{"favorites":["jellyfin","sonarr"],"hiddenApps":["bazarr"]}"#))) }.task { await store.loadContainers() }
+        case "zoekoveral": NavigationStack { GlobalResults(search: "da") }.task { await store.loadContainers() }
+        case "panels": NavigationStack { ScrollView { VStack(spacing: 24) { ParcelsPanel(parcels: [Parcel(id: "1", carrier: "DHL", title: "Megekko B.V.", status: "Niet thuis, nieuwe poging", isDelivered: false, needsPickup: false, from: Date().addingTimeInterval(43200), to: Date().addingTimeInterval(64800), deliveredAt: nil), Parcel(id: "2", carrier: "PostNL", title: "AE sending", status: "Aangemeld", isDelivered: false, needsPickup: false, from: nil, to: nil, deliveredAt: nil), Parcel(id: "3", carrier: "Dragonfly", title: "Kabel", status: "Bezorgd", isDelivered: true, needsPickup: false, from: nil, to: nil, deliveredAt: Date())]); BackupsPanel(backups: [Backup(name: "Server", date: Date().addingTimeInterval(-86400), succeeded: true), Backup(name: "Home Assistant", date: Date().addingTimeInterval(-864000), succeeded: true)]) }.padding() }.background(Color(.systemGroupedBackground)) }
         case "indexers": NavigationStack { IndexersView() }
         case "drives": NavigationStack { DriveHealthView() }
         case "startapps": RootView()

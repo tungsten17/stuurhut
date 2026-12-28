@@ -10,6 +10,12 @@ struct StartView: View {
     @State private var showScanner = false
     @State private var showLabels = false
     @State private var torrents: [Torrent] = []
+    @State private var status = HomeStatus()
+    @State private var search = ""
+    @State private var showDocuments = false
+    @State private var editsLayout = false
+    @AppStorage("startLayout") private var layoutText = ""
+    private var layout: StartLayout { StartLayout.load(layoutText) }
 
     var body: some View {
         NavigationStack {
@@ -17,10 +23,17 @@ struct StartView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     ConnectionBanner()
                     BridgePanel()
-                    actions
-                    attention
-                    apps.id("apps")
-                    downloads
+                    ForEach(layout.visible, id: \.self) { part in
+                        switch part {
+                        case .actions: actions
+                        case .attention: attention
+                        case .parcels: ParcelsPanel(parcels: status.parcels)
+                        case .backups: BackupsPanel(backups: status.backups)
+                        case .documents: RecentDocumentsPanel { showDocuments = true }
+                        case .apps: apps.id("apps")
+                        case .downloads: downloads
+                        }
+                    }
                 }
                 .padding()
             }
@@ -29,7 +42,15 @@ struct StartView: View {
             #endif
             }
             .background(Color(.systemGroupedBackground))
+            .overlay { if !search.trimmingCharacters(in: .whitespaces).isEmpty { GlobalResults(search: search) } }
             .navigationTitle(store.config.name)
+            .searchable(text: $search, prompt: "Zoek overal")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { editsLayout = true } label: { Label("Start aanpassen", systemImage: "slider.horizontal.3") } } }
+            .sheet(isPresented: $editsLayout) {
+                NavigationStack { LayoutEditor(layout: Binding(get: { layout }, set: { layoutText = $0.text })) }.lockable()
+            }
+            .navigationDestination(isPresented: $showDocuments) { DocumentsView() }
+            .task(id: services.homeAssistantURL) { await poll(every: 300) { await status.load(store, services) } }
             .refreshable { await refresh() }
             #if DEBUG
             .onAppear { if ProcessInfo.processInfo.environment["HOMEHUB_SCREEN"] == "tabweb" { web = WebTarget(title: "sonarr", url: URL(string: "http://127.0.0.1:8989")!) } }
@@ -60,13 +81,14 @@ struct StartView: View {
         await store.loadArray()
         await store.loadContainers()
         await store.loadContainerExtras()
+        await status.load(store, services)
     }
 
     private var actions: some View {
         HStack(alignment: .top, spacing: 10) {
             QuickAction(title: "Scannen", icon: "doc.viewfinder", color: .indigo) { showScanner = true }
             QuickAction(title: "Label", icon: "printer.fill", color: .orange) { showLabels = true }
-            QuickAction(title: "Zoek film", icon: "magnifyingglass", color: .pink) { router.mediaSection = .discover; router.tab = .media }
+            QuickAction(title: "Archief", icon: "doc.on.doc.fill", color: .blue) { showDocuments = true }
             QuickAction(title: "Terminal", icon: "terminal.fill", color: .gray) { gui = .terminal }
         }
     }
@@ -130,7 +152,7 @@ struct StartView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Apps").font(.title3.weight(.semibold))
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 8)], spacing: 18) {
-                    ForEach(store.webApps) { c in
+                    ForEach(layout.arrange(store.webApps, name: \.name)) { c in
                         Button {
                             if let url = store.webURL(for: c) { web = WebTarget(title: c.name, url: url) }
                         } label: {
@@ -142,6 +164,10 @@ struct StartView: View {
                         }
                         .buttonStyle(PressStyle())
                         .contextMenu {
+                            Button { var l = layout; l.toggleFavorite(c.name); layoutText = l.text } label: {
+                                layout.favorites.contains(c.name) ? Label("Verwijder uit favorieten", systemImage: "star.slash") : Label("Maak favoriet", systemImage: "star")
+                            }
+                            Button { var l = layout; l.toggleHidden(c.name); layoutText = l.text } label: { Label("Verberg op Start", systemImage: "eye.slash") }
                             if let url = store.webURL(for: c) {
                                 Link(destination: url) { Label("Open in Safari", systemImage: "safari") }
                                 Button { UIPasteboard.general.string = url.absoluteString } label: { Label("Kopieer adres", systemImage: "doc.on.doc") }

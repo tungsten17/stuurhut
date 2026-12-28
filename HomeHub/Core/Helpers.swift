@@ -12,6 +12,8 @@ enum Format {
     static func percent(_ value: Double) -> String { "\(Int(value.rounded()))%" }
 
     static func date(_ iso: String) -> Date? {
+        // Sommige apps sturen zes of zeven cijfers achter de komma; dat leest iOS niet.
+        let iso = iso.replacingOccurrences(of: "(\\.\\d{3})\\d+", with: "$1", options: .regularExpression)
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let d = f.date(from: iso) { return d }

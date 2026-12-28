@@ -60,6 +60,7 @@ private struct SectionBar: View {
 private struct Shelf: Identifiable { let title: String; let items: [MediaItem]; var id: String { title } }
 
 struct DiscoverView: View {
+    @Environment(Router.self) private var router
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services
     @State private var shelves: [Shelf] = []
@@ -147,6 +148,7 @@ struct DiscoverView: View {
             .task(id: services.baseURL(.calibre, store)) { books = Array(((try? await services.calibre(store)?.page(CalibreWeb.recent).books) ?? []).prefix(20)) }
             .task(id: services.baseURL(.seerr, store)) { if shelves.isEmpty { await load() } }
             .task(id: search) { await find() }
+            .onChange(of: router.discoverSearch, initial: true) { _, text in if let text { search = text; router.discoverSearch = nil } }
         }
     }
 
