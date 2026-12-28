@@ -3,6 +3,7 @@ import SwiftUI
 struct SetupView: View {
     let isFirstRun: Bool
     @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
     @Environment(AppLock.self) private var lock
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -66,8 +67,8 @@ struct SetupView: View {
             home = saved.first { $0 != away } ?? ""
         }
         .confirmationDialog("Servergegevens wissen?", isPresented: $confirmForget, titleVisibility: .visible) {
-            Button("Wis gegevens", role: .destructive) { store.forget() }
-        } message: { Text("De adressen en de API-sleutel verdwijnen van deze iPhone. Op je server verandert niets.") }
+            Button("Wis gegevens", role: .destructive) { services.disconnectAll(); store.forget() }
+        } message: { Text("Alle adressen, sleutels en gekoppelde apps verdwijnen van deze iPhone. Op je server verandert niets.") }
     }
 
     private func address(_ prompt: String, _ text: Binding<String>) -> some View {

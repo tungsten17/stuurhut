@@ -11,7 +11,7 @@ struct VMsView: View {
     @State private var risky: Risky?
 
     var body: some View {
-        NavigationStack {
+        Group {
             List {
                 if let error = store.vmsError { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
                 ForEach(store.vms) { vm in

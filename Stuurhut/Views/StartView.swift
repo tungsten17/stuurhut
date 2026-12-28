@@ -1,0 +1,243 @@
+import SwiftUI
+
+struct StartView: View {
+    @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    @Environment(Router.self) private var router
+    @State private var web: WebTarget?
+    @State private var gui: GUITask?
+    @State private var showScanner = false
+    @State private var torrents: [Torrent] = []
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    ConnectionBanner()
+                    BridgePanel()
+                    actions
+                    attention
+                    downloads
+                    apps
+                }
+                .padding()
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle(store.config.name)
+            .refreshable { await refresh() }
+            .fullScreenCover(item: $web) { WebScreen(target: $0) }
+            .fullScreenCover(item: $gui) { GUIScreen(task: $0) }
+            .sheet(isPresented: $showScanner) { NavigationStack { DocumentsView(startsScanning: true, showsClose: true) } }
+            .task { await poll(every: 3) { await store.loadMetrics() } }
+            .task {
+                await poll(every: 20) {
+                    await store.loadTemperatures()
+                    await store.loadArray()
+                    await store.loadContainers()
+                }
+            }
+            .task(id: services.baseURL(.qbittorrent, store)) {
+                guard let client = services.qbittorrent(store) else { torrents = []; return }
+                await poll(every: 6) { if let list = try? await client.torrents() { torrents = list } }
+            }
+        }
+    }
+
+    private func refresh() async {
+        await store.reconnect()
+        await store.loadSystem()
+        await store.loadMetrics()
+        await store.loadArray()
+        await store.loadContainers()
+        await store.loadContainerExtras()
+    }
+
+    private var actions: some View {
+        HStack(alignment: .top, spacing: 8) {
+            QuickAction(title: "Scannen", icon: "doc.viewfinder") { showScanner = true }
+            QuickAction(title: "Label printen", icon: "printer") {
+                if let url = services.baseURL(.labels, store) { web = WebTarget(title: "Label printen", url: url) }
+                else { store.alert = AppAlert(title: "Label printen", message: "De container labelprint is niet gevonden.") }
+            }
+            QuickAction(title: "Film zoeken", icon: "magnifyingglass") { router.mediaSection = .discover; router.tab = .media }
+            QuickAction(title: "Terminal", icon: "terminal") { gui = .terminal }
+        }
+    }
+
+    @ViewBuilder private var attention: some View {
+        let stopped = store.containers.filter { $0.autoStart && !$0.isRunning && !$0.isPaused }
+        let unhealthy = store.containers.filter(\.isUnhealthy)
+        let disks = store.array.map { ($0.disks + $0.caches).filter { $0.isPresent && !$0.isHealthy } } ?? []
+        let unread = store.unread.map { $0.warning + $0.alert } ?? 0
+        if !store.updatable.isEmpty || !stopped.isEmpty || !unhealthy.isEmpty || !disks.isEmpty || unread > 0 {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Aandacht nodig").font(.title3.weight(.semibold))
+                VStack(spacing: 0) {
+                    ForEach(disks) { disk in row("Schijf \(disk.name ?? "") heeft een probleem", "externaldrive.badge.exclamationmark", .red) { router.tab = .manage } }
+                    ForEach(unhealthy) { c in row("\(c.name) werkt niet goed", "exclamationmark.triangle", .red) { router.tab = .docker } }
+                    ForEach(stopped) { c in row("\(c.name) is gestopt", "stop.circle", .orange) { router.tab = .docker } }
+                    if unread > 0 { row(unread == 1 ? "1 waarschuwing van Unraid" : "\(unread) waarschuwingen van Unraid", "bell", .orange) { router.tab = .manage } }
+                    if !store.updatable.isEmpty {
+                        row(store.updatable.count == 1 ? "Update voor \(store.updatable[0].name)" : "\(store.updatable.count) container-updates", "arrow.down.circle", .accentColor) { router.tab = .docker }
+                    }
+                }
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+            }
+        }
+    }
+
+    private func row(_ text: String, _ icon: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).foregroundStyle(color).frame(width: 24)
+                Text(text).foregroundStyle(.primary).multilineTextAlignment(.leading)
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var downloads: some View {
+        let active = torrents.filter(\.isDownloading)
+        if !active.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Downloads").font(.title3.weight(.semibold))
+                    Spacer()
+                    Button("Alles") { router.mediaSection = .downloads; router.tab = .media }.font(.subheadline)
+                }
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(active.prefix(3)) { TorrentRow(torrent: $0) }
+                }
+                .padding(14)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+            }
+        }
+    }
+
+    @ViewBuilder private var apps: some View {
+        if !store.webApps.isEmpty {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Apps").font(.title3.weight(.semibold))
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 10)], spacing: 16) {
+                    ForEach(store.webApps) { c in
+                        Button {
+                            if let url = store.webURL(for: c) { web = WebTarget(title: c.name, url: url) }
+                        } label: {
+                            VStack(spacing: 6) {
+                                ContainerIcon(name: c.name, url: store.extras[c.apiID]?.iconUrl, size: 56)
+                                Text(c.name).font(.caption).lineLimit(1).foregroundStyle(.primary)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            if let url = store.webURL(for: c) {
+                                Link(destination: url) { Label("Open in Safari", systemImage: "safari") }
+                                Button { UIPasteboard.general.string = url.absoluteString } label: { Label("Kopieer adres", systemImage: "doc.on.doc") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct QuickAction: View {
+    let title: String
+    let icon: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: icon).font(.title2).frame(width: 60, height: 60)
+                    .background(Color.accentColor.opacity(0.14), in: Circle())
+                Text(title).font(.caption).foregroundStyle(.primary).multilineTextAlignment(.center).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.accentColor)
+    }
+}
+
+/// Het instrumentenpaneel van de server, in de kleuren van de stuurhut.
+struct BridgePanel: View {
+    @Environment(ServerStore.self) private var store
+    private let ink = Color(red: 0.93, green: 0.97, blue: 0.96)
+
+    var body: some View {
+        let metrics = store.metrics
+        let size = store.array?.capacity.kilobytes
+        let used = size.flatMap { $0.total.value > 0 ? $0.used.value / $0.total.value : nil }
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .firstTextBaseline) {
+                Label(connection.0, systemImage: connection.1).font(.subheadline.weight(.medium))
+                Spacer()
+                if let up = Format.uptime(since: store.system?.os?.uptime) { Text("\(up) aan").font(.caption).opacity(0.75) }
+            }
+            HStack(spacing: 14) {
+                Gauge(title: "Processor", fraction: metrics?.cpu.map { $0.percentTotal / 100 })
+                Gauge(title: "Geheugen", fraction: metrics?.memory.map { $0.percentTotal / 100 })
+                Gauge(title: "Array", fraction: used)
+            }
+            HStack {
+                fact("thermometer.medium", store.processorTemperature.map { "\(Int($0.current.value.rounded())) \($0.current.unit == "FAHRENHEIT" ? "°F" : "°C")" })
+                Spacer()
+                fact("arrow.down", metrics?.uplink.map { "\(Format.bytes($0.rxSec))/s" })
+                Spacer()
+                fact("arrow.up", metrics?.uplink.map { "\(Format.bytes($0.txSec))/s" })
+                Spacer()
+                fact("internaldrive", size.map { "\(Format.kilobytes($0.free.value)) vrij" })
+            }
+            .font(.caption)
+        }
+        .foregroundStyle(ink)
+        .padding(18)
+        .background(Color(red: 0.035, green: 0.23, blue: 0.26), in: RoundedRectangle(cornerRadius: 26))
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var connection: (String, String) {
+        guard let address = store.address else { return (store.connectionError == nil ? "Verbinden…" : "Niet verbonden", "wifi.slash") }
+        switch ServerConfig.kind(of: address) {
+        case .lan: return ("Thuisnetwerk", "house.fill")
+        case .tailscale: return ("Tailscale", "lock.shield.fill")
+        case .internet: return ("Internet", "globe")
+        }
+    }
+
+    private func fact(_ icon: String, _ text: String?) -> some View {
+        HStack(spacing: 4) { Image(systemName: icon).opacity(0.7); Text(text ?? "–").monospacedDigit().lineLimit(1).minimumScaleFactor(0.7) }
+    }
+}
+
+private struct Gauge: View {
+    let title: String
+    let fraction: Double?
+    private var color: Color {
+        guard let f = fraction else { return .clear }
+        return f > 0.92 ? Color(red: 1, green: 0.45, blue: 0.4) : f > 0.8 ? Color(red: 0.98, green: 0.66, blue: 0.25) : Color(red: 0.42, green: 0.87, blue: 0.85)
+    }
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                Circle().trim(from: 0, to: 0.75).stroke(Color.white.opacity(0.15), style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(135))
+                Circle().trim(from: 0, to: 0.75 * min(max(fraction ?? 0, 0), 1)).stroke(color, style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(135))
+                    .animation(.easeOut(duration: 0.6), value: fraction)
+                Text(fraction.map { Format.percent($0 * 100) } ?? "–").font(.title3.weight(.semibold)).monospacedDigit().minimumScaleFactor(0.6)
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .padding(4)
+            Text(title).font(.caption).opacity(0.85)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(fraction.map { Format.percent($0 * 100) } ?? "onbekend")
+    }
+}

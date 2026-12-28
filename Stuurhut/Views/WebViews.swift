@@ -44,9 +44,13 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
     private(set) var error: String?
     private(set) var isWaitingForLogin = false
 
-    override init() {
+    /// Pagina die na het inloggen moet openen, als de site naar een andere pagina doorstuurde.
+    @ObservationIgnored private var wantedPath: String?
+
+    init(homeAssistant: HomeAssistant? = nil) {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        if let homeAssistant { HomeAssistantLogin(homeAssistant).install(in: config.userContentController) }
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
         webView.navigationDelegate = self
@@ -54,8 +58,9 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.allowsBackForwardNavigationGestures = true
     }
 
-    func open(_ url: URL, thenRun script: String? = nil) {
+    func open(_ url: URL, thenRun script: String? = nil, afterLogin path: String? = nil) {
         pendingScript = script
+        wantedPath = path
         error = nil
         webView.load(URLRequest(url: url))
     }
@@ -68,6 +73,19 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isLoading = false
         canGoBack = webView.canGoBack
+        if let path = wantedPath {
+            // Unraid stuurt je na het inloggen naar de startpagina; ga dan alsnog naar de gekozen pagina.
+            if webView.url?.path == path { wantedPath = nil; isWaitingForLogin = false; return }
+            webView.evaluateJavaScript(GUIScript.isLoggedIn) { [weak self] result, _ in
+                guard let self else { return }
+                if (result as? Bool) == true, let base = self.webView.url, let url = URL(string: path, relativeTo: base)?.absoluteURL {
+                    self.wantedPath = nil
+                    self.isWaitingForLogin = false
+                    self.webView.load(URLRequest(url: url))
+                } else { self.isWaitingForLogin = true }
+            }
+            return
+        }
         guard pendingScript != nil else { return }
         webView.evaluateJavaScript(GUIScript.isLoggedIn) { [weak self] result, _ in
             guard let self else { return }
@@ -126,6 +144,74 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard !top.isBeingDismissed, !(top is UIAlertController) else { return false }
         top.present(alert, animated: true)
         return true
+    }
+}
+
+/// Logt de webpagina van Home Assistant in met het token van de app, zoals de officiële app dat ook doet.
+private final class HomeAssistantLogin: NSObject, WKScriptMessageHandler {
+    private let client: HomeAssistant
+    init(_ client: HomeAssistant) { self.client = client }
+
+    func install(in controller: WKUserContentController) {
+        for name in ["getExternalAuth", "revokeExternalAuth", "externalBus"] { controller.add(self, name: name) }
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        // Geef het token alleen aan de hoofdpagina van Home Assistant zelf.
+        let origin = message.frameInfo.securityOrigin
+        let port = client.base.port ?? (client.base.scheme == "https" ? 443 : 80)
+        guard message.frameInfo.isMainFrame, origin.host == client.base.host, origin.protocol == client.base.scheme,
+              (origin.port == 0 ? (origin.protocol == "https" ? 443 : 80) : origin.port) == port else { return }
+        switch message.name {
+        case "getExternalAuth":
+            reply(message, "window.externalAuthSetToken(true, {access_token: \(GUIScript.literal(client.token)), expires_in: 1800})")
+        case "revokeExternalAuth": reply(message, "window.externalAuthRevokeToken(true)")
+        case "externalBus":
+            guard let body = message.body as? [String: Any], let id = body["id"] as? Int, body["type"] as? String == "config/get" else { return }
+            reply(message, "window.externalBus({id: \(id), type: 'result', success: true, result: {hasSettingsScreen: false, hasSidebar: false}})")
+        default: break
+        }
+    }
+    private func reply(_ message: WKScriptMessage, _ script: String) { message.webView?.evaluateJavaScript(script + "; true", completionHandler: nil) }
+}
+
+/// Een instellingenpagina van Home Assistant.
+struct HAWebScreen: View {
+    let page: HAPage
+    @Environment(ServicesStore.self) private var services
+    @Environment(\.dismiss) private var dismiss
+    @State private var controller: WebController?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let controller {
+                    WebContainer(controller: controller).ignoresSafeArea(edges: .bottom)
+                        .overlay { WebStatus(controller: controller) { open(controller) } }
+                } else { ContentUnavailableView("Home Assistant is niet bereikbaar", systemImage: "wifi.exclamationmark") }
+            }
+            .navigationTitle(page.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Sluit") { dismiss() } }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { controller?.webView.goBack() } label: { Label("Terug", systemImage: "chevron.left") }
+                    Button { controller?.reload() } label: { Label("Ververs", systemImage: "arrow.clockwise") }
+                }
+            }
+        }
+        .lockable()
+        .onAppear {
+            guard controller == nil, let client = services.homeAssistant else { return }
+            let new = WebController(homeAssistant: client)
+            controller = new
+            open(new)
+        }
+    }
+
+    private func open(_ controller: WebController) {
+        guard let base = services.homeAssistantURL, let url = HTTP.url(base, page.path, [("external_auth", "1")]) else { return }
+        controller.open(url)
     }
 }
 
@@ -225,7 +311,9 @@ struct GUIScreen: View {
 
     private func open() {
         guard let base = store.address ?? store.config.urls.first, let url = URL(string: task.startPath, relativeTo: base)?.absoluteURL else { return }
-        controller.open(url, thenRun: task.script)
+        var path: String?
+        if case .page(let page) = task { path = page }
+        controller.open(url, thenRun: task.script, afterLogin: path)
     }
 }
 

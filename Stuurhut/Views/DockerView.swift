@@ -175,7 +175,16 @@ struct ContainerView: View {
                 }
                 if let url = store.webURL(for: c), c.isRunning {
                     Button { web = WebTarget(title: c.name, url: url) } label: {
-                        Label("Open app", systemImage: "safari").font(.body.weight(.semibold))
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Open app").font(.body.weight(.semibold))
+                                Text(url.absoluteString).font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: "safari") }
+                    }
+                    .contextMenu {
+                        Link(destination: url) { Label("Open in Safari", systemImage: "safari") }
+                        Button { UIPasteboard.general.string = url.absoluteString } label: { Label("Kopieer adres", systemImage: "doc.on.doc") }
                     }
                 }
             }

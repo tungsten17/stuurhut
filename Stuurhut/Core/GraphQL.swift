@@ -121,15 +121,8 @@ actor UnraidClient {
         if !force, let active { return active }
         guard !addresses.isEmpty else { throw APIError.notConfigured }
         let session = self.session
-        let found = await withTaskGroup(of: URL?.self) { group -> URL? in
-            for address in addresses {
-                group.addTask { await Self.probe(address, session: session) ? address : nil }
-            }
-            for await result in group {
-                if let result { group.cancelAll(); return result }
-            }
-            return nil
-        }
+        // Het eerste adres (thuis) krijgt voorrang als beide werken.
+        let found = await HTTP.firstReachable(addresses) { await Self.probe($0, session: session) }
         active = found
         guard let found else { throw APIError.unreachable }
         return found

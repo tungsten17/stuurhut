@@ -11,6 +11,17 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Home Assistant voor de test
+        continue-on-error: true
+        run: |
+          mkdir ha
+          printf 'default_config:\nautomation:\n  - {alias: Lampen aan bij zonsondergang, id: a1, trigger: [{platform: sun, event: sunset}], action: []}\n  - {alias: Wasmachine klaar, id: a2, trigger: [{platform: sun, event: sunrise}], action: []}\n' > ha/configuration.yaml
+          pip install -q homeassistant==2026.12.3
+          nohup hass -c ha > hass.log 2>&1 &
+          python Tests/ha-setup.py http://127.0.0.1:8123 ha.token
       - name: Bouwen
         run: |
           xcodebuild build -project Stuurhut.xcodeproj -target Stuurhut -configuration Debug -sdk iphonesimulator \
@@ -25,10 +36,14 @@ jobs:
           shot() { echo "== $2" >> demo.log
             SIMCTL_CHILD_STUURHUT_DEMO=http://127.0.0.1:18080 SIMCTL_CHILD_STUURHUT_SCREEN=$1 xcrun simctl launch --terminate-running-process "$ID" nl.stuurhut.app >/dev/null
             sleep $3; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$2.jpg" >/dev/null 2>&1; }
-          shot root 00-start 20; shot root 01-overzicht 8; shot docker 02-docker 6; shot container 03-container 6; shot log 04-log 7
-          shot vms 05-vms 5; shot storage 06-opslag 5; shot more 07-beheer 5; shot notifications 08-meldingen 5; shot settings 09-instellingen 5
-          shot setup 10-verbinden 5; shot web 11-web 6; shot terminal 12-terminal 12; shot reboot 13-herstart 14; shot locked 16-slot 8
-          xcrun simctl ui "$ID" appearance dark; shot root 14-donker 8; shot docker 15-docker-donker 6
+          export SIMCTL_CHILD_STUURHUT_HA=http://127.0.0.1:8123 SIMCTL_CHILD_STUURHUT_HA_TOKEN=$(cat ha.token 2>/dev/null)
+          shot root 00-opwarmen 20; shot root 01-start 9; shot docker 02-docker 6; shot container 03-container 6
+          shot media 04-ontdek 9; shot mediadetail 05-detail 9; shot downloads 06-downloads 8; shot requests 07-aanvragen 8
+          shot ha 08-ha 12; shot haauto 09-automatiseringen 8; shot haentries 10-integraties 8; shot haweb 11-ha-web 30
+          shot documents 12-documenten 7; shot pages 13-unraid 5; shot more 14-beheer 5; shot service 15-koppelen 5
+          shot storage 16-opslag 6; shot terminal 17-terminal 12
+          xcrun simctl ui "$ID" appearance dark; shot root 18-donker 9; shot media 19-ontdek-donker 8
+          grep -E 'ERROR|Traceback' hass.log | tail -20 >> demo.log || true
           cp demo.log shots/
       - name: Bewaren
         if: always()

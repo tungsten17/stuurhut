@@ -6,7 +6,7 @@ struct StorageView: View {
     @State private var confirmParity = false
 
     var body: some View {
-        NavigationStack {
+        Group {
             List {
                 if let error = store.arrayError { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
                 if let array = store.array { content(array) }

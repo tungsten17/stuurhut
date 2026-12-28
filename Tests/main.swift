@@ -81,5 +81,51 @@ if let port = ProcessInfo.processInfo.environment["MOCK_PORT"] {
         check(got > 0, "live statistieken via websocket")
     }
 }
+let body = String(decoding: Paperless.multipart(Data("PDF".utf8), filename: "a\"b.pdf", title: "Café", mime: "application/pdf", boundary: "X"), as: UTF8.self)
+check(body.contains("filename=\"a_b.pdf\"") && body.hasSuffix("PDF\r\n--X--\r\n") && body.contains("Café"), "document inpakken")
+let page = try! JSONDecoder().decode(MediaPage<MediaItem>.self, from: Data(#"{"results":[{"id":1,"mediaType":"movie","title":"Dune","releaseDate":"2021-09-15","mediaInfo":{"status":5}},{"id":"kapot"},{"id":2,"mediaType":"tv","name":"Dark"}]}"#.utf8))
+check(page.results.map(\.id) == ["movie-1", "tv-2"] && page.results[0].year == "2021", "media lezen, kapot item overslaan")
+check(HTTP.url(lan, "/s", [("query", "a b&c")])?.absoluteString == "http://192.168.1.10/s?query=a%20b%26c", "zoektekst coderen")
+let slowHome = await HTTP.firstReachable([lan, ts]) { url in if url == lan { try? await Task.sleep(nanoseconds: 300_000_000) }; return true }
+check(slowHome == lan, "thuis heeft voorrang")
+let awayNow = await HTTP.firstReachable([lan, ts]) { $0 == ts }
+check(awayNow == ts, "anders Tailscale")
+
+// Tegen een echte Home Assistant en qBittorrent, als die draaien.
+let env = ProcessInfo.processInfo.environment
+if let url = env["HA_URL"].flatMap(URL.init(string:)), let token = env["HA_TOKEN"] {
+    let ha = HomeAssistant(base: url, token: token)
+    let found = await HomeAssistant.probe(url)
+    check(found, "HA herkend")
+    let config = try await ha.config(); check(!config.version.isEmpty, "HA versie \(config.version)")
+    let states = try await ha.states(); check(!states.isEmpty, "HA \(states.count) entiteiten")
+    let ok = try await ha.checkConfig(); check(ok.result == "valid", "HA configuratie geldig")
+    let entries = try await ha.entries(); check(!entries.isEmpty, "HA \(entries.count) integraties")
+    _ = try await ha.issues(); check(true, "HA reparaties")
+    _ = try await ha.log(); check(true, "HA logboek")
+    try await ha.reload(entry: entries.first { $0.domain == "sun" }!.entry_id); check(true, "HA integratie herladen")
+    let auto = states.first { $0.domain == "automation" }!
+    try await ha.service("automation", "turn_off", entity: auto.entity_id)
+    let after = try await ha.states().first { $0.id == auto.id }!; check(!after.isOn, "HA automatisering uitzetten")
+    do { _ = try await ha.addons(); check(false, "zonder Supervisor") } catch let e as ServiceError { check(true, "zonder Supervisor: \(e.localizedDescription)") }
+    do { _ = try await HomeAssistant(base: url, token: "fout").entries(); check(false, "HA fout token") } catch let e as ServiceError { check(e == .unauthorized("Home Assistant"), "HA fout token") }
+}
+if let url = env["QBT_URL"].flatMap(URL.init(string:)), let secret = env["QBT_SECRET"] {
+    let q = QBittorrent(base: url, user: "admin", secret: secret)
+    _ = try await q.torrents(); check(true, "qBittorrent lijst na inloggen")
+    let t = try await q.transfer(); check(t.dl_info_speed >= 0, "qBittorrent snelheid")
+    let before = try await q.isSlow(); try await q.toggleSlow(); let now = try await q.isSlow(); check(before != now, "qBittorrent trage modus")
+    try await q.add("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=test", category: "")
+    try await Task.sleep(nanoseconds: 1_500_000_000)
+    let list = try await q.torrents(); check(list.count == 1, "qBittorrent toevoegen: \(list.first?.stateLabel ?? "-")")
+    if let h = list.first?.hash {
+        try await q.stop([h]); try await Task.sleep(nanoseconds: 800_000_000)
+        let s = try await q.torrents().first; check(s?.isStopped == true, "qBittorrent stoppen")
+        try await q.start([h]); try await q.delete(h, withFiles: false); try await Task.sleep(nanoseconds: 800_000_000)
+        let left = try await q.torrents(); check(left.isEmpty, "qBittorrent verwijderen")
+    }
+    _ = try await q.categories(); check(true, "qBittorrent categorieën")
+    do { _ = try await QBittorrent(base: url, user: "admin", secret: "fout").torrents(); check(false, "qBittorrent fout wachtwoord") } catch let e as ServiceError { check(e == .unauthorized("qBittorrent"), "qBittorrent fout wachtwoord") }
+}
 print(failed == 0 ? "Alles goed" : "\(failed) fouten")
 exit(failed == 0 ? 0 : 1)

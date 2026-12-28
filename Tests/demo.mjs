@@ -44,3 +44,36 @@ http.createServer((q, r) => {
     html(path === '/' ? 'Sonarr testpagina' : 'Unraid Main<script>var csrf_token="tok";function openTerminal(){}</script>');
   });
 }).listen(port);
+
+// Nagebootste Seerr, qBittorrent, Paperless en labelpagina.
+const serve = (port, handler) => http.createServer((q, r) => {
+  const chunks = []; q.on('data', d => chunks.push(d)); q.on('end', () => {
+    const body = Buffer.concat(chunks).toString('latin1'), u = new URL(q.url, 'http://x');
+    const json = (o, code = 200) => { r.statusCode = code; r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(o)); };
+    handler(q, u.pathname, u.searchParams, body, json, r);
+  });
+}).listen(port);
+const dark = '/apbrbWs8M9lyOpJYU5WXrpFbk1Z.jpg';
+const media = [['Dark', 'tv', 5], ['Dune: Part Two', 'movie', 5], ['Severance', 'tv', 4], ['The Batman', 'movie', 3], ['Arrival', 'movie'], ['Shōgun', 'tv', 2], ['Oppenheimer', 'movie'], ['The Bear', 'tv']].map(([t, m, status], i) => ({ id: 70523 + i, mediaType: m, [m === 'tv' ? 'name' : 'title']: t, [m === 'tv' ? 'firstAirDate' : 'releaseDate']: '2024-02-27', posterPath: i ? null : dark, voteAverage: 8.4, mediaInfo: status ? { status } : undefined }));
+serve(5055, (q, path, query, body, json) => {
+  if (q.headers['x-api-key'] !== 'geheim') return json({ message: 'nee' }, 403);
+  if (q.method !== 'GET') { log(`SEERR ${q.method} ${path} ${body}`); return json({ id: 1 }, 201); }
+  if (path === '/api/v1/request') return json({ results: [{ id: 1, status: 1, type: 'tv', media: { tmdbId: 70523, status: 2 }, requestedBy: { displayName: 'Test' } }, { id: 2, status: 2, type: 'movie', media: { tmdbId: 70524, status: 5 }, requestedBy: { displayName: 'Test' } }] });
+  if (/\/(tv|movie)\/\d+$/.test(path)) return json({ id: 70523, name: 'Dark', overview: 'Als twee kinderen verdwijnen in een klein Duits stadje, komen de geheimen van vier families aan het licht.', posterPath: dark, firstAirDate: '2017-12-01', voteAverage: 8.4, genres: [{ name: 'Misdaad' }, { name: 'Drama' }], seasons: [{ seasonNumber: 0 }, { seasonNumber: 1, episodeCount: 10 }, { seasonNumber: 2, episodeCount: 8 }, { seasonNumber: 3, episodeCount: 8 }], mediaInfo: { status: 4, seasons: [{ seasonNumber: 1, status: 5 }] } });
+  json({ page: 1, results: [...media, { id: 9, mediaType: 'person', name: 'X' }] });
+});
+const t = (name, state, progress, o = {}) => ({ hash: name.replace(/\W/g, ''), name, state, size: 4200000000, progress, dlspeed: 0, upspeed: 0, eta: 8640000, ratio: 0.4, category: 'tv', ...o });
+serve(8080, (q, path, query, body, json, r) => {
+  if (path === '/api/v2/auth/login') { log('QBT login'); r.setHeader('set-cookie', 'SID=abc; path=/'); return r.end(body.includes('geheim') ? 'Ok.' : 'Fails.'); }
+  if (!/SID=abc/.test(q.headers.cookie ?? '')) { r.statusCode = 403; return r.end('Forbidden'); }
+  if (path.endsWith('/info') && path.includes('transfer')) return json({ dl_info_speed: 12400000, up_info_speed: 830000, connection_status: 'connected' });
+  if (path.endsWith('speedLimitsMode')) return r.end('0');
+  if (path.endsWith('categories')) return json({ tv: {}, films: {} });
+  json([t('Severance.S02E04.1080p.WEB.H264', 'downloading', 0.62, { dlspeed: 9100000, eta: 420 }), t('Ubuntu 26.04 LTS desktop amd64.iso', 'stalledDL', 0.18), t('Arrival.2016.2160p.UHD.BluRay', 'stalledUP', 1, { upspeed: 830000 }), t('Big Buck Bunny 4K', 'stoppedDL', 0.4), t('Sintel.2010', 'missingFiles', 0.9)]);
+});
+serve(8000, (q, path, query, body, json) => {
+  if (q.headers.authorization !== 'Token geheim') return json({ detail: 'nee' }, 401);
+  if (q.method === 'POST') { log('PAPERLESS upload'); return json('taak'); }
+  json({ count: 3, results: [{ id: 1, title: 'Energierekening december', created: '2026-12-18' }, { id: 2, title: 'Polis zorgverzekering 2027', created: '2026-12-02' }, { id: 3, title: 'Garantiebewijs wasmachine', created: '2026-11-21' }] });
+});
+serve(9180, (q, path, query, body, json, r) => { r.setHeader('content-type', 'text/html'); r.end(page('Label printen')); });
