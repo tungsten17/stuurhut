@@ -5,7 +5,7 @@ struct ServicesView: View {
     var body: some View {
         List(Service.allCases.filter { $0 != .labels }) { service in
             NavigationLink { ServiceSetupView(service: service) } label: {
-                LabeledContent(service.title, value: services.isConfigured(service) ? "Gekoppeld" : "Niet gekoppeld")
+                LabeledContent(service.title, value: services.isConfigured(service) ? "Gekoppeld" : service == .qbittorrent ? "Zonder wachtwoord" : "Niet gekoppeld")
             }
         }
         .navigationTitle("Gekoppelde apps")
@@ -44,7 +44,7 @@ struct ServiceSetupView: View {
     private var instructions: String {
         switch service {
         case .seerr: return "Open Seerr en ga naar Instellingen → Algemeen. Kopieer daar de API-sleutel."
-        case .qbittorrent: return "Gebruik je inloggegevens van qBittorrent. Een API-sleutel uit de WebUI-instellingen (begint met qbt_) werkt ook; de gebruikersnaam doet er dan niet toe."
+        case .qbittorrent: return "Heeft je qBittorrent geen wachtwoord? Laat dit dan leeg. Gebruik anders je inloggegevens van qBittorrent. Een API-sleutel uit de WebUI-instellingen (begint met qbt_) werkt ook; de gebruikersnaam doet er dan niet toe."
         case .paperless: return "Open Paperless, klik rechtsboven op je naam en kies Mijn profiel. Kopieer daar de API-token."
         case .homeAssistant: return "Open Home Assistant, klik linksonder op je naam en kies Beveiliging. Maak onderaan een token met lange levensduur. Gebruik een beheerdersaccount."
         case .labels: return ""
@@ -55,7 +55,7 @@ struct ServiceSetupView: View {
         return services.secrets[service] == nil ? base : "\(base) (leeg = houden)"
     }
     private var canSave: Bool {
-        !isTesting && (!secret.isEmpty || services.secrets[service] != nil) && (service != .homeAssistant || !(home + away).isEmpty)
+        !isTesting && (!secret.isEmpty || services.secrets[service] != nil || service == .qbittorrent) && (service != .homeAssistant || !(home + away).isEmpty)
     }
 
     var body: some View {

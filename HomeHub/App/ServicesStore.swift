@@ -22,7 +22,7 @@ final class ServicesStore {
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
         if env["HOMEHUB_DEMO"] != nil {
-            for service in [Service.seerr, .qbittorrent, .paperless] { secrets[service] = "geheim" }
+            for service in [Service.seerr, .paperless] { secrets[service] = "geheim" }
             if let url = env["HOMEHUB_HA"], let token = env["HOMEHUB_HA_TOKEN"] {
                 homeAssistantAddresses = [url]
                 secrets[.homeAssistant] = token
@@ -52,7 +52,8 @@ final class ServicesStore {
         return Paperless(base: url, token: token)
     }
     func qbittorrent(_ server: ServerStore) -> QBittorrent? {
-        guard let secret = secrets[.qbittorrent], let url = baseURL(.qbittorrent, server) else { return nil }
+        guard let url = baseURL(.qbittorrent, server) else { return nil }
+        let secret = secrets[.qbittorrent] ?? "" // Leeg: qBittorrent staat open zonder wachtwoord.
         // Hergebruik de sessie, anders logt de app bij elke verversing opnieuw in.
         if let client = torrentClient, client.base == url, client.secret == secret, client.user == qbittorrentUser { return client }
         let client = QBittorrent(base: url, user: qbittorrentUser, secret: secret)
@@ -85,7 +86,7 @@ final class ServicesStore {
     func connect(_ service: Service, secret input: String, user: String, addresses: [String], server: ServerStore) async throws {
         let typed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let secret = typed.isEmpty ? (secrets[service] ?? "") : typed
-        guard !secret.isEmpty else { throw ServiceError.unauthorized(service.title) }
+        guard !secret.isEmpty || service == .qbittorrent else { throw ServiceError.unauthorized(service.title) }
         switch service {
         case .homeAssistant:
             let urls = addresses.compactMap(ServerConfig.normalize)
@@ -111,7 +112,7 @@ final class ServicesStore {
         guard Keychain.write(secret, account: "service.\(service.rawValue)") else {
             throw APIError.server("De sleutel kon niet veilig worden bewaard op deze iPhone.")
         }
-        secrets[service] = secret
+        secrets[service] = secret.isEmpty ? nil : secret
     }
 
     func disconnect(_ service: Service) {

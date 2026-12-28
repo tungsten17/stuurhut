@@ -309,6 +309,7 @@ private struct DownloadsView: View {
     @State private var list: [Torrent] = []
     @State private var info: TransferInfo?
     @State private var isSlow = false
+    @State private var needsLogin = false
     @State private var error: String?
     @State private var hasLoaded = false
     @State private var filter = Filter.all
@@ -325,8 +326,9 @@ private struct DownloadsView: View {
     }
 
     var body: some View {
-        if services.secrets[.qbittorrent] == nil {
-            ConnectPrompt(service: .qbittorrent, text: "Dan zie je hier je downloads en kun je ze starten, stoppen en toevoegen.")
+        if needsLogin {
+            ConnectPrompt(service: .qbittorrent, text: "qBittorrent vraagt om een wachtwoord. Vul het in om je downloads te zien.")
+                .onChange(of: services.secrets[.qbittorrent]) { _, _ in needsLogin = false }
         } else if services.baseURL(.qbittorrent, store) == nil {
             ServiceUnavailable(service: .qbittorrent).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -400,7 +402,9 @@ private struct DownloadsView: View {
             list = torrents
             hasLoaded = true
             error = nil
-        } catch is CancellationError {} catch { self.error = error.localizedDescription }
+        } catch is CancellationError {}
+        catch let e as ServiceError where e == .unauthorized("qBittorrent") { needsLogin = true }
+        catch { self.error = error.localizedDescription }
     }
 
     private func act(_ work: @escaping (QBittorrent) async throws -> Void) {

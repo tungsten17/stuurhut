@@ -65,7 +65,6 @@ serve(5055, (q, path, query, body, json) => {
 const t = (name, state, progress, o = {}) => ({ hash: name.replace(/\W/g, ''), name, state, size: 4200000000, progress, dlspeed: 0, upspeed: 0, eta: 8640000, ratio: 0.4, category: 'tv', ...o });
 serve(8080, (q, path, query, body, json, r) => {
   if (path === '/api/v2/auth/login') { log('QBT login'); r.setHeader('set-cookie', 'SID=abc; path=/'); return r.end(body.includes('geheim') ? 'Ok.' : 'Fails.'); }
-  if (!/SID=abc/.test(q.headers.cookie ?? '')) { r.statusCode = 403; return r.end('Forbidden'); }
   if (path.endsWith('/info') && path.includes('transfer')) return json({ dl_info_speed: 12400000, up_info_speed: 830000, connection_status: 'connected' });
   if (path.endsWith('speedLimitsMode')) return r.end('0');
   if (path.endsWith('categories')) return json({ tv: {}, films: {} });
