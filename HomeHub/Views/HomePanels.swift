@@ -264,7 +264,7 @@ struct GlobalResults: View {
     private enum Place: String, CaseIterable, Identifiable {
         case storage = "Opslag", health = "Schijfgezondheid", machines = "Virtuele machines", notifications = "Meldingen", logs = "Logboeken", temperatures = "Temperaturen", terminal = "Terminal",
              documents = "Documenten", labels = "Label printen", cleanup = "Opruimen", indexers = "Zoekbronnen", apps = "Gekoppelde apps", logins = "Automatisch inloggen",
-             automations = "Automatiseringen", scripts = "Scripts", scenes = "Scènes", integrations = "Integraties", updates = "Home Assistant-updates"
+             automations = "Automatiseringen", scripts = "Scripts", scenes = "Scènes", integrations = "Integraties", updates = "Home Assistant-updates", cameras = "Camera's"
         var id: String { rawValue }
         var icon: String {
             switch self {
@@ -285,9 +285,10 @@ struct GlobalResults: View {
             case .scenes: return "paintbrush"
             case .integrations: return "puzzlepiece.extension"
             case .updates: return "arrow.up.circle"
+            case .cameras: return "video"
             }
         }
-        var needsHome: Bool { [.automations, .scripts, .scenes, .integrations, .updates].contains(self) }
+        var needsHome: Bool { [.automations, .scripts, .scenes, .integrations, .updates, .cameras].contains(self) }
     }
 
     private var text: String { search.trimmingCharacters(in: .whitespaces) }
@@ -357,7 +358,7 @@ struct GlobalResults: View {
         ResultSection(title: "Films", items: films) { mediaRow($0) }
         ResultSection(title: "Series", items: series) { mediaRow($0) }
         ResultSection(title: "In Jellyfin", items: library) { item in
-            Button { openJellyfin(item) } label: { line(item.title, [item.subtitle]) { Poster(url: services.jellyfin(store)?.poster(item), title: "") } }.tint(.primary)
+            Button { openJellyfin() } label: { line(item.title, [item.subtitle]) { Poster(url: services.jellyfin(store)?.poster(item), title: "") } }.tint(.primary)
         }
         ResultSection(title: "Boeken in je bibliotheek", items: books) { b in
             NavigationLink { BookDetailView(book: b) } label: { line(b.title, [b.author]) { BookCover(book: b) } }
@@ -441,6 +442,7 @@ struct GlobalResults: View {
         case .scenes: HAEntitiesView(kind: .scenes)
         case .integrations: HAIntegrationsView()
         case .updates: HAUpdatesView()
+        case .cameras: CamerasView()
         }
     }
 
@@ -456,7 +458,7 @@ struct GlobalResults: View {
 
     private func deviceRow(_ s: HAState) -> some View {
         HStack(spacing: 12) {
-            NavigationLink { HAWebScreen(page: history(s)) } label: { words(s.name, [s.kind, s.stateText]) }
+            NavigationLink { if s.domain == "camera" { CameraScreen(camera: s) } else { HAWebScreen(page: history(s)) } } label: { words(s.name, [s.kind, s.stateText]) }
             if s.canSwitch {
                 Toggle(s.name, isOn: Binding(get: { s.isOn }, set: { on in call(s, on ? "turn_on" : "turn_off") })).labelsHidden()
             }
@@ -483,7 +485,7 @@ struct GlobalResults: View {
 
     // MARK: Acties
 
-    private func openJellyfin(_ item: JellyfinItem) {
+    private func openJellyfin() {
         router.mediaSection = .watch
         router.tab = .media
     }

@@ -21,6 +21,8 @@ enum Match {
 extension HAState {
     static let switchable: Set<String> = ["light", "switch", "input_boolean", "fan"]
     static let runnable: Set<String> = ["automation", "script", "scene"]
+    /// Ring geeft als stilstaand beeld de laatste opname, niet wat er nu te zien is.
+    var showsRecording: Bool { domain == "camera" && attributes["last_video_id"] != nil }
     var canSwitch: Bool { Self.switchable.contains(domain) && isAvailable && state != "unknown" }
 
     var kind: String {

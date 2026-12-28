@@ -66,6 +66,7 @@ struct HomeAssistantView: View {
                 Button { page = HAPage(title: "Reparaties", icon: "wrench", path: "/config/repairs") } label: { count("Reparaties", "wrench.and.screwdriver", issues.count) }
             } }
             Section("Bedienen") {
+                NavigationLink { CamerasView() } label: { RowLabel("Camera's", systemImage: "video") }
                 NavigationLink { HAEntitiesView(kind: .automations) } label: { RowLabel("Automatiseringen", systemImage: "wand.and.stars") }
                 NavigationLink { HAEntitiesView(kind: .scripts) } label: { RowLabel("Scripts", systemImage: "play.square.stack") }
                 NavigationLink { HAEntitiesView(kind: .scenes) } label: { RowLabel("Scènes", systemImage: "theatermasks") }

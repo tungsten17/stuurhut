@@ -13,6 +13,7 @@ struct StartView: View {
     @State private var status = HomeStatus()
     @State private var search = ""
     @State private var showDocuments = false
+    @State private var showCameras = false
     @State private var editsLayout = false
     @AppStorage("startLayout") private var layoutText = ""
     private var layout: StartLayout { StartLayout.load(layoutText) }
@@ -50,6 +51,7 @@ struct StartView: View {
                 NavigationStack { LayoutEditor(layout: Binding(get: { layout }, set: { layoutText = $0.text })) }.lockable()
             }
             .navigationDestination(isPresented: $showDocuments) { DocumentsView() }
+            .navigationDestination(isPresented: $showCameras) { CamerasView() }
             .task(id: services.homeAssistantURL) { await poll(every: 300) { await status.load(store, services) } }
             .refreshable { await refresh() }
             #if DEBUG
@@ -89,6 +91,7 @@ struct StartView: View {
             QuickAction(title: "Scannen", icon: "doc.viewfinder", color: .indigo) { showScanner = true }
             QuickAction(title: "Label", icon: "printer.fill", color: .orange) { showLabels = true }
             QuickAction(title: "Archief", icon: "doc.on.doc.fill", color: .blue) { showDocuments = true }
+            if services.isConfigured(.homeAssistant) { QuickAction(title: "Camera's", icon: "video.fill", color: .green) { showCameras = true } }
             QuickAction(title: "Terminal", icon: "terminal.fill", color: .gray) { gui = .terminal }
         }
     }

@@ -81,6 +81,8 @@ struct HomeAssistant: Sendable {
     }
     func config() async throws -> HAConfig { try HTTP.decode(name, try await call("/config")) }
     func states() async throws -> [HAState] { try HTTP.decode(name, try await call("/states")) }
+    /// Het nieuwste beeld van een camera, als afbeelding.
+    func snapshot(_ camera: String) async throws -> Data { try await call("/camera_proxy/\(HTTP.encode(camera))", timeout: 15) }
     func checkConfig() async throws -> HAConfigCheck { try HTTP.decode(name, try await call("/config/core/check_config", post: true, timeout: 90)) }
     func reload(entry id: String) async throws { _ = try await call("/config/config_entries/entry/\(HTTP.encode(id))/reload", post: true, timeout: 60) }
     func service(_ domain: String, _ service: String, entity: String? = nil, timeout: TimeInterval = 30) async throws {
