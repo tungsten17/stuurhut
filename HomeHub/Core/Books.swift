@@ -162,12 +162,78 @@ struct Bindery: Sendable {
         var seen = Set<String>()
         return list.filter { !$0.foreignBookId.isEmpty && seen.insert($0.foreignBookId).inserted }
     }
-    /// Voegt het boek toe en laat Bindery het meteen zoeken. Staat het er al, dan is dat ook goed.
-    func add(_ book: FoundBook) async throws {
-        _ = try await call("/author/book", method: "POST", body: [
+    // Ophalen gaat in drie stappen: het boek bekend maken, de zoekopdracht starten en kijken wat die oplevert.
+
+    private struct Added: Decodable { let id, existingBookId: Int? }
+    private struct Bulk: Decodable { struct Item: Decodable { let ok: Bool?; let error, code, runId, searchSkipped: String? }; let results: [String: Item] }
+    private struct Run: Decodable { let state, outcome: String? }
+
+    /// Geeft het nummer van het boek in Bindery, of niets als eerst de schrijver bekend moet zijn.
+    func register(_ book: FoundBook, author: String?) async throws -> Int? {
+        if let id = book.libraryBookId { return id }
+        let writer = (author ?? "").isEmpty ? book.author?.authorName ?? "" : author ?? ""
+        func post(_ path: String, _ body: [String: JSONValue], accept: Set<Int>) async throws -> (Int?, Data) {
+            let (data, response) = try await HTTP.exchange(name, base, "/api/v1" + path, method: "POST", headers: ["X-Api-Key": key], body: HTTP.json(body),
+                                                           type: "application/json", timeout: 120, accept: accept)
+            let reply = try? JSONDecoder().decode(Added.self, from: data)
+            return (response.statusCode == 409 ? reply?.existingBookId : response.statusCode < 300 ? reply?.id : nil, data)
+        }
+        // Een ontbrekende schrijver of een informatiebron die niet antwoordt, vangen we op met de tweede manier.
+        let first = try await post("/author/book", [
             "foreignBookId": .string(book.foreignBookId), "foreignAuthorId": .string(book.author?.foreignAuthorId ?? ""),
-            "authorName": .string(book.author?.authorName ?? ""), "searchOnAdd": .bool(true), "mediaType": .string("ebook"),
-        ], timeout: 120, accept: [409])
+            "authorName": .string(writer), "searchOnAdd": .bool(false), "mediaType": .string("ebook"),
+        ], accept: [404, 409, 422, 502, 503, 504])
+        if let id = first.0 { return id }
+        guard !writer.isEmpty else { return nil }
+        let second = try await post("/author/book/manual", ["title": .string(book.title), "authorName": .string(writer), "mediaType": .string("ebook"), "searchOnAdd": .bool(false)], accept: [409])
+        guard let id = second.0 else { throw ServiceError.unreadable(name) }
+        return id
+    }
+
+    /// Start het zoeken. Geeft niets terug als je het boek al hebt.
+    func startSearch(_ id: Int) async throws -> String? {
+        func bulk(_ action: String) async throws -> Bulk.Item? {
+            let reply: Bulk = try HTTP.decode(name, try await call("/book/bulk", method: "POST", body: ["ids": .array([.number(Double(id))]), "action": .string(action)]))
+            return reply.results[String(id)]
+        }
+        if let run = try await bulk("monitor")?.runId { return run }
+        let item = try await bulk("search")
+        if let run = item?.runId { return run }
+        if item?.searchSkipped == "no_format_needed" { return nil }
+        throw ServiceError.http(name, 200, item?.error ?? "zoeken kon niet starten")
+    }
+
+    enum Outcome: Equatable, Sendable { case found, underway, nothing, failed(String), stillSearching }
+    func outcome(of run: String, patience: TimeInterval = 120) async throws -> Outcome {
+        let end = Date().addingTimeInterval(patience)
+        while Date() < end {
+            let state: Run = try HTTP.decode(name, try await call("/search/runs/\(HTTP.encode(run))"))
+            if state.state == "finished" { return Self.outcome(state.outcome ?? "") }
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+        return .stillSearching
+    }
+    static func outcome(_ text: String) -> Outcome {
+        switch text {
+        case "grabbed": return .found
+        case "download in flight", "claimed by another grab": return .underway
+        case "no results", "nothing approved", "only torrents with 0 seeders": return .nothing
+        case "auto-grab disabled": return .failed("Automatisch ophalen staat uit in Bindery")
+        case "send to downloader failed", "download client lookup failed": return .failed("qBittorrent nam de download niet aan")
+        default: return .failed("Zoeken lukte niet")
+        }
+    }
+
+    /// Raadt de schrijver uit de andere resultaten: zelfde opvallende woorden in de titel, en de naam die het vaakst voorkomt.
+    static func likelyAuthor(of book: FoundBook, among others: [FoundBook]) -> String? {
+        if let name = book.author?.authorName, !name.isEmpty { return name }
+        func words(_ title: String) -> Set<String> {
+            let common: Set<String> = ["complete", "compleet", "verhalen", "verzamelde", "verzameld", "stories", "collection", "boeken", "books", "series", "volume", "edition", "trilogie", "trilogy", "omnibus", "kronieken", "chronicles", "avonturen", "adventures"]
+            return Set(title.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count > 4 }).subtracting(common)
+        }
+        let mine = words(book.title)
+        let names = others.filter { !words($0.title).isDisjoint(with: mine) }.compactMap { $0.author?.authorName }.filter { !$0.isEmpty }
+        return Dictionary(grouping: names) { $0 }.max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.key
     }
     /// Kaften staan als "/api/v1/images?url=…" in de zoekresultaten.
     func image(_ path: String) async throws -> Data {

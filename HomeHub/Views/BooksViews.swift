@@ -9,8 +9,11 @@ struct BooksView: View {
     @State private var results: [Book] = []
     @State private var found: [FoundBook] = []
     @State private var queue: [BookDownload] = []
-    @State private var requested: Set<String> = []
-    @State private var adding: Set<String> = []
+    /// Wat er met een gevraagd boek gebeurt, per zoekresultaat.
+    @State private var progress: [String: Progress] = [:]
+    @State private var askAuthor: FoundBook?
+    @State private var authorName = ""
+    private enum Progress: Equatable { case searching, done(String), retry(String) }
     @State var search = ""
     @State private var error: String?
     @State private var findError: String?
@@ -45,8 +48,16 @@ struct BooksView: View {
                 await poll(every: 10) { await loadQueue() }
             }
             .task(id: search) { await find() }
+            #if DEBUG
+            .task { if ProcessInfo.processInfo.environment["HOMEHUB_SCREEN"] == "booksearch" { try? await Task.sleep(for: .seconds(3)); for item in found { Task { await add(item) } } } }
+            #endif
             .navigationDestination(for: Book.self) { BookDetailView(book: $0) }
             .sheet(isPresented: $linkBindery) { NavigationStack { ServiceSetupView(service: .bindery, showsClose: true) }.lockable() }
+            .alert("Wie is de schrijver?", isPresented: Binding(get: { askAuthor != nil }, set: { if !$0 { askAuthor = nil } }), presenting: askAuthor) { item in
+                TextField("Naam van de schrijver", text: $authorName)
+                Button("Haal op") { let name = authorName; Task { await add(item, author: name) } }
+                Button("Annuleer", role: .cancel) {}
+            } message: { Text("Bij \($0.title) staat geen schrijver. Met de naam erbij kan Bindery het boek zoeken.") }
             .confirmationDialog("Download verwijderen?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                                 titleVisibility: .visible, presenting: removing) { item in
                 Button("Verwijder", role: .destructive) { Task { await remove(item) } }
@@ -148,13 +159,22 @@ struct BooksView: View {
             FoundCover(book: item)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if !item.detail.isEmpty { Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                switch progress[item.id] {
+                case .searching: Text("Zoeken naar een download…").font(.caption).foregroundStyle(.secondary)
+                case .done(let text): Label(text, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
+                case .retry(let text): Text(text).font(.caption).foregroundStyle(.orange)
+                case nil: EmptyView()
+                }
             }
             Spacer(minLength: 4)
-            if adding.contains(item.id) { ProgressView() }
-            else if requested.contains(item.id) { Text("Wordt gezocht").font(.caption).foregroundStyle(.secondary) }
-            else if item.libraryBookId != nil { Text("Al toegevoegd").font(.caption).foregroundStyle(.secondary) }
-            else { Button("Haal op") { Task { await add(item) } }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule) }
+            switch progress[item.id] {
+            case .searching: ProgressView()
+            case .done: EmptyView()
+            case .retry, nil:
+                Button(progress[item.id] == nil ? "Haal op" : "Opnieuw") { Task { await add(item) } }
+                    .font(.subheadline.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule)
+            }
         }
         .padding(14)
     }
@@ -226,11 +246,30 @@ struct BooksView: View {
         } catch is CancellationError { return } catch { findError = error.localizedDescription }
         isSearching = false
     }
-    private func add(_ item: FoundBook) async {
-        guard let client = services.bindery(store) else { return }
-        adding.insert(item.id)
-        defer { adding.remove(item.id) }
-        do { try await client.add(item); requested.insert(item.id); await loadQueue() } catch { store.show(item.title, error) }
+    /// Regelt alles zelf. Alleen als de schrijver nergens te vinden is, vraagt de app erom.
+    private func add(_ item: FoundBook, author: String? = nil) async {
+        guard let client = services.bindery(store), progress[item.id] != .searching else { return }
+        progress[item.id] = .searching
+        do {
+            guard let id = try await client.register(item, author: author ?? Bindery.likelyAuthor(of: item, among: found)) else {
+                progress[item.id] = nil
+                authorName = ""
+                askAuthor = item
+                return
+            }
+            guard let run = try await client.startSearch(id) else { progress[item.id] = .done("Heb je al"); return }
+            switch try await client.outcome(of: run) {
+            case .found: progress[item.id] = .done("Wordt opgehaald")
+            case .underway: progress[item.id] = .done("Al onderweg")
+            case .stillSearching: progress[item.id] = .done("Bindery zoekt nog verder")
+            case .nothing: progress[item.id] = .retry("Geen download gevonden")
+            case .failed(let reason): progress[item.id] = .retry(reason)
+            }
+            await loadQueue()
+        } catch {
+            progress[item.id] = .retry("Dit lukte niet")
+            store.show(item.title, error)
+        }
     }
     private func remove(_ item: BookDownload) async {
         do { try await services.bindery(store)?.remove(item.id) } catch { store.show(item.name, error) }

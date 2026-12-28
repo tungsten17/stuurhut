@@ -149,13 +149,16 @@ serve(8083, (q, path, query, body, json, r) => {
   const from = Number(query.get('offset') ?? 0);
   xml(feed(shelf.slice(from, from + 9), from + 9 < shelf.length ? `${path}?offset=${from + 9}` : null));
 });
-let ingest = '';
+let ingest = ''; const runs = {};
 serve(8787, (q, path, query, body, json, r) => {
   if (q.headers['x-api-key'] !== 'geheim') return json({ error: 'unauthorized' }, 401);
   if (q.method !== 'GET') log(`BINDERY ${q.method} ${path} ${body}`);
-  if (path === '/api/v1/search/book') return json([['OL1', 'The Hobbit', 'J.R.R. Tolkien', '1937-09-21T00:00:00Z'], ['OL2', 'The Annotated Hobbit', 'J.R.R. Tolkien', '1988-01-01T00:00:00Z', 4], ['OL3', 'De Hobbit', 'J.R.R. Tolkien', null]].map(([foreignBookId, title, authorName, releaseDate, libraryBookId]) => ({ id: 0, foreignBookId, title, imageUrl: '/api/v1/images?url=x', releaseDate, language: 'eng', author: { foreignAuthorId: 'OLA', authorName }, libraryBookId })));
+  if (path === '/api/v1/search/book') return json([['OL1', 'The Hobbit', 'J.R.R. Tolkien', '1937-09-21T00:00:00Z'], ['OL2', 'The Annotated Hobbit', 'J.R.R. Tolkien', '1988-01-01T00:00:00Z', 4], ['OL3', 'De Hobbit', 'J.R.R. Tolkien', null], ['gb:1', 'De complete kronieken van Narnia', '', null], ['OL5', 'The Lion (Chronicles of Narnia)', 'C.S. Lewis', '1950-01-01T00:00:00Z', 88]].map(([foreignBookId, title, authorName, releaseDate, libraryBookId]) => ({ id: 0, foreignBookId, title, imageUrl: '/api/v1/images?url=x', releaseDate, language: 'eng', author: { foreignAuthorId: 'OLA', authorName }, libraryBookId })));
   if (path === '/api/v1/images') { r.setHeader('content-type', 'image/png'); return r.end(png); }
-  if (path === '/api/v1/author/book') return /OL2/.test(body) ? json({ error: 'book already in your library' }, 409) : json({ id: 5 }, 201);
+  if (path === '/api/v1/author/book') return /gb:1/.test(body) ? json({ error: 'Author metadata unavailable for this result.' }, 422) : json({ id: 5 }, 201);
+  if (path === '/api/v1/author/book/manual') return /"authorName":"C.S. Lewis"/.test(body) ? json({ id: 9 }, 201) : json({ error: 'authorName' }, 400);
+  if (path === '/api/v1/book/bulk') { const { ids: [id], action } = JSON.parse(body); return json({ results: { [id]: id === 77 ? { ok: true, searchSkipped: 'no_format_needed' } : action === 'monitor' && id === 9 ? { ok: true } : { ok: true, queued: true, runId: 'run-' + id } } }); }
+  if (path.startsWith('/api/v1/search/runs/')) { runs[path] = (runs[path] ?? 0) + 1; return json(runs[path] < 2 ? { state: 'running' } : { state: 'finished', outcome: path.endsWith('-9') ? 'no results' : 'grabbed' }); }
   if (path === '/api/v1/queue') return json({ items: [{ id: 1, title: 'x', status: 'downloading', percentage: '40%', timeLeft: '3 min', book: { title: 'De ontdekking van de hemel', authorName: 'Harry Mulisch' } }, { id: 2, title: 'Dune.epub', status: 'importFailed', errorMessage: 'bestand niet gevonden' }, { id: 3, title: 'klaar', status: 'imported' }] });
   if (path === '/api/v1/setting') return json([{ key: 'default.media_type', value: 'ebook' }, { key: 'cwa.ingest_path', value: ingest }]);
   if (path === '/api/v1/setting/cwa.ingest_path') { ingest = JSON.parse(body).value; return json({}); }
