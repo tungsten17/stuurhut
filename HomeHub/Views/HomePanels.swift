@@ -188,107 +188,332 @@ struct LayoutEditor: View {
 
 // MARK: Overal zoeken
 
+/// Alles wat de app één keer ophaalt en daarna zelf doorzoekt.
+@MainActor @Observable
+final class SearchIndex {
+    var states: [HAState] = []
+    var entries: [HAEntry] = []
+    var addons: [HAAddon] = []
+    var torrents: [Torrent] = []
+    var notifications: [ServerNotification] = []
+    var logs: [LogFile] = []
+    private(set) var isLoading = false
+
+    func load(_ store: ServerStore, _ services: ServicesStore) async {
+        isLoading = true
+        defer { isLoading = false }
+        async let s: Void = loadStates(services)
+        async let e: Void = loadEntries(services)
+        async let a: Void = loadAddons(services)
+        async let t: Void = loadTorrents(store, services)
+        async let n: Void = loadNotifications(store)
+        async let l: Void = loadLogs(store)
+        async let v: Void = store.loadVMs()
+        async let r: Void = store.loadArray()
+        async let h: Void = store.loadShares()
+        _ = await (s, e, a, t, n, l, v, r, h)
+    }
+    func loadStates(_ services: ServicesStore) async { if let list = try? await services.homeAssistant?.states() { states = list } }
+    private func loadEntries(_ services: ServicesStore) async { if let list = try? await services.homeAssistant?.entries() { entries = list } }
+    private func loadAddons(_ services: ServicesStore) async { if let list = try? await services.homeAssistant?.addons() { addons = list } }
+    private func loadTorrents(_ store: ServerStore, _ services: ServicesStore) async { if let list = try? await services.qbittorrent(store)?.torrents() { torrents = list } }
+    private func loadNotifications(_ store: ServerStore) async {
+        let filter: [String: JSONValue] = ["type": .string("UNREAD"), "offset": .number(0), "limit": .number(100)]
+        if let reply: NotificationsReply = try? await store.fetch(Q.notifications, ["filter": .object(filter)]) { notifications = reply.notifications.list }
+    }
+    private func loadLogs(_ store: ServerStore) async {
+        if let reply: LogFilesReply = try? await store.fetch(Q.logFiles) { logs = reply.logFiles }
+    }
+}
+
+/// Eén groep resultaten. Toont eerst een paar treffers en op verzoek alles.
+private struct ResultSection<Item: Identifiable, Row: View>: View {
+    let title: String
+    let items: [Item]
+    @ViewBuilder let row: (Item) -> Row
+    @State private var showsAll = false
+    var body: some View {
+        if !items.isEmpty {
+            Section {
+                ForEach(Array(items.prefix(showsAll ? 200 : 5))) { row($0) }
+                if items.count > 5 {
+                    Button(showsAll ? "Toon minder" : "Toon alle \(min(items.count, 200))") { showsAll.toggle() }.font(.subheadline.weight(.medium))
+                }
+            } header: { Text(title) }
+        }
+    }
+}
+
+/// Zoekt in alles tegelijk, gegroepeerd per soort.
 struct GlobalResults: View {
     let search: String
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services
     @Environment(Router.self) private var router
     @AppStorage("unraidPages") private var saved = ""
+    @State private var index = SearchIndex()
     @State private var documents: [PaperlessDocument] = []
     @State private var catalog = PaperlessCatalog()
     @State private var media: [MediaItem] = []
+    @State private var library: [JellyfinItem] = []
     @State private var books: [Book] = []
     @State private var isSearching = false
+    @State private var ran: String?
+
+    private struct UnraidLink: Identifiable { let title, icon, path: String; var id: String { path } }
+    private enum Place: String, CaseIterable, Identifiable {
+        case storage = "Opslag", health = "Schijfgezondheid", machines = "Virtuele machines", notifications = "Meldingen", logs = "Logboeken", temperatures = "Temperaturen", terminal = "Terminal",
+             documents = "Documenten", labels = "Label printen", cleanup = "Opruimen", indexers = "Zoekbronnen", apps = "Gekoppelde apps", logins = "Automatisch inloggen",
+             automations = "Automatiseringen", scripts = "Scripts", scenes = "Scènes", integrations = "Integraties", updates = "Home Assistant-updates"
+        var id: String { rawValue }
+        var icon: String {
+            switch self {
+            case .storage: return "internaldrive"
+            case .health: return "stethoscope"
+            case .machines: return "display"
+            case .notifications: return "bell"
+            case .logs: return "doc.text"
+            case .temperatures: return "thermometer.medium"
+            case .terminal: return "terminal"
+            case .documents: return "doc.on.doc"
+            case .labels: return "printer"
+            case .cleanup: return "sparkles"
+            case .indexers: return "magnifyingglass"
+            case .apps: return "link"
+            case .logins: return "key"
+            case .automations, .scripts: return "wand.and.stars"
+            case .scenes: return "paintbrush"
+            case .integrations: return "puzzlepiece.extension"
+            case .updates: return "arrow.up.circle"
+            }
+        }
+        var needsHome: Bool { [.automations, .scripts, .scenes, .integrations, .updates].contains(self) }
+    }
 
     private var text: String { search.trimmingCharacters(in: .whitespaces) }
-    private var containers: [Container] { store.containers.filter { $0.name.localizedCaseInsensitiveContains(text) } }
-    private var pages: [(title: String, icon: String, path: String)] {
-        let own = UnraidPagesView.all.map { (title: $0.title, icon: $0.icon, path: $0.path) }
-        let known = Set(own.map(\.path))
-        let more = UnraidPage.parse(saved).filter { !known.contains($0.path) }.map { (title: $0.title, icon: "puzzlepiece.extension", path: $0.path) }
-        return Array((own + more).filter { $0.title.localizedCaseInsensitiveContains(text) }.prefix(6))
+    private var hasHome: Bool { services.isConfigured(.homeAssistant) }
+    private var hasBindery: Bool { services.secrets[.bindery] != nil && text.count > 1 }
+    private var films: [MediaItem] { media.filter { !$0.isTV } }
+    private var series: [MediaItem] { media.filter(\.isTV) }
+    private var containers: [Container] { Match.filter(store.containers, text, name: { $0.name }, more: { [$0.image] }) }
+    private var machines: [VirtualMachine] { Match.filter(store.vms, text, name: { $0.title }) }
+    private var disks: [Disk] {
+        guard let array = store.array else { return [] }
+        let all: [Disk] = array.parities + array.disks + array.caches
+        return Match.filter(all.filter(\.isPresent), text, name: { $0.name ?? "" }, more: { [$0.device] })
     }
-    private var homePages: [HAPage] { services.isConfigured(.homeAssistant) ? Array(HAPage.all.filter { $0.title.localizedCaseInsensitiveContains(text) }.prefix(4)) : [] }
-    private var isEmpty: Bool { documents.isEmpty && media.isEmpty && books.isEmpty && containers.isEmpty && pages.isEmpty && homePages.isEmpty }
+    private var shares: [Share] { Match.filter(store.shares, text, name: { $0.name ?? "" }, more: { [$0.comment] }) }
+    private var notes: [ServerNotification] { Match.filter(index.notifications, text, name: { $0.subject }, more: { [$0.title, $0.description] }) }
+    private var logs: [LogFile] { Match.filter(index.logs, text, name: { $0.name }) }
+    private var torrents: [Torrent] { Match.filter(index.torrents, text, name: { $0.name }) }
+    private var pages: [UnraidLink] {
+        let own = UnraidPagesView.all.map { UnraidLink(title: $0.title, icon: $0.icon, path: $0.path) }
+        let known = Set(own.map(\.path))
+        let more = UnraidPage.parse(saved).filter { !known.contains($0.path) }.map { UnraidLink(title: $0.title, icon: "puzzlepiece.extension", path: $0.path) }
+        return Match.filter(own + more, text, name: { $0.title }, more: { [$0.path] })
+    }
+    private var places: [Place] { Match.filter(Place.allCases.filter { hasHome || !$0.needsHome }, text, name: { $0.rawValue }) }
+    private var found: [HAState] { Match.filter(index.states, text, name: { $0.name }, more: { [$0.entity_id, $0.kind] }) }
+    private var entries: [HAEntry] { Match.filter(index.entries, text, name: { $0.title }, more: { [$0.domain] }) }
+    private var addons: [HAAddon] { Match.filter(index.addons, text, name: { $0.name }) }
+    private var homePages: [HAPage] { hasHome ? Match.filter(HAPage.all, text, name: { $0.title }) : [] }
 
     var body: some View {
+        let states = found
         List {
-            if !containers.isEmpty {
-                Section("Containers") {
-                    ForEach(containers.prefix(6)) { c in
-                        NavigationLink { ContainerView(name: c.name) } label: { HStack(spacing: 12) { ContainerIcon(container: c, size: 32); Text(c.name); Spacer(); StateBadge(text: c.stateLabel, color: c.color) } }
-                    }
-                }
-            }
-            if !documents.isEmpty {
-                Section("Documenten") {
-                    ForEach(documents) { d in
-                        NavigationLink { DocumentView(document: d, catalog: $catalog) {} } label: {
-                            HStack(spacing: 12) {
-                                DocumentThumbnail(id: d.id).frame(width: 34, height: 46)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(d.title).lineLimit(2)
-                                    Text([catalog.name(.correspondents, d.correspondent), DocumentsView.date(d.day)].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if !media.isEmpty {
-                Section("Films en series") {
-                    ForEach(media) { m in
-                        NavigationLink { MediaDetailView(id: m.tmdbID, isTV: m.isTV, title: m.displayTitle) } label: {
-                            line(m.displayTitle, [m.isTV ? "Serie" : "Film", m.year, MediaStatus.label(m.mediaInfo?.status) ?? ""]) { Poster(url: m.poster, title: "") }
-                        }
-                    }
-                }
-            }
-            if !books.isEmpty {
-                Section("Boeken in je bibliotheek") {
-                    ForEach(books) { b in NavigationLink { BookDetailView(book: b) } label: { line(b.title, [b.author]) { BookCover(book: b) } } }
-                }
-            }
-            if services.secrets[.seerr] != nil || services.secrets[.bindery] != nil {
-                Section {
-                    Button { router.discoverSearch = text; router.mediaSection = .discover; router.tab = .media } label: { RowLabel("Zoek \(text) in Media", systemImage: "play.rectangle.on.rectangle", opensPage: true) }
-                }
-            }
-            if !pages.isEmpty || !homePages.isEmpty {
-                Section("Instellingen") {
-                    ForEach(pages, id: \.path) { p in NavigationLink { GUIScreen(task: .page(p.path), title: p.title) } label: { RowLabel(p.title, systemImage: p.icon) } }
-                    ForEach(homePages) { p in NavigationLink { HAWebScreen(page: p) } label: { RowLabel("\(p.title) (Home Assistant)", systemImage: p.icon) } }
+            server
+            files
+            screen
+            downloads
+            home(states)
+            settings
+        }
+        .overlay { if isEmpty(states) { if isSearching || index.isLoading { ProgressView() } else { ContentUnavailableView.search(text: text) } } }
+        .task(id: text) { await find() }
+        .task { await index.load(store, services) }
+    }
+
+    private func isEmpty(_ states: [HAState]) -> Bool {
+        let own = containers.isEmpty && machines.isEmpty && disks.isEmpty && shares.isEmpty && notes.isEmpty && logs.isEmpty && torrents.isEmpty
+        let online = documents.isEmpty && media.isEmpty && library.isEmpty && books.isEmpty && !hasBindery
+        let rest = pages.isEmpty && places.isEmpty && states.isEmpty && entries.isEmpty && addons.isEmpty && homePages.isEmpty
+        return own && online && rest
+    }
+
+    // MARK: Groepen
+
+    private var files: some View {
+        ResultSection(title: "Documenten", items: documents) { d in
+            NavigationLink { DocumentView(document: d, catalog: $catalog) {} } label: {
+                HStack(spacing: 12) {
+                    DocumentThumbnail(id: d.id).frame(width: 34, height: 46)
+                    words(d.title, [catalog.name(.correspondents, d.correspondent) ?? "", DocumentsView.date(d.day) ?? ""])
                 }
             }
         }
-        .overlay { if isEmpty { if isSearching { ProgressView() } else { ContentUnavailableView.search(text: text) } } }
-        .task(id: text) { await find() }
     }
 
-    private func line<Picture: View>(_ title: String, _ facts: [String], @ViewBuilder _ picture: () -> Picture) -> some View {
-        HStack(spacing: 12) {
-            picture().frame(width: 34, height: 51)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).lineLimit(2)
-                Text(facts.filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+    @ViewBuilder private var screen: some View {
+        ResultSection(title: "Films", items: films) { mediaRow($0) }
+        ResultSection(title: "Series", items: series) { mediaRow($0) }
+        ResultSection(title: "In Jellyfin", items: library) { item in
+            Button { openJellyfin(item) } label: { line(item.title, [item.subtitle]) { Poster(url: services.jellyfin(store)?.poster(item), title: "") } }.tint(.primary)
+        }
+        ResultSection(title: "Boeken in je bibliotheek", items: books) { b in
+            NavigationLink { BookDetailView(book: b) } label: { line(b.title, [b.author]) { BookCover(book: b) } }
+        }
+        if hasBindery { Section("Boeken om op te halen") { BookResults(search: text, onlineOnly: true) } }
+    }
+
+    private var downloads: some View {
+        ResultSection(title: "Downloads", items: torrents) { t in
+            Button { router.mediaSection = .downloads; router.tab = .media } label: { TorrentRow(torrent: t) }.tint(.primary)
+        }
+    }
+
+    @ViewBuilder private var server: some View {
+        ResultSection(title: "Containers", items: containers) { c in
+            NavigationLink { ContainerView(name: c.name) } label: {
+                HStack(spacing: 12) { ContainerIcon(container: c, size: 32); Text(c.name); Spacer(); StateBadge(text: c.stateLabel, color: c.color) }
             }
+        }
+        ResultSection(title: "Virtuele machines", items: machines) { vm in
+            NavigationLink { VMsView() } label: {
+                HStack { RowLabel(vm.title, systemImage: "display"); Spacer(); StateBadge(text: vm.stateLabel, color: vm.isRunning ? .green : .gray) }
+            }
+        }
+        ResultSection(title: "Schijven", items: disks) { d in
+            NavigationLink { StorageView() } label: {
+                HStack { RowLabel(d.name ?? "Schijf", systemImage: "internaldrive"); Spacer(); StateBadge(text: d.isHealthy ? "Goed" : "Let op", color: d.isHealthy ? .green : .red) }
+            }
+        }
+        ResultSection(title: "Gedeelde mappen", items: shares) { s in
+            NavigationLink { StorageView() } label: { RowLabel(s.name ?? "Map", systemImage: "folder") }
+        }
+        ResultSection(title: "Meldingen", items: notes) { n in
+            NavigationLink { NotificationsView() } label: { words(n.subject.isEmpty ? n.title : n.subject, [n.description]) }
+        }
+        ResultSection(title: "Logboeken", items: logs) { f in
+            NavigationLink { LogScreen(source: .file(f)) } label: { RowLabel(f.name, systemImage: "doc.text") }
+        }
+    }
+
+    @ViewBuilder private func home(_ states: [HAState]) -> some View {
+        ResultSection(title: "Automatiseringen, scripts en scènes", items: states.filter { HAState.runnable.contains($0.domain) }) { runRow($0) }
+        ResultSection(title: "Apparaten en sensoren", items: states.filter { !HAState.runnable.contains($0.domain) }) { deviceRow($0) }
+        ResultSection(title: "Integraties", items: entries) { e in
+            NavigationLink { HAIntegrationsView() } label: { words(e.title.isEmpty ? e.domain : e.title, [e.stateLabel]) }
+        }
+        ResultSection(title: "Home Assistant-apps", items: addons) { a in
+            NavigationLink { HAAddonsView() } label: { words(a.name, [a.isRunning ? "Actief" : "Gestopt"]) }
+        }
+    }
+
+    @ViewBuilder private var settings: some View {
+        ResultSection(title: "Onderdelen van de app", items: places) { p in
+            NavigationLink { destination(p) } label: { RowLabel(p.rawValue, systemImage: p.icon) }
+        }
+        ResultSection(title: "Unraid-instellingen", items: pages) { p in
+            NavigationLink { GUIScreen(task: .page(p.path), title: p.title) } label: { RowLabel(p.title, systemImage: p.icon) }
+        }
+        ResultSection(title: "Home Assistant-instellingen", items: homePages) { p in
+            NavigationLink { HAWebScreen(page: p) } label: { RowLabel(p.title, systemImage: p.icon) }
+        }
+    }
+
+    @ViewBuilder private func destination(_ place: Place) -> some View {
+        switch place {
+        case .storage: StorageView()
+        case .health: DriveHealthView()
+        case .machines: VMsView()
+        case .notifications: NotificationsView()
+        case .logs: LogListView()
+        case .temperatures: SensorsView()
+        case .terminal: GUIScreen(task: .terminal)
+        case .documents: DocumentsView()
+        case .labels: LabelsView()
+        case .cleanup: CleanupView()
+        case .indexers: IndexersView()
+        case .apps: ServicesView()
+        case .logins: LoginsView()
+        case .automations: HAEntitiesView(kind: .automations)
+        case .scripts: HAEntitiesView(kind: .scripts)
+        case .scenes: HAEntitiesView(kind: .scenes)
+        case .integrations: HAIntegrationsView()
+        case .updates: HAUpdatesView()
+        }
+    }
+
+    // MARK: Rijen
+
+    private func mediaRow(_ m: MediaItem) -> some View {
+        NavigationLink { MediaDetailView(id: m.tmdbID, isTV: m.isTV, title: m.displayTitle) } label: {
+            line(m.displayTitle, [m.year, MediaStatus.label(m.mediaInfo?.status) ?? ""]) { Poster(url: m.poster, title: "") }
+        }
+    }
+    /// De pagina met het verloop van dit apparaat.
+    private func history(_ s: HAState) -> HAPage { HAPage(title: s.name, icon: s.symbol, path: "/history?entity_id=\(s.entity_id)") }
+
+    private func deviceRow(_ s: HAState) -> some View {
+        HStack(spacing: 12) {
+            NavigationLink { HAWebScreen(page: history(s)) } label: { words(s.name, [s.kind, s.stateText]) }
+            if s.canSwitch {
+                Toggle(s.name, isOn: Binding(get: { s.isOn }, set: { on in call(s, on ? "turn_on" : "turn_off") })).labelsHidden()
+            }
+        }
+    }
+    private func runRow(_ s: HAState) -> some View {
+        HStack {
+            words(s.name, [s.kind, s.domain == "automation" ? s.stateText : ""])
+            Spacer()
+            Button { ran = s.id; call(s, s.domain == "automation" ? "trigger" : "turn_on") } label: { Image(systemName: ran == s.id ? "checkmark" : "play.fill").frame(width: 36, height: 36) }
+                .buttonStyle(.borderless).accessibilityLabel("Voer \(s.name) uit").disabled(!s.isAvailable)
+        }
+    }
+    private func words(_ title: String, _ facts: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).lineLimit(2)
+            let detail = facts.filter { !$0.isEmpty }.joined(separator: " · ")
+            if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+        }
+    }
+    private func line<Picture: View>(_ title: String, _ facts: [String], @ViewBuilder _ picture: () -> Picture) -> some View {
+        HStack(spacing: 12) { picture().frame(width: 34, height: 51); words(title, facts) }
+    }
+
+    // MARK: Acties
+
+    private func openJellyfin(_ item: JellyfinItem) {
+        router.mediaSection = .watch
+        router.tab = .media
+    }
+    private func call(_ s: HAState, _ service: String) {
+        guard let client = services.homeAssistant else { return }
+        Task {
+            do { try await client.service(s.domain, service, entity: s.id) } catch { ran = nil; store.show(s.name, error) }
+            try? await Task.sleep(for: .milliseconds(600))
+            await index.loadStates(services)
+            if ran == s.id { ran = nil }
         }
     }
 
     private func find() async {
-        guard text.count > 1 else { documents = []; media = []; books = []; return }
+        guard text.count > 1 else { documents = []; media = []; library = []; books = []; isSearching = false; return }
         isSearching = true
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled else { return }
         let query = text
         async let d = services.paperless(store)?.documents(search: query)
         async let m = services.seerr(store)?.search(query)
+        async let j = services.jellyfin(store)?.search(query)
         async let b = services.calibre(store)?.search(query).books
-        let found = ((try? await d) ?? [], (try? await m) ?? [], (try? await b) ?? [])
+        let first = ((try? await d) ?? [], (try? await m) ?? [])
+        let second = ((try? await j) ?? [], (try? await b) ?? [])
         guard !Task.isCancelled else { return }
-        documents = Array(found.0.prefix(6))
-        media = Array(found.1.prefix(6))
-        books = Array(found.2.prefix(6))
+        documents = first.0
+        media = first.1
+        library = second.0
+        books = second.1
         isSearching = false
         if !documents.isEmpty, catalog.correspondents.isEmpty, let fresh = try? await services.paperless(store)?.catalog() { catalog = fresh }
     }

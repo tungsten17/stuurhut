@@ -307,7 +307,8 @@ struct HAWebScreen: View {
     }
 
     private func open(_ controller: WebController) {
-        guard let base = services.homeAssistantURL, let url = HTTP.url(base, page.path, [("external_auth", "1")]) else { return }
+        guard let base = services.homeAssistantURL, let parts = URLComponents(string: page.path),
+              let url = HTTP.url(base, parts.path, (parts.queryItems ?? []).map { ($0.name, $0.value ?? "") } + [("external_auth", "1")]) else { return }
         controller.open(url)
     }
 }

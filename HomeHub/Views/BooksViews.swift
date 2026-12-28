@@ -172,6 +172,8 @@ struct BookResults: View {
     let search: String
     /// Laat een kop weg als er niets in je eigen bibliotheek staat, voor als er ook films en series in beeld zijn.
     var isCompact = false
+    /// Alleen boeken om op te halen, zonder koppen. Voor de lijst van Zoek overal.
+    var onlineOnly = false
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services
     @State private var results: [Book] = []
@@ -188,10 +190,10 @@ struct BookResults: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 26) {
-        if !isCompact || !results.isEmpty { MediaBlock(title: isCompact ? "Boeken in je bibliotheek" : "In je bibliotheek") {
+        if !onlineOnly, !isCompact || !results.isEmpty { MediaBlock(title: isCompact ? "Boeken in je bibliotheek" : "In je bibliotheek") {
             if results.isEmpty { Text(isSearching ? "Zoeken…" : "Niet gevonden in je bibliotheek.").foregroundStyle(.secondary) } else { BookGrid(books: results) }
         } }
-        MediaBlock(title: isCompact ? "Boeken om op te halen" : "Boek ophalen") {
+        MediaBlock(title: onlineOnly ? "" : isCompact ? "Boeken om op te halen" : "Boek ophalen") {
             if !hasBindery {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Koppel Bindery om nieuwe boeken te zoeken en op te halen.").foregroundStyle(.secondary)
@@ -208,7 +210,7 @@ struct BookResults: View {
                         if item.id != found.last?.id { Divider().padding(.leading, 78) }
                     }
                 }
-                .card()
+                .modifier(CardUnless(plain: onlineOnly))
             }
         }
         }
@@ -256,7 +258,7 @@ struct BookResults: View {
         isSearching = true
         try? await Task.sleep(for: .milliseconds(500))
         guard !Task.isCancelled else { return }
-        async let mine = services.calibre(store)?.search(text).books
+        async let mine = onlineOnly ? nil : services.calibre(store)?.search(text).books
         async let online = services.bindery(store)?.search(text)
         let own = (try? await mine) ?? []
         guard !Task.isCancelled else { return }
@@ -294,11 +296,16 @@ struct BookResults: View {
     }
 }
 
+private struct CardUnless: ViewModifier {
+    let plain: Bool
+    func body(content: Content) -> some View { if plain { content } else { content.card() } }
+}
+
 struct MediaBlock<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) { Text(title).font(.title3.weight(.semibold)); content }.frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 12) { if !title.isEmpty { Text(title).font(.title3.weight(.semibold)) }; content }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 struct BookGrid: View {
