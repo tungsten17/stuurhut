@@ -13,16 +13,20 @@ struct StartView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
+            ScrollViewReader { scroll in ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     ConnectionBanner()
                     BridgePanel()
                     actions
                     attention
+                    apps.id("apps")
                     downloads
-                    apps
                 }
                 .padding()
+            }
+            #if DEBUG
+            .task { if ProcessInfo.processInfo.environment["HOMEHUB_SCREEN"] == "startapps" { try? await Task.sleep(for: .seconds(5)); scroll.scrollTo("apps", anchor: .top) } }
+            #endif
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle(store.config.name)
@@ -59,11 +63,11 @@ struct StartView: View {
     }
 
     private var actions: some View {
-        HStack(alignment: .top, spacing: 8) {
-            QuickAction(title: "Scannen", icon: "doc.viewfinder") { showScanner = true }
-            QuickAction(title: "Label printen", icon: "printer") { showLabels = true }
-            QuickAction(title: "Film zoeken", icon: "magnifyingglass") { router.mediaSection = .discover; router.tab = .media }
-            QuickAction(title: "Terminal", icon: "terminal") { gui = .terminal }
+        HStack(alignment: .top, spacing: 10) {
+            QuickAction(title: "Scannen", icon: "doc.viewfinder", color: .indigo) { showScanner = true }
+            QuickAction(title: "Label", icon: "printer.fill", color: .orange) { showLabels = true }
+            QuickAction(title: "Zoek film", icon: "magnifyingglass", color: .pink) { router.mediaSection = .discover; router.tab = .media }
+            QuickAction(title: "Terminal", icon: "terminal.fill", color: .gray) { gui = .terminal }
         }
     }
 
@@ -84,7 +88,7 @@ struct StartView: View {
                         row(store.updatable.count == 1 ? "Update voor \(store.updatable[0].name)" : "\(store.updatable.count) container-updates", "arrow.down.circle", .accentColor) { router.tab = .docker }
                     }
                 }
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+                .card()
             }
         }
     }
@@ -116,7 +120,7 @@ struct StartView: View {
                     ForEach(active.prefix(3)) { TorrentRow(torrent: $0) }
                 }
                 .padding(14)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+                .card()
             }
         }
     }
@@ -125,18 +129,18 @@ struct StartView: View {
         if !store.webApps.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Apps").font(.title3.weight(.semibold))
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 10)], spacing: 16) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 8)], spacing: 18) {
                     ForEach(store.webApps) { c in
                         Button {
                             if let url = store.webURL(for: c) { web = WebTarget(title: c.name, url: url) }
                         } label: {
                             VStack(spacing: 6) {
-                                ContainerIcon(name: c.name, url: store.extras[c.apiID]?.iconUrl, size: 56)
+                                ContainerIcon(container: c, size: 62)
                                 Text(c.name).font(.caption).lineLimit(1).foregroundStyle(.primary)
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressStyle())
                         .contextMenu {
                             if let url = store.webURL(for: c) {
                                 Link(destination: url) { Label("Open in Safari", systemImage: "safari") }
@@ -153,18 +157,21 @@ struct StartView: View {
 private struct QuickAction: View {
     let title: String
     let icon: String
+    let color: Color
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: icon).font(.title2).frame(width: 60, height: 60)
-                    .background(Color.accentColor.opacity(0.14), in: Circle())
-                Text(title).font(.caption).foregroundStyle(.primary).multilineTextAlignment(.center).lineLimit(2)
+            VStack(spacing: 9) {
+                Image(systemName: icon).font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 42, height: 42)
+                    .background(color.gradient, in: Circle())
+                Text(title).font(.caption.weight(.medium)).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
             }
+            .padding(.vertical, 13)
             .frame(maxWidth: .infinity)
+            .card(20)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(Color.accentColor)
+        .buttonStyle(PressStyle())
     }
 }
 
@@ -201,7 +208,14 @@ struct BridgePanel: View {
         }
         .foregroundStyle(ink)
         .padding(18)
-        .background(Color(red: 0.035, green: 0.23, blue: 0.26), in: RoundedRectangle(cornerRadius: 26))
+        .background {
+            MeshGradient(width: 3, height: 3,
+                         points: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [0.6, 0.45], [1, 0.5], [0, 1], [0.5, 1], [1, 1]],
+                         colors: [Color(red: 0.02, green: 0.30, blue: 0.36), Color(red: 0.02, green: 0.24, blue: 0.32), Color(red: 0.05, green: 0.17, blue: 0.33),
+                                  Color(red: 0.02, green: 0.25, blue: 0.28), Color(red: 0.03, green: 0.34, blue: 0.38), Color(red: 0.05, green: 0.20, blue: 0.34),
+                                  Color(red: 0.02, green: 0.15, blue: 0.20), Color(red: 0.02, green: 0.19, blue: 0.24), Color(red: 0.04, green: 0.13, blue: 0.25)])
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        }
         .environment(\.colorScheme, .dark)
     }
 
@@ -232,7 +246,8 @@ private struct Gauge: View {
                 Circle().trim(from: 0, to: 0.75).stroke(Color.white.opacity(0.15), style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(135))
                 Circle().trim(from: 0, to: 0.75 * min(max(fraction ?? 0, 0), 1)).stroke(color, style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(135))
                     .animation(.easeOut(duration: 0.6), value: fraction)
-                Text(fraction.map { Format.percent($0 * 100) } ?? "–").font(.title3.weight(.semibold)).monospacedDigit().minimumScaleFactor(0.6)
+                Text(fraction.map { Format.percent($0 * 100) } ?? "–").font(.system(.title3, design: .rounded, weight: .semibold)).monospacedDigit().minimumScaleFactor(0.6)
+                    .contentTransition(.numericText()).animation(.snappy, value: fraction)
             }
             .aspectRatio(1, contentMode: .fit)
             .padding(4)

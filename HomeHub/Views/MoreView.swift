@@ -9,37 +9,37 @@ struct MoreView: View {
         NavigationStack {
             List {
                 Section("Unraid") {
-                    NavigationLink { StorageView() } label: { Label("Opslag", systemImage: "internaldrive") }
-                    NavigationLink { DriveHealthView() } label: { Label("Schijfgezondheid", systemImage: "stethoscope") }
-                    NavigationLink { VMsView() } label: { Label("Virtuele machines", systemImage: "display") }
+                    NavigationLink { StorageView() } label: { RowLabel("Opslag", systemImage: "internaldrive") }
+                    NavigationLink { DriveHealthView() } label: { RowLabel("Schijfgezondheid", systemImage: "stethoscope") }
+                    NavigationLink { VMsView() } label: { RowLabel("Virtuele machines", systemImage: "display") }
                     NavigationLink { NotificationsView() } label: {
-                        Label("Meldingen", systemImage: "bell").badge(store.unread?.total ?? 0)
+                        RowLabel("Meldingen", systemImage: "bell").badge(store.unread?.total ?? 0)
                     }
-                    NavigationLink { LogListView() } label: { Label("Logboeken", systemImage: "doc.text") }
-                    NavigationLink { SensorsView() } label: { Label("Temperaturen", systemImage: "thermometer.medium") }
+                    NavigationLink { LogListView() } label: { RowLabel("Logboeken", systemImage: "doc.text") }
+                    NavigationLink { SensorsView() } label: { RowLabel("Temperaturen", systemImage: "thermometer.medium") }
                 }
                 Section {
-                    NavigationLink { UnraidPagesView() } label: { Label("Alle Unraid-instellingen", systemImage: "gearshape.2") }
-                    Button { gui = .terminal } label: { Label("Terminal", systemImage: "terminal") }
+                    NavigationLink { UnraidPagesView() } label: { RowLabel("Alle Unraid-instellingen", systemImage: "gearshape.2") }
+                    Button { gui = .terminal } label: { RowLabel("Terminal", systemImage: "terminal", opensPage: true) }
                 } footer: {
                     Text("Deze onderdelen vragen je Unraid-wachtwoord. Stel automatisch inloggen in, dan vult de app het voor je in.")
                 }
                 Section("Documenten") {
-                    NavigationLink { DocumentsView() } label: { Label("Paperless", systemImage: "doc.on.doc") }
-                    NavigationLink { LabelsView() } label: { Label("Label printen", systemImage: "printer") }
+                    NavigationLink { DocumentsView() } label: { RowLabel("Paperless", systemImage: "doc.on.doc") }
+                    NavigationLink { LabelsView() } label: { RowLabel("Label printen", systemImage: "printer") }
                 }
                 Section("Downloads") {
-                    NavigationLink { IndexersView() } label: { Label("Zoekbronnen", systemImage: "magnifyingglass") }
+                    NavigationLink { IndexersView() } label: { RowLabel("Zoekbronnen", systemImage: "magnifyingglass") }
                 }
                 Section("Server") {
-                    Button { power = .reboot } label: { Label("Herstart server", systemImage: "arrow.clockwise") }
-                    Button(role: .destructive) { power = .shutdown } label: { Label("Schakel server uit", systemImage: "power") }.tint(.red)
+                    Button { power = .reboot } label: { RowLabel("Herstart server", systemImage: "arrow.clockwise") }
+                    Button(role: .destructive) { power = .shutdown } label: { RowLabel("Schakel server uit", systemImage: "power", isDestructive: true) }
                 }
                 Section {
-                    NavigationLink { ServicesView() } label: { Label("Gekoppelde apps", systemImage: "link") }
-                    NavigationLink { LoginsView() } label: { Label("Automatisch inloggen", systemImage: "key") }
-                    if EmbeddedTailscale.isAvailable { NavigationLink { TailscaleView() } label: { Label("Tailscale", systemImage: "lock.shield") } }
-                    NavigationLink { SetupView(isFirstRun: false) } label: { Label("Instellingen", systemImage: "gearshape") }
+                    NavigationLink { ServicesView() } label: { RowLabel("Gekoppelde apps", systemImage: "link") }
+                    NavigationLink { LoginsView() } label: { RowLabel("Automatisch inloggen", systemImage: "key") }
+                    if EmbeddedTailscale.isAvailable { NavigationLink { TailscaleView() } label: { RowLabel("Tailscale", systemImage: "lock.shield") } }
+                    NavigationLink { SetupView(isFirstRun: false) } label: { RowLabel("Instellingen", systemImage: "gearshape") }
                 }
             }
             .navigationTitle("Beheer")

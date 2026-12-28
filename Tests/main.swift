@@ -96,6 +96,12 @@ func image(_ name: String, _ image: String) -> Container {
     try! JSONDecoder().decode(Container.self, from: Data(#"{"id":"srv:x","names":["/\#(name)"],"image":"\#(image)","state":"RUNNING","status":"Up","autoStart":false,"autoStartOrder":null,"autoStartWait":null,"labels":{},"hostConfig":{"networkMode":"bridge"},"ports":[]}"#.utf8))
 }
 check(Service.scrutiny.matches(image("schijven", "ghcr.io/analogj/scrutiny:master-omnibus")) && Service.sonarr.matches(image("sonarr", "x")) && !Service.sonarr.matches(image("sonarr-hulp", "ghcr.io/x/sonarr-exporter")), "nieuwe apps herkennen")
+let cdn = "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/"
+func icons(_ c: Container, _ api: String? = nil) -> [String] { AppIcons.urls(for: c, apiURL: api).map(\.absoluteString) }
+check(icons(image("sonarr", "ghcr.io/linuxserver/sonarr:latest"), "https://x.nl/s.png") == [cdn + "sonarr.png", "https://x.nl/s.png"], "icoon: eigen koppeling, dan het label")
+check(icons(image("wa-notify", "whatsapp-mcp:latest")) == [cdn + "whatsapp.png"] && icons(image("Films", "ghcr.io/linuxserver/radarr:latest")) == [cdn + "radarr.png"], "icoon van hernoemde container")
+check(icons(image("flaresolverr", "x"), "https://x.nl/f.svg") == [cdn + "flaresolverr.png"] && icons(image("iets", "x"), "https://x.nl/f.svg").isEmpty, "svg wordt overgeslagen")
+check(icons(image("labelprint", "labelprint:latest")).isEmpty && AppIcons.symbol(for: image("labelprint", "x")) == "printer.fill" && AppIcons.symbol(for: image("iets", "x")) == "shippingbox.fill", "anders een symbool")
 let site = URL(string: "http://192.168.1.10:8989/login")
 check(SiteLogin.isSameSite(site, URL(string: "http://192.168.1.10:8989")) && !SiteLogin.isSameSite(site, URL(string: "http://192.168.1.10:80")) && !SiteLogin.isSameSite(site, URL(string: "https://192.168.1.10:8989")) && !SiteLogin.isSameSite(site, URL(string: "http://192.168.1.11:8989")) && !SiteLogin.isSameSite(nil, nil) && SiteLogin.isSameSite(lan, URL(string: "http://192.168.1.10:80/x")), "wachtwoord alleen op hetzelfde adres")
 check(LoginScript.origin(site!) == "http://192.168.1.10:8989" && LoginScript.origin(URL(string: "http://Tower.local:80/x")!) == "http://tower.local", "adres voor het inlogscript")

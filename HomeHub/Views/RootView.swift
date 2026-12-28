@@ -80,25 +80,3 @@ struct UsageBar: View {
         .accessibilityValue(Format.percent(fraction * 100))
     }
 }
-
-struct ContainerIcon: View {
-    let name: String
-    let url: String?
-    var size: CGFloat = 36
-    var body: some View {
-        AsyncImage(url: url.flatMap(URL.init(string:))) { phase in
-            if let image = phase.image {
-                image.resizable().scaledToFit()
-            } else {
-                Text(name.prefix(1).uppercased())
-                    .font(.system(size: size * 0.45, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.accentColor.opacity(0.14))
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.24))
-        .accessibilityHidden(true)
-    }
-}

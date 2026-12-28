@@ -66,14 +66,14 @@ struct HomeAssistantView: View {
                 Button { page = HAPage(title: "Reparaties", icon: "wrench", path: "/config/repairs") } label: { count("Reparaties", "wrench.and.screwdriver", issues.count) }
             } }
             Section("Bedienen") {
-                NavigationLink { HAEntitiesView(kind: .automations) } label: { Label("Automatiseringen", systemImage: "wand.and.stars") }
-                NavigationLink { HAEntitiesView(kind: .scripts) } label: { Label("Scripts", systemImage: "play.square.stack") }
-                NavigationLink { HAEntitiesView(kind: .scenes) } label: { Label("Scènes", systemImage: "theatermasks") }
+                NavigationLink { HAEntitiesView(kind: .automations) } label: { RowLabel("Automatiseringen", systemImage: "wand.and.stars") }
+                NavigationLink { HAEntitiesView(kind: .scripts) } label: { RowLabel("Scripts", systemImage: "play.square.stack") }
+                NavigationLink { HAEntitiesView(kind: .scenes) } label: { RowLabel("Scènes", systemImage: "theatermasks") }
             }
             Section("Systeem") {
-                NavigationLink { HAIntegrationsView() } label: { Label("Integraties", systemImage: "puzzlepiece.extension") }
-                NavigationLink { HAAddonsView() } label: { Label("Apps (add-ons)", systemImage: "square.stack.3d.up") }
-                NavigationLink { HALogView() } label: { Label("Logboek", systemImage: "text.alignleft") }
+                NavigationLink { HAIntegrationsView() } label: { RowLabel("Integraties", systemImage: "puzzlepiece.extension") }
+                NavigationLink { HAAddonsView() } label: { RowLabel("Apps (add-ons)", systemImage: "square.stack.3d.up") }
+                NavigationLink { HALogView() } label: { RowLabel("Logboek", systemImage: "text.alignleft") }
                 action("Maak back-up", "externaldrive.badge.plus", "backup") { client in
                     try await client.createBackup()
                     store.alert = AppAlert(title: "Back-up", message: "De back-up is gestart. Je vindt hem straks bij Back-ups.")
@@ -83,10 +83,10 @@ struct HomeAssistantView: View {
                     store.alert = AppAlert(title: "Configuratie", message: result.result == "valid" ? "Alles is in orde." : result.errors ?? "Er zit een fout in de configuratie.")
                 }
                 action("Herlaad configuratie", "arrow.triangle.2.circlepath", "reload") { try await $0.service("homeassistant", "reload_all", timeout: 90) }
-                Button(role: .destructive) { confirmRestart = true } label: { Label("Herstart Home Assistant", systemImage: "arrow.clockwise") }.disabled(working != nil)
+                Button(role: .destructive) { confirmRestart = true } label: { RowLabel("Herstart Home Assistant", systemImage: "arrow.clockwise", isDestructive: true) }.disabled(working != nil)
             }
             Section("Instellingen") {
-                ForEach(HAPage.all) { p in Button { page = p } label: { Label(p.title, systemImage: p.icon) } }
+                ForEach(HAPage.all) { p in Button { page = p } label: { RowLabel(p.title, systemImage: p.icon, opensPage: true) } }
             }
         }
         .refreshable { await services.resolveHomeAssistant(); await load() }
@@ -97,7 +97,7 @@ struct HomeAssistantView: View {
 
     private func count(_ title: String, _ icon: String, _ number: Int) -> some View {
         HStack {
-            Label(title, systemImage: icon)
+            RowLabel(title, systemImage: icon)
             Spacer()
             if number > 0 { Text("\(number)").foregroundStyle(.secondary).monospacedDigit() }
         }
@@ -112,7 +112,7 @@ struct HomeAssistantView: View {
                 working = nil
             }
         } label: {
-            HStack { Label(title, systemImage: icon); Spacer(); if working == id { ProgressView() } }
+            HStack { RowLabel(title, systemImage: icon); Spacer(); if working == id { ProgressView() } }
         }
         .disabled(working != nil)
     }

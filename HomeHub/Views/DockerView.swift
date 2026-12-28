@@ -34,8 +34,8 @@ struct DockerView: View {
                 if !store.updatable.isEmpty {
                     Section {
                         Button { confirmUpdateAll = true } label: {
-                            Label(store.updatable.count == 1 ? "1 update installeren" : "\(store.updatable.count) updates installeren",
-                                  systemImage: "arrow.down.circle")
+                            RowLabel(store.updatable.count == 1 ? "1 update installeren" : "\(store.updatable.count) updates installeren",
+                                     systemImage: "arrow.down")
                         }
                     }
                 }
@@ -80,7 +80,7 @@ struct DockerView: View {
     private func row(_ c: Container) -> some View {
         NavigationLink(value: c.name) {
             HStack(spacing: 12) {
-                ContainerIcon(name: c.name, url: store.extras[c.apiID]?.iconUrl)
+                ContainerIcon(container: c, size: 42)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(c.name).font(.body.weight(.medium)).lineLimit(1)
                     HStack(spacing: 8) {
@@ -95,7 +95,8 @@ struct DockerView: View {
                 if store.busy.contains(c.name) { ProgressView() }
                 else if c.isRunning, let url = store.webURL(for: c) {
                     Button { web = WebTarget(title: c.name, url: url) } label: {
-                        Image(systemName: "macwindow").font(.title3).frame(width: 40, height: 40)
+                        Image(systemName: "arrow.up.forward").font(.footnote.weight(.bold)).foregroundStyle(Color.accentColor)
+                            .frame(width: 32, height: 32).background(Color.accentColor.opacity(0.13), in: Circle()).frame(width: 40, height: 40)
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Open \(c.name)")
@@ -151,7 +152,7 @@ struct ContainerView: View {
             if let c = store.container(named: name) { content(c) }
             else { ContentUnavailableView("Container niet gevonden", systemImage: "shippingbox") }
         }
-        .navigationTitle(name)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $web) { WebScreen(target: $0) }
         .navigationDestination(item: $gui) { GUIScreen(task: $0) }
@@ -164,46 +165,43 @@ struct ContainerView: View {
         let isBusy = store.busy.contains(c.name)
         return List {
             Section {
-                HStack(spacing: 14) {
-                    ContainerIcon(name: c.name, url: store.extras[c.apiID]?.iconUrl, size: 52)
-                    VStack(alignment: .leading, spacing: 4) {
+                VStack(spacing: 18) {
+                    VStack(spacing: 8) {
+                        ContainerIcon(container: c, size: 84).padding(.bottom, 4)
+                        Text(c.name).font(.title2.weight(.bold))
                         StateBadge(text: c.stateLabel, color: c.color)
-                        Text(c.status).font(.subheadline).foregroundStyle(.secondary)
+                        Text(c.status).font(.caption).foregroundStyle(.secondary)
                     }
-                    Spacer()
-                    if isBusy { ProgressView() }
+                    HStack(spacing: 10) {
+                        if c.isRunning, let url = store.webURL(for: c) {
+                            ActionTile(title: "Open", icon: "arrow.up.forward.app.fill") { web = WebTarget(title: c.name, url: url) }
+                                .contextMenu {
+                                    Link(destination: url) { Label("Open in Safari", systemImage: "safari") }
+                                    Button { UIPasteboard.general.string = url.absoluteString } label: { Label("Kopieer adres", systemImage: "doc.on.doc") }
+                                }
+                        }
+                        if c.isRunning {
+                            ActionTile(title: "Herstart", icon: "arrow.clockwise") { run(.restart, c) }
+                            ActionTile(title: "Pauzeer", icon: "pause.fill") { run(.pause, c) }
+                        } else if c.isPaused {
+                            ActionTile(title: "Hervat", icon: "play.fill", color: .green) { run(.unpause, c) }
+                        } else {
+                            ActionTile(title: "Start", icon: "play.fill", color: .green) { run(.start, c) }
+                        }
+                        if c.isRunning || c.isPaused { ActionTile(title: "Stop", icon: "stop.fill", color: .red) { stopping = c } }
+                    }
+                    .disabled(isBusy)
+                    .overlay { if isBusy { ProgressView().controlSize(.large) } }
                 }
-                if let url = store.webURL(for: c), c.isRunning {
-                    Button { web = WebTarget(title: c.name, url: url) } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Open app").font(.body.weight(.semibold))
-                                Text(url.absoluteString).font(.caption).foregroundStyle(.secondary)
-                            }
-                        } icon: { Image(systemName: "macwindow") }
-                    }
-                    .contextMenu {
-                        Link(destination: url) { Label("Open in Safari", systemImage: "safari") }
-                        Button { UIPasteboard.general.string = url.absoluteString } label: { Label("Kopieer adres", systemImage: "doc.on.doc") }
-                    }
-                }
+                .frame(maxWidth: .infinity)
+                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
             Section {
-                if c.isRunning {
-                    action("Herstart", "arrow.clockwise") { await store.perform(.restart, on: c) }
-                    action("Pauzeer", "pause") { await store.perform(.pause, on: c) }
-                    Button(role: .destructive) { stopping = c } label: { Label("Stop", systemImage: "stop.fill") }.tint(.red)
-                } else if c.isPaused {
-                    action("Hervat", "play.fill") { await store.perform(.unpause, on: c) }
-                    Button(role: .destructive) { stopping = c } label: { Label("Stop", systemImage: "stop.fill") }.tint(.red)
-                } else {
-                    action("Start", "play.fill") { await store.perform(.start, on: c) }
-                }
                 if store.hasUpdate(c) {
-                    Button { confirmUpdate = true } label: { Label("Installeer update", systemImage: "arrow.down.circle") }
+                    Button { confirmUpdate = true } label: { RowLabel("Installeer update", systemImage: "arrow.down") }
                 }
                 Toggle(isOn: Binding(get: { c.autoStart }, set: { on in Task { await store.setAutostart(on, for: c) } })) {
-                    Label("Start automatisch", systemImage: "power")
+                    RowLabel("Start automatisch", systemImage: "power")
                 }
             }
             .disabled(isBusy)
@@ -218,14 +216,14 @@ struct ContainerView: View {
                 .monospacedDigit()
             }
             Section {
-                NavigationLink { LogScreen(source: .container(name: c.name)) } label: { Label("Logboek", systemImage: "text.alignleft") }
+                NavigationLink { LogScreen(source: .container(name: c.name)) } label: { RowLabel("Logboek", systemImage: "text.alignleft") }
                 if c.isRunning {
                     Button {
                         let shell = store.extras[c.apiID]?.shell == "bash" ? "bash" : "sh"
                         gui = .console(container: c.name, shell: shell)
-                    } label: { Label("Opdrachtregel", systemImage: "terminal") }
+                    } label: { RowLabel("Opdrachtregel", systemImage: "terminal.fill", opensPage: true) }
                 }
-                Button { link = store.customLinks[c.name] ?? ""; editLink = true } label: { Label("Webadres aanpassen", systemImage: "link") }
+                Button { link = store.customLinks[c.name] ?? ""; editLink = true } label: { RowLabel("Webadres aanpassen", systemImage: "link") }
             }
             Section("Details") {
                 detail("Image", c.image)
@@ -236,7 +234,7 @@ struct ContainerView: View {
                 ForEach(mounts, id: \.self) { detail("Map", $0) }
             }
             Section {
-                Button(role: .destructive) { confirmRemove = true } label: { Label("Verwijder container", systemImage: "trash") }.tint(.red)
+                Button(role: .destructive) { confirmRemove = true } label: { RowLabel("Verwijder container", systemImage: "trash.fill", isDestructive: true) }.tint(.red)
             }
             .disabled(isBusy)
         }
@@ -280,9 +278,7 @@ struct ContainerView: View {
         return "via " + (store.containers.first { $0.dockerID == id || $0.name == id }?.name ?? "andere container")
     }
 
-    private func action(_ title: String, _ icon: String, _ work: @escaping () async -> Void) -> some View {
-        Button { Task { await work() } } label: { Label(title, systemImage: icon) }
-    }
+    private func run(_ action: ContainerAction, _ c: Container) { Task { await store.perform(action, on: c) } }
 
     private func detail(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {

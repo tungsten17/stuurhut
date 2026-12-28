@@ -123,6 +123,7 @@ private struct PreviewScreen: View {
         case "jellyfin": MediaView().onAppear { router.mediaSection = .watch }.task { await store.loadContainers() }
         case "indexers": NavigationStack { IndexersView() }
         case "drives": NavigationStack { DriveHealthView() }
+        case "startapps": RootView()
         case "logins": NavigationStack { LoginsView() }
         case "share": RootView().onAppear { router.receive(Self.sample(), store) }
         case "sharelabel": NavigationStack { LabelPrintView(pdf: (try? Data(contentsOf: Self.sample())) ?? Data()) {} }

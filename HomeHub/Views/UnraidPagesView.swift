@@ -72,19 +72,19 @@ struct UnraidPagesView: View {
                 if !pages.isEmpty {
                     Section(group.title) {
                         ForEach(pages) { page in
-                            Button { gui = Opened(title: page.title, path: page.path) } label: { Label(page.title, systemImage: page.icon).foregroundStyle(.primary) }
+                            Button { gui = Opened(title: page.title, path: page.path) } label: { RowLabel(page.title, systemImage: page.icon, opensPage: true) }
                         }
                     }
                 }
             }
             if services.logins[SiteLogin.unraid] == nil {
                 Section {
-                    NavigationLink { LoginEditor(site: SiteLogin.unraid, title: "Unraid") } label: { Label("Automatisch inloggen", systemImage: "key") }
+                    NavigationLink { LoginEditor(site: SiteLogin.unraid, title: "Unraid") } label: { RowLabel("Automatisch inloggen", systemImage: "key") }
                 } footer: { Text("Stel dit één keer in. Daarna openen alle pagina's direct en verschijnen hier ook de instellingen van je plugins.") }
             } else if !others.isEmpty {
                 Section("Overig en plugins") {
                     ForEach(others) { page in
-                        Button { gui = Opened(title: page.title, path: page.path) } label: { Label(page.title, systemImage: "puzzlepiece.extension").foregroundStyle(.primary) }
+                        Button { gui = Opened(title: page.title, path: page.path) } label: { RowLabel(page.title, systemImage: "puzzlepiece.extension", opensPage: true) }
                     }
                 }
             }

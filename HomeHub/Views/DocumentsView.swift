@@ -49,8 +49,8 @@ struct DocumentsView: View {
     private var list: some View {
         List {
             Section {
-                Button { scan() } label: { Label("Scan document", systemImage: "doc.viewfinder").font(.body.weight(.semibold)) }
-                Button { isImporting = true } label: { Label("Kies pdf of foto", systemImage: "folder") }
+                Button { scan() } label: { RowLabel("Scan document", systemImage: "doc.viewfinder") }
+                Button { isImporting = true } label: { RowLabel("Kies pdf of foto", systemImage: "folder") }
                 if let sent { Label(sent, systemImage: "checkmark.circle").font(.subheadline).foregroundStyle(.secondary) }
             }
             if let error { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
