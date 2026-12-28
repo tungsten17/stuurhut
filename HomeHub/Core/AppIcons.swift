@@ -9,6 +9,7 @@ enum AppIcons {
     private static let known: [String: String] = [
         "bazarr": "bazarr", "homepage": "homepage", "jellyfin": "jellyfin", "prowlarr": "prowlarr", "radarr": "radarr",
         "scrutiny": "scrutiny", "seerr": "seerr", "sonarr": "sonarr", "flaresolverr": "flaresolverr", "ntfy": "ntfy", "gluetun": "gluetun",
+        "calibre-web-automated": "calibre-web", "calibre-web": "calibre-web", "bindery": "bindery",
         "wa-notify": "whatsapp", "wa-qr": "whatsapp", "whatsapp-mcp": "whatsapp",
     ]
     /// Eigen containers zonder logo.

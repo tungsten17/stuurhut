@@ -101,6 +101,7 @@ func icons(_ c: Container, _ api: String? = nil) -> [String] { AppIcons.urls(for
 check(icons(image("sonarr", "ghcr.io/linuxserver/sonarr:latest"), "https://x.nl/s.png") == [cdn + "sonarr.png", "https://x.nl/s.png"], "icoon: eigen koppeling, dan het label")
 check(icons(image("wa-notify", "whatsapp-mcp:latest")) == [cdn + "whatsapp.png"] && icons(image("Films", "ghcr.io/linuxserver/radarr:latest")) == [cdn + "radarr.png"], "icoon van hernoemde container")
 check(icons(image("flaresolverr", "x"), "https://x.nl/f.svg") == [cdn + "flaresolverr.png"] && icons(image("iets", "x"), "https://x.nl/f.svg").isEmpty, "svg wordt overgeslagen")
+check(icons(image("calibre-web-automated", "x")) == [cdn + "calibre-web.png"], "icoon van Calibre-Web")
 check(icons(image("labelprint", "labelprint:latest")).isEmpty && AppIcons.symbol(for: image("labelprint", "x")) == "printer.fill" && AppIcons.symbol(for: image("iets", "x")) == "shippingbox.fill", "anders een symbool")
 let site = URL(string: "http://192.168.1.10:8989/login")
 check(SiteLogin.isSameSite(site, URL(string: "http://192.168.1.10:8989")) && !SiteLogin.isSameSite(site, URL(string: "http://192.168.1.10:80")) && !SiteLogin.isSameSite(site, URL(string: "https://192.168.1.10:8989")) && !SiteLogin.isSameSite(site, URL(string: "http://192.168.1.11:8989")) && !SiteLogin.isSameSite(nil, nil) && SiteLogin.isSameSite(lan, URL(string: "http://192.168.1.10:80/x")), "wachtwoord alleen op hetzelfde adres")
