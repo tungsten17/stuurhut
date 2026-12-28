@@ -165,7 +165,7 @@ private struct QuickAction: View {
     }
 }
 
-/// Het instrumentenpaneel van de server, in de kleuren van de stuurhut.
+/// Het instrumentenpaneel van de server.
 struct BridgePanel: View {
     @Environment(ServerStore.self) private var store
     private let ink = Color(red: 0.93, green: 0.97, blue: 0.96)

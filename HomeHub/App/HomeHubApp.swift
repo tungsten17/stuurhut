@@ -2,7 +2,7 @@ import Network
 import SwiftUI
 
 @main
-struct StuurhutApp: App {
+struct HomeHubApp: App {
     @State private var store = ServerStore()
     @State private var services = ServicesStore()
     @State private var router = Router()
@@ -13,7 +13,7 @@ struct StuurhutApp: App {
         WindowGroup {
             ZStack {
                 #if DEBUG
-                let screen = ProcessInfo.processInfo.environment["STUURHUT_SCREEN"] ?? ""
+                let screen = ProcessInfo.processInfo.environment["HOMEHUB_SCREEN"] ?? ""
                 #else
                 let screen = ""
                 #endif

@@ -15,7 +15,7 @@ final class AppLock {
 
     func unlock() async {
         guard isLocked, !isAsking else { return }
-        if await authenticate("Ontgrendel Stuurhut") { isLocked = false }
+        if await authenticate("Ontgrendel HomeHub") { isLocked = false }
     }
 
     func setEnabled(_ on: Bool) async {
@@ -39,7 +39,7 @@ struct LockView: View {
     var body: some View {
         VStack(spacing: 20) {
             Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(.secondary)
-            Text("Stuurhut is vergrendeld").font(.title3.weight(.semibold))
+            Text("HomeHub is vergrendeld").font(.title3.weight(.semibold))
             Button("Ontgrendel") { Task { await lock.unlock() } }.buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

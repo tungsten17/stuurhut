@@ -21,9 +21,9 @@ final class ServicesStore {
         for service in Service.allCases { secrets[service] = Keychain.read("service.\(service.rawValue)") }
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
-        if env["STUURHUT_DEMO"] != nil {
+        if env["HOMEHUB_DEMO"] != nil {
             for service in [Service.seerr, .qbittorrent, .paperless] { secrets[service] = "geheim" }
-            if let url = env["STUURHUT_HA"], let token = env["STUURHUT_HA_TOKEN"] {
+            if let url = env["HOMEHUB_HA"], let token = env["HOMEHUB_HA_TOKEN"] {
                 homeAssistantAddresses = [url]
                 secrets[.homeAssistant] = token
             }

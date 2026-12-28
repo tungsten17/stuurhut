@@ -365,7 +365,7 @@ struct Paperless: Sendable {
         try await HTTP.send(name, Self.session, base, "/api/documents/\(id)/preview/", headers: ["Authorization": "Token \(token)"], timeout: 90)
     }
     func upload(_ file: Data, filename: String, title: String, mime: String) async throws {
-        let boundary = "stuurhut-\(UUID().uuidString)"
+        let boundary = "homehub-\(UUID().uuidString)"
         let body = Self.multipart(file, filename: filename, title: title, mime: mime, boundary: boundary)
         _ = try await HTTP.send(name, Self.session, base, "/api/documents/post_document/", method: "POST", headers: headers,
                                 body: body, type: "multipart/form-data; boundary=\(boundary)", timeout: 180)

@@ -2,7 +2,7 @@ name: IPA bouwen
 on:
   push:
     branches: [main]
-    paths: ['Stuurhut/**', 'Stuurhut.xcodeproj/**', 'Info.plist', '.github/workflows/ipa.yml']
+    paths: ['HomeHub/**', 'HomeHub.xcodeproj/**', 'Info.plist', '.github/workflows/ipa.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -18,17 +18,17 @@ jobs:
       - name: Bouwen
         run: |
           set -o pipefail
-          xcodebuild build -project Stuurhut.xcodeproj -target Stuurhut -configuration Release -sdk iphoneos \
+          xcodebuild build -project HomeHub.xcodeproj -target HomeHub -configuration Release -sdk iphoneos \
             SYMROOT="$PWD/build" CURRENT_PROJECT_VERSION=${{ github.run_number }} \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build.log | grep -E "error:|warning: .*Stuurhut|BUILD" || { grep -E "error" build.log | head -40; exit 1; }
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build.log | grep -E "error:|warning: .*HomeHub|BUILD" || { grep -E "error" build.log | head -40; exit 1; }
       - name: IPA maken
         run: |
           mkdir Payload
-          cp -R build/Release-iphoneos/Stuurhut.app Payload/
-          test -f Payload/Stuurhut.app/Stuurhut
-          plutil -p Payload/Stuurhut.app/Info.plist
-          zip -qry Stuurhut.ipa Payload
-          ls -la Stuurhut.ipa
+          cp -R build/Release-iphoneos/HomeHub.app Payload/
+          test -f Payload/HomeHub.app/HomeHub
+          plutil -p Payload/HomeHub.app/Info.plist
+          zip -qry HomeHub.ipa Payload
+          ls -la HomeHub.ipa
       - name: Fouten melden
         if: failure()
         run: grep -E "error:" build.log | sort -u | head -40 | sed 's/^/::error::/' || true
@@ -37,4 +37,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete nieuwste --yes --cleanup-tag || true
-          gh release create nieuwste Stuurhut.ipa --target "$GITHUB_SHA" --title "Stuurhut (build ${{ github.run_number }})" --notes "Niet-ondertekende IPA. Installeer met je sideload-app."
+          gh release create nieuwste HomeHub.ipa --target "$GITHUB_SHA" --title "HomeHub (build ${{ github.run_number }})" --notes "Niet-ondertekende IPA. Installeer met je sideload-app."

@@ -5,7 +5,7 @@ import Security
 enum Keychain {
     private static func query(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "stuurhut",
+         kSecAttrService as String: "homehub",
          kSecAttrAccount as String: account]
     }
 

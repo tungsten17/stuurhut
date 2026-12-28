@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { buildSchema, parse, validate } from 'graphql';
 const schema = buildSchema(readFileSync(process.argv[2], 'utf8'));
-const source = readFileSync(new URL('../Stuurhut/Core/Queries.swift', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../HomeHub/Core/Queries.swift', import.meta.url), 'utf8');
 let bad = 0, count = 0;
 for (const [, name, text] of source.matchAll(/static let (\w+) = "(.*)"/g)) {
   count++;

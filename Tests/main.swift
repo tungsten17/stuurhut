@@ -1,4 +1,4 @@
-// Test van de app-kern zonder Xcode: swiftc Stuurhut/Core/*.swift Tests/main.swift -o test && ./test
+// Test van de app-kern zonder Xcode: swiftc HomeHub/Core/*.swift Tests/main.swift -o test && ./test
 import Foundation
 
 setvbuf(stdout, nil, _IONBF, 0)
