@@ -217,6 +217,7 @@ struct MainPage<Buttons: View, Top: View, Content: View>: View {
     var strong = false
     /// Hoeveel van de eerste inhoud nog over de kop heen valt.
     var overlap: CGFloat = 0
+    @Environment(\.hasSidebar) private var isWide
     @ViewBuilder let buttons: Buttons
     @ViewBuilder let top: Top
     @ViewBuilder let content: Content
@@ -252,7 +253,7 @@ struct MainPage<Buttons: View, Top: View, Content: View>: View {
                 }
                 VStack(alignment: .leading, spacing: 22) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18).padding(.top, (overlap > 0 ? 10 : 18) - overlap).padding(.bottom, 24)
+                    .padding(.horizontal, 18).padding(.top, (overlap > 0 ? (isWide ? 22 : 10) : 18) - overlap).padding(.bottom, 24)
             }
         }
         .background(alignment: .top) { Theme.page.ignoresSafeArea() }

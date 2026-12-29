@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        deel: [a, b, c, ipad, dash]
+        deel: [z, y, dash]
     runs-on: macos-26-intel
     timeout-minutes: 70
     steps:
@@ -53,11 +53,13 @@ jobs:
             sleep $3; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$2.jpg" >/dev/null 2>&1; }
           export SIMCTL_CHILD_HOMEHUB_HA=http://127.0.0.1:8123 SIMCTL_CHILD_HOMEHUB_HA_TOKEN=$(cat ha.token 2>/dev/null)
           D=${{ matrix.deel }}; SAVE=$SIMCTL_CHILD_HOMEHUB_HA; sips -s format jpeg -z 540 960 HomeHub/Assets.xcassets/AppIcon.appiconset/icon.png --out shots/beeld.jpg >/dev/null; export SIMCTL_CHILD_HOMEHUB_HA=http://127.0.0.1:8124 SIMCTL_CHILD_HOMEHUB_HA_TOKEN=x
+          if [ $D = z ]; then shot root 00-opwarmen 90; shot contracten 08-contracten 40; shot rootmedia 20-media 45; shot camera 10b-camera 45; shot rootparcels 09-pakketten 35; fi
+          if [ $D = y ]; then shot root 00-opwarmen 90; shot books 20b-boeken 45; export SIMCTL_CHILD_HOMEHUB_LIGHT=1; shot rootdocuments 31-licht-documenten 40; unset SIMCTL_CHILD_HOMEHUB_LIGHT; shot haauto 35-auto 30; shot rootdocuments 05-documenten 35; fi
           if [ $D = a ]; then shot root 00-opwarmen 60; shot root 01-start 16; shot startapps 02-start-onder 18; shot menu 03-menu 12; shot rootdocker 04-docker 14; shot rootdocuments 05-documenten 14; shot indelen 06-indelen 16; shot map 07-map 16; shot contracten 08-contracten 16; shot upload 27-upload 20; shot document 34-document 12; fi
           if [ $D = b ]; then shot root 00-opwarmen 60; shot rootparcels 09-pakketten 14; shot rootcameras 10-cameras 16; shot camera 10b-camera 16; shot deurbel 11-deurbel 16; shot rootmessages 12-meldingen 14; shot rootshop 13-winkel 60; shot installeren 14-installeren 14; shot installrun 15-installatie 30; shot pluginweg 16-pluginweg 25; shot verwijderen 17-verwijderen 14; fi
           if [ $D = c ]; then shot root 00-opwarmen 60; shot rootmanage 18-beheer 12; shot roothome 19-thuis 14; shot rootmedia 20-media 16; shot books 20b-boeken 14; shot thema 21-thema 10; shot kopie 22-kopie 10; shot menubewerken 23-menu-aanpassen 10; shot zoeken 24-zoeken 14; shot zoekoveral 24b-zoeken 14; shot stroom 25-stroom 14; shot mail 26-mail 12; shot container 28-container 13; shot settings 29b-instellingen 10
             export SIMCTL_CHILD_HOMEHUB_LIGHT=1; shot root 30-licht 14; shot rootdocuments 31-licht-documenten 14; unset SIMCTL_CHILD_HOMEHUB_LIGHT; export SIMCTL_CHILD_HOMEHUB_THEME=purple; shot root 32-paars 14; export SIMCTL_CHILD_HOMEHUB_THEME=emerald; shot rootdocuments 33-smaragd 13; fi
-          if [ $D = dash ]; then export SIMCTL_CHILD_HOMEHUB_HA=$SAVE SIMCTL_CHILD_HOMEHUB_HA_TOKEN=$(cat ha.token); shot root 00-opwarmen 60; shot dashboard 29-dashboard 100; shot ha 29c-thuis 15; fi
+          if [ $D = dash ]; then export SIMCTL_CHILD_HOMEHUB_HA=$SAVE SIMCTL_CHILD_HOMEHUB_HA_TOKEN=$(cat ha.token); shot root 00-opwarmen 60; shot dashboard 29-dashboard 200; shot ha 29c-thuis 15; fi
           if [ $D = ipad ]; then xcrun simctl shutdown "$ID"; ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPad')][0])")
           xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b >/dev/null; xcrun simctl install "$ID" build/Debug-iphonesimulator/HomeHub.app
           shot root 40-ipad-opwarmen 60; shot root 41-ipad-start 16; shot rootdocker 42-ipad-docker 14; shot rootdocuments 43-ipad-documenten 14; shot deurbel 44-ipad-deurbel 14; shot rootshop 45-ipad-winkel 45; fi

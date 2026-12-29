@@ -734,9 +734,11 @@ struct ExpiryView: View {
         .overlay { if !isReading && offers.isEmpty && library.expiring.isEmpty { ContentUnavailableView("Niets dat afloopt", systemImage: "calendar.badge.checkmark", description: Text("Open een document en kies Verloopt op om zelf een datum te zetten.")) } }
         .pageTitle("Aflopende contracten").navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editing) { d in NavigationStack { ExpiryEditor(document: d) }.lockable() }
-        .task {
+        .task(id: services.baseURL(.paperless, store)) {
+            // Na een tik op een melding is de verbinding er soms nog niet; dan begint dit opnieuw zodra die er is.
+            guard let client else { return }
             if !library.hasLoaded { await library.load(client) }
-            if let texts = try? await client?.contents() {
+            if let texts = try? await client.contents() {
                 let today = DocumentsView.today
                 hints = await Task.detached { texts.compactMapValues { Expiry.hint($0, today: today) } }.value
             }
