@@ -219,7 +219,7 @@ struct HAEntitiesView: View {
             if !hasLoaded { ServiceUnavailable(service: .homeAssistant) } else if items.isEmpty { ContentUnavailableView("Geen \(kind.title.lowercased())", systemImage: "wand.and.stars") }
         }
         .pageTitle(kind.title)
-        .searchable(text: $search, prompt: "Zoek")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Zoek")
         .refreshable { await load() }
         .task(id: services.homeAssistantURL) { await poll(every: 10) { await load() } }
     }
@@ -270,7 +270,7 @@ struct HAIntegrationsView: View {
         }
         .overlay { if !hasLoaded && error == nil { ServiceUnavailable(service: .homeAssistant) } }
         .pageTitle("Integraties")
-        .searchable(text: $search, prompt: "Zoek een integratie")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Zoek een integratie")
         .refreshable { await load() }
         .task(id: services.homeAssistantURL) { await load() }
     }

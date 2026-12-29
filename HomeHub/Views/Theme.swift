@@ -167,7 +167,7 @@ struct ThinBar: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.13))
-                Capsule().fill(color).frame(width: max(geo.size.width * min(max(fraction, 0), 1), 7))
+                Capsule().fill(color).opacity(fraction > 0 ? 1 : 0).frame(width: max(geo.size.width * min(max(fraction, 0), 1), 7))
             }
         }
         .frame(height: 7).accessibilityHidden(true).animation(.easeOut(duration: 0.5), value: fraction)
@@ -241,7 +241,7 @@ struct MainPage<Buttons: View, Top: View, Content: View>: View {
                 .foregroundStyle(.white)
                 .environment(\.colorScheme, .dark)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 22 + overlap)
+                .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, overlap > 0 ? overlap : 22)
                 .background {
                     // Loopt ver naar boven door, zodat er geen rand ontstaat als je de pagina omlaag trekt.
                     ZStack(alignment: .bottom) {
@@ -252,7 +252,7 @@ struct MainPage<Buttons: View, Top: View, Content: View>: View {
                 }
                 VStack(alignment: .leading, spacing: 22) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18).padding(.top, 18 - overlap).padding(.bottom, 24)
+                    .padding(.horizontal, 18).padding(.top, (overlap > 0 ? 10 : 18) - overlap).padding(.bottom, 24)
             }
         }
         .background(alignment: .top) { Theme.page.ignoresSafeArea() }

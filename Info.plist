@@ -25,7 +25,7 @@
 	<key>NSCameraUsageDescription</key><string>Om documenten te scannen voor Paperless.</string>
 	<key>NSFaceIDUsageDescription</key><string>Hiermee kan alleen jij de app en de voordeur openen.</string>
 	<key>NSLocalNetworkUsageDescription</key><string>Nodig om je server op je thuisnetwerk te bereiken.</string>
-	<key>UILaunchScreen</key><dict/>
+	<key>UILaunchScreen</key><dict><key>UIColorName</key><string>Launch</string></dict>
 	<key>UISupportedInterfaceOrientations</key>
 	<array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 	<key>UISupportedInterfaceOrientations~ipad</key>

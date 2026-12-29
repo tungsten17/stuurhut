@@ -551,7 +551,7 @@ struct FolderView: View {
         .moveToast()
         .pageTitle(isSelecting ? (selection.isEmpty ? "Kies documenten" : "\(selection.count) gekozen") : title)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Zoek in \(title.lowercased())")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Zoek in \(title.lowercased())")
         .refreshable { await library.load(client) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -814,7 +814,7 @@ struct MailView: View {
                     Text("3. Vul hieronder je iCloud-adres en dat app-wachtwoord in.")
                 }
                 Section {
-                    TextField("naam@icloud.com", text: $address).keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("E-mailadres", text: $address, prompt: Text(verbatim: "naam\u{200B}@icloud.com")).keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField("App-wachtwoord", text: $password)
                     Button(isWorking ? "Verbinding testen…" : "Koppel") { Task { await connect() } }.disabled(isWorking || address.isEmpty || password.isEmpty)
                 } footer: { Text("Het wachtwoord gaat alleen naar Paperless op je eigen server. De app bewaart het niet.") }

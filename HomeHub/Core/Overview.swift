@@ -152,7 +152,9 @@ struct StartLayout: Codable, Equatable, Sendable {
         guard let raw = try? JSONDecoder().decode(Raw.self, from: Data(text.utf8)) else { return StartLayout() }
         var layout = StartLayout()
         let known = (raw.parts ?? []).compactMap(Part.init(rawValue:))
-        layout.parts = known + Part.allCases.filter { !known.contains($0) }
+        // Snelle bediening en Vandaag zijn nieuw en horen bovenaan, ook als je al een eigen indeling had.
+        let first = known.isEmpty ? [] : [Part.quick, .today].filter { !known.contains($0) }
+        layout.parts = first + known + Part.allCases.filter { !known.contains($0) && !first.contains($0) }
         layout.hidden = Set((raw.hidden ?? []).compactMap(Part.init(rawValue:)))
         layout.favorites = raw.favorites ?? []
         layout.hiddenApps = Set(raw.hiddenApps ?? [])
@@ -213,7 +215,7 @@ enum HomePick {
     /// Eerste keuze zolang je zelf niets instelt: een paar scripts en lampen.
     static func quick(_ states: [HAState]) -> [String] {
         func first(_ domain: String, _ n: Int) -> [String] { states.filter { $0.domain == domain && $0.isAvailable }.map(\.id).sorted().prefix(n).map { $0 } }
-        return first("light", 2) + first("script", 2)
+        return first("light", 2) + first("script", 1)
     }
     /// Het verbruik van het hele huis.
     static func power(_ states: [HAState]) -> HAState? {

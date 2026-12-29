@@ -52,7 +52,7 @@ struct HomeHubApp: App {
             .environment(lock)
             .environment(status)
             .environment(backup)
-            .tint(Theme.tint)
+            .tint(Theme.tint).toggleStyle(SwitchToggleStyle(tint: Theme.accent))
             .preferredColorScheme(Theme.shared.mode.scheme)
             .onChange(of: phase) { _, new in
                 switch new {
@@ -196,7 +196,7 @@ private struct PreviewScreen: View {
         case "rootdocker", "rootdocuments", "roothome", "rootparcels", "rootcameras", "rootshop", "rootmessages", "rootmanage", "rootmedia", "indelen", "map", "upload":
             RootView().onAppear { router.tab = AppTab(rawValue: String(name.dropFirst(4))) ?? .documents }
         case "dashboard": RootView().onAppear { router.tab = .dashboard }.task { await services.resolveHomeAssistant() }
-        case "camera": NavigationStack { CameraScreen(camera: HAState(entity_id: "camera.fiets", state: "idle", attributes: ["friendly_name": .string("Fietscamera")])) }.task { await services.resolveHomeAssistant() }
+        case "camera": NavigationStack { CameraScreen(camera: HAState(entity_id: "camera.woonkamer_tapo_c200_hd_stream_direct", state: "idle", attributes: ["friendly_name": .string("Tapo C200 HD Stream (Direct)")])) }.task { await services.resolveHomeAssistant() }
         case "cameras": NavigationStack { CamerasView() }.task { await services.resolveHomeAssistant() }
         case "zoekoveral", "zoeklamp": NavigationStack { GlobalResults(search: name == "zoeklamp" ? "li" : "da") }.task { await store.loadContainers() }.task { await services.resolveHomeAssistant() }
         case "indexers": NavigationStack { IndexersView() }

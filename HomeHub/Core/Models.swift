@@ -121,6 +121,18 @@ struct ContainerLogs: Decodable, Sendable {
     let logs: Lines
 }
 
+extension Container {
+    /// "Up 39 hours (healthy)" wordt "Draait 39 uur".
+    var statusText: String {
+        let units = ["second": ("seconde", "seconden"), "minute": ("minuut", "minuten"), "hour": ("uur", "uur"), "day": ("dag", "dagen"), "week": ("week", "weken"), "month": ("maand", "maanden"), "year": ("jaar", "jaar")]
+        let plain = status.replacingOccurrences(of: "\\s*\\([^)]*\\)", with: "", options: .regularExpression)
+        let words = plain.replacingOccurrences(of: "Less than a", with: "1").replacingOccurrences(of: "About an", with: "1").replacingOccurrences(of: "About a", with: "1").split(separator: " ").map(String.init)
+        guard words.count >= 3, let n = Int(words[1]), let unit = units[words[2].hasSuffix("s") ? String(words[2].dropLast()) : words[2]] else { return status == "Created" ? "Nog niet gestart" : status }
+        let time = "\(n) \(n == 1 ? unit.0 : unit.1)"
+        return words[0] == "Up" ? "Draait \(time)" : "\(time) geleden gestopt"
+    }
+}
+
 struct ContainerDetailsReply: Decodable, Sendable {
     struct Details: Decodable, Sendable { let command: String; let created: Int; let mounts: [JSONValue]? }
     let container: Details?

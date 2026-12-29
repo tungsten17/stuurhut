@@ -92,7 +92,7 @@ struct UnraidPagesView: View {
         }
         .background { if let scanner { WebContainer(controller: scanner).frame(width: 390, height: 700).opacity(0.01).allowsHitTesting(false).accessibilityHidden(true) } }
         .pageTitle("Unraid-instellingen")
-        .searchable(text: $search, prompt: "Zoek een instelling")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Zoek een instelling")
         .navigationDestination(item: $gui) { GUIScreen(task: .page($0.path), title: $0.title) }
         .task(id: services.logins[SiteLogin.unraid]) { await scan() }
     }

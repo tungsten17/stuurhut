@@ -1,7 +1,7 @@
 // Test van de app-kern zonder Xcode: swiftc HomeHub/Core/*.swift Tests/main.swift -o test && ./test
 import Foundation
 extension Container {
-    static func sample(_ name: String, port: Int) -> Container { try! JSONDecoder().decode(Container.self, from: Data(#"{"id":"x","names":["/\#(name)"],"image":"i","state":"RUNNING","status":"Up","autoStart":true,"ports":[{"publicPort":\#(port),"privatePort":1,"type":"TCP"}]}"#.utf8)) }
+    static func sample(_ name: String, port: Int, status: String = "Up") -> Container { try! JSONDecoder().decode(Container.self, from: Data(#"{"id":"x","names":["/\#(name)"],"image":"i","state":"RUNNING","status":"\#(status)","autoStart":true,"ports":[{"publicPort":\#(port),"privatePort":1,"type":"TCP"}]}"#.utf8)) }
 }
 
 setvbuf(stdout, nil, _IONBF, 0)
@@ -158,6 +158,8 @@ check(ShopScript.isAppFolder("/mnt/user/appdata/sonarr") && !["/mnt/user/appdata
 func mount(_ p: String) -> JSONValue { .object(["Source": .string(p)]) }
 check(Container.ownFolders([mount("/mnt/user/appdata/sonarr/"), mount("/mnt/user/data")], others: [[mount("/mnt/user/appdata/radarr")]]) == ["/mnt/user/appdata/sonarr"]
       && Container.ownFolders([mount("/mnt/user/appdata/deel/x")], others: [[mount("/mnt/cache/appdata/deel")]]).isEmpty, "gedeelde map niet wissen")
+check(Container.sample("a", port: 1, status: "Up 39 hours (healthy)").statusText == "Draait 39 uur" && Container.sample("a", port: 1, status: "Exited (137) 1 day ago").statusText == "1 dag geleden gestopt" && Container.sample("a", port: 1, status: "Up About an hour").statusText == "Draait 1 uur", "status in het Nederlands")
+if let data = try? Data(contentsOf: URL(fileURLWithPath: "/src/feed.json")) { print("     populair:", try! ShopFeed.parse(data).prefix(25).map(\.name).joined(separator: ", ")) }
 // Huis
 func st(_ id: String, _ state: String, _ a: [String: JSONValue] = [:]) -> HAState { HAState(entity_id: id, state: state, attributes: a) }
 let home = [st("camera.woonkamer_c200_hd_stream_direct", "idle", ["friendly_name": .string("C200 HD Stream (Direct)")]), st("camera.lenovo_tab_m10", "idle"), st("button.woonkamer_c200_move_left", "x"), st("button.voordeur_open_deur", "x"),

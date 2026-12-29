@@ -205,7 +205,7 @@ struct ContainerView: View {
                         ContainerIcon(container: c, size: 84).padding(.bottom, 4)
                         Text(c.name).font(.title2.weight(.bold))
                         StateBadge(text: c.stateLabel, color: c.color)
-                        Text(c.status).font(.caption).foregroundStyle(.secondary)
+                        Text(c.statusText).font(.caption).foregroundStyle(.secondary)
                     }
                     HStack(spacing: 10) {
                         if c.isRunning, let url = store.webURL(for: c) {

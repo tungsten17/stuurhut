@@ -64,7 +64,7 @@ struct LogScreen: View {
         }
         .pageTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Zoek in dit logboek")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Zoek in dit logboek")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { isLive.toggle() } label: { Label(isLive ? "Pauzeer" : "Volg live", systemImage: isLive ? "pause" : "play") }

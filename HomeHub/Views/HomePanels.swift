@@ -34,7 +34,8 @@ struct ParcelRow: View {
             TileIcon(icon: parcel.isDelivered ? "checkmark" : parcel.needsPickup ? "storefront" : "shippingbox", color: parcel.isDelivered ? Color(red: 0.09, green: 0.5, blue: 0.35) : nil)
             VStack(alignment: .leading, spacing: 2) {
                 Text(parcel.title).font(.body.weight(.semibold)).lineLimit(1)
-                Text(parcel.from == nil || parcel.isDelivered ? parcel.when() : "\(parcel.when()) · \(parcel.status)").font(.system(size: 14)).foregroundStyle(Theme.muted).lineLimit(2)
+                Text(parcel.when()).font(.system(size: 14)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.85)
+                if parcel.from != nil && !parcel.isDelivered { Text(parcel.status).font(.system(size: 14)).foregroundStyle(Theme.muted).lineLimit(1) }
                 if let place = parcel.pickupPoint, !parcel.isDelivered { Text(place).font(.system(size: 14)).foregroundStyle(Theme.muted).lineLimit(1) }
             }
             Spacer(minLength: 6)
@@ -126,6 +127,7 @@ struct RecentDocumentsPanel: View {
     let open: () -> Void
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services
+    @Environment(\.hasSidebar) private var isWide
     @State private var documents: [PaperlessDocument] = []
     @State private var catalog = PaperlessCatalog()
 
@@ -147,7 +149,7 @@ struct RecentDocumentsPanel: View {
                         }
                     }
                 }
-                .scrollClipDisabled()
+                .scrollClipDisabled(!isWide)
             }
         }
         .task(id: services.baseURL(.paperless, store)) { await load() }

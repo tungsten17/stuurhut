@@ -349,7 +349,7 @@ struct ServerJobView: View {
             .frame(maxWidth: .infinity).padding(24)
             // De pagina blijft altijd in beeld staan, want iOS pauzeert webpagina's die onzichtbaar zijn.
             WebContainer(controller: controller).overlay { WebStatus(controller: controller, retry: nil) }
-                .opacity(showsPage || controller.loginState != .none || controller.isWaitingForLogin ? 1 : 0.02)
+                .opacity(showsPage || controller.loginState != .none || controller.isWaitingForLogin ? 1 : 0.01)
         }
         .pageTitle(job.title).navigationBarTitleDisplayMode(.inline)
         .loginSheet($editLogin, site: SiteLogin.unraid, title: "Unraid", controller: controller)

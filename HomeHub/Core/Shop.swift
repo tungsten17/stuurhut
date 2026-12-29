@@ -125,7 +125,16 @@ enum ShopFeed {
     static func parse(_ data: Data) throws -> [ShopApp] {
         let feed = try JSONDecoder().decode(Feed.self, from: data)
         var seen = Set<String>()
-        return feed.applist.compactMap(\.app).filter { seen.insert($0.id).inserted }.sorted { $0.downloads > $1.downloads }
+        let apps = feed.applist.compactMap(\.app).filter { seen.insert($0.id).inserted }
+        // Hulpcontainers gebruiken vaak een bekende image zoals nginx. Alleen de app die zelf zo heet, telt mee met al die downloads.
+        var best: [String: ShopApp] = [:]
+        func fit(_ a: ShopApp) -> Int {
+            let name = a.name.lowercased().filter { $0.isLetter || $0.isNumber }, image = (a.image.split(separator: "/").last.map(String.init) ?? "").filter { $0.isLetter || $0.isNumber }
+            return (name == image ? 0 : name.contains(image) || image.contains(name) ? 100 : 1000) + name.count
+        }
+        for a in apps where !a.isPlugin { if let old = best[a.image], fit(old) <= fit(a) { continue }; best[a.image] = a }
+        func weight(_ a: ShopApp) -> Int { a.isPlugin || best[a.image]?.id == a.id ? a.downloads : a.downloads / 10000 }
+        return apps.map { ($0, weight($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
     }
     /// Beste treffers eerst: eerst op naam, dan op uitleg; daarbinnen de populairste.
     static func search(_ apps: [ShopApp], _ text: String, _ category: ShopCategory = .all) -> [ShopApp] {

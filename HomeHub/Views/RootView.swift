@@ -64,7 +64,7 @@ struct RootView: View {
             }
             .environment(store).environment(services).environment(router).environment(tailscale).environment(connector).environment(lock).environment(status).environment(backup)
             .environment(\.scenePhase, phase).environment(\.hasSidebar, isWide)
-            .tint(Theme.tint)
+            .tint(Theme.tint).toggleStyle(SwitchToggleStyle(tint: Theme.accent))
         )
     }
 }

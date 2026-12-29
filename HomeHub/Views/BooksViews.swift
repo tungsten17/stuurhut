@@ -30,7 +30,7 @@ struct BooksView: View {
                 .padding().frame(maxWidth: .infinity, alignment: .leading)
             }
             .background { PageBackground() }
-            .searchable(text: $search, prompt: "Zoek een boek of schrijver")
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Zoek een boek of schrijver")
             .refreshable { await load(); await loadQueue() }
             .task(id: services.baseURL(.calibre, store)) { await load() }
             .task(id: services.baseURL(.bindery, store)) {
