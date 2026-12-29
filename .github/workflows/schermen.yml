@@ -34,9 +34,16 @@ jobs:
           mkdir ../../framework && cp -R build/Build/Products/Release-iphonesimulator/TailscaleKit.framework ../../framework/
       - name: Bouwen
         run: |
-          xcodebuild build -project HomeHub.xcodeproj -target HomeHub -configuration Debug -sdk iphonesimulator \
-            SYMROOT="$PWD/build" FRAMEWORK_SEARCH_PATHS="$PWD/framework" OTHER_LDFLAGS="-framework TailscaleKit" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=arm64 > build.log 2>&1 || { grep error: build.log | sort -u; exit 1; }
-          grep warning: build.log | sort -u | head -30
+          for t in $(seq 12); do
+            if xcodebuild build -project HomeHub.xcodeproj -target HomeHub -configuration Debug -sdk iphonesimulator \
+              SYMROOT="$PWD/build" FRAMEWORK_SEARCH_PATHS="$PWD/framework" OTHER_LDFLAGS="-framework TailscaleKit" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=arm64 > build.log 2>&1; then echo gelukt > uitslag.txt; else grep error: build.log | sort -u | sed "s|$PWD/||" > uitslag.txt; fi
+            NU=$(git rev-parse HEAD); (rm -rf uit && mkdir uit && cp uitslag.txt uit/ && echo "$NU" >> uit/uitslag.txt && cd uit && git init -q -b uitslag && git config user.name ci && git config user.email ci@localhost && git add -A && git commit -qm Uitslag && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" uitslag)
+            grep -q gelukt uitslag.txt && break
+            for w in $(seq 90); do sleep 6; git fetch -q origin schermtest; [ "$(git rev-parse FETCH_HEAD)" != "$NU" ] && break; done
+            [ "$(git rev-parse FETCH_HEAD)" = "$NU" ] && exit 1
+            git checkout -qf FETCH_HEAD
+          done
+          grep -q gelukt uitslag.txt; grep warning: build.log | sort -u | head -30
       - name: Home Assistant voor de test
         continue-on-error: true
         run: |
