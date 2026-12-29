@@ -7,11 +7,16 @@ permissions:
   contents: write
 jobs:
   screens:
+    strategy:
+      fail-fast: false
+      matrix:
+        deel: [a, b, c, ipad, dash]
     runs-on: macos-26-intel
     timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
+        if: matrix.deel == 'dash'
         with:
           python-version: '3.14'
       - name: Bouwen
@@ -27,6 +32,7 @@ jobs:
           done
           grep -q gelukt uitslag.txt; grep warning: build.log | sort -u | head -30
       - name: Home Assistant voor de test
+        if: matrix.deel == 'dash'
         continue-on-error: true
         run: |
           mkdir ha
@@ -46,20 +52,20 @@ jobs:
             SIMCTL_CHILD_HOMEHUB_DEMO=http://127.0.0.1:18080 SIMCTL_CHILD_HOMEHUB_SCREEN=$1 xcrun simctl launch --terminate-running-process "$ID" nl.homehub.app >/dev/null
             sleep $3; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$2.jpg" >/dev/null 2>&1; }
           export SIMCTL_CHILD_HOMEHUB_HA=http://127.0.0.1:8123 SIMCTL_CHILD_HOMEHUB_HA_TOKEN=$(cat ha.token 2>/dev/null)
-          SAVE=$SIMCTL_CHILD_HOMEHUB_HA; sips -s format jpeg -z 540 960 HomeHub/Assets.xcassets/AppIcon.appiconset/icon.png --out shots/beeld.jpg >/dev/null; export SIMCTL_CHILD_HOMEHUB_HA=http://127.0.0.1:8124
-          shot root 00-opwarmen 25; shot root 01-start 10; shot startapps 02-start-onder 12; shot menu 03-menu 7; shot rootdocker 04-docker 9; shot rootdocuments 05-documenten 9; shot indelen 06-indelen 12; shot map 07-map 12; shot contracten 08-contracten 12
-          shot rootparcels 09-pakketten 8; shot rootcameras 10-cameras 10; shot deurbel 11-deurbel 10; shot rootmessages 12-meldingen 9; shot rootshop 13-winkel 30; shot installeren 14-installeren 9; shot installrun 15-installatie 22; shot pluginweg 16-pluginweg 18; shot verwijderen 17-verwijderen 9
-          shot rootmanage 18-beheer 7; shot roothome 19-thuis 9; shot rootmedia 20-media 10; shot thema 21-thema 6; shot kopie 22-kopie 6; shot menubewerken 23-menu-aanpassen 6; shot zoeken 24-zoeken 9; shot stroom 25-stroom 9; shot mail 26-mail 8; shot upload 27-upload 14; shot container 28-container 8
-          export SIMCTL_CHILD_HOMEHUB_HA=$SAVE; shot dashboard 29-dashboard 32; export SIMCTL_CHILD_HOMEHUB_HA=http://127.0.0.1:8124
-          export SIMCTL_CHILD_HOMEHUB_LIGHT=1; shot root 30-licht 10; shot rootdocker 31-licht-docker 8; unset SIMCTL_CHILD_HOMEHUB_LIGHT; export SIMCTL_CHILD_HOMEHUB_THEME=purple; shot root 32-paars 10; export SIMCTL_CHILD_HOMEHUB_THEME=emerald; shot rootdocuments 33-smaragd 9; unset SIMCTL_CHILD_HOMEHUB_THEME
-          xcrun simctl shutdown "$ID"; ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPad')][0])")
+          D=${{ matrix.deel }}; SAVE=$SIMCTL_CHILD_HOMEHUB_HA; sips -s format jpeg -z 540 960 HomeHub/Assets.xcassets/AppIcon.appiconset/icon.png --out shots/beeld.jpg >/dev/null; export SIMCTL_CHILD_HOMEHUB_HA=http://127.0.0.1:8124 SIMCTL_CHILD_HOMEHUB_HA_TOKEN=x
+          if [ $D = a ]; then shot root 00-opwarmen 60; shot root 01-start 16; shot startapps 02-start-onder 18; shot menu 03-menu 12; shot rootdocker 04-docker 14; shot rootdocuments 05-documenten 14; shot indelen 06-indelen 16; shot map 07-map 16; shot contracten 08-contracten 16; shot upload 27-upload 20; shot document 34-document 12; fi
+          if [ $D = b ]; then shot root 00-opwarmen 60; shot rootparcels 09-pakketten 14; shot rootcameras 10-cameras 16; shot camera 10b-camera 16; shot deurbel 11-deurbel 16; shot rootmessages 12-meldingen 14; shot rootshop 13-winkel 60; shot installeren 14-installeren 14; shot installrun 15-installatie 30; shot pluginweg 16-pluginweg 25; shot verwijderen 17-verwijderen 14; fi
+          if [ $D = c ]; then shot root 00-opwarmen 60; shot rootmanage 18-beheer 12; shot roothome 19-thuis 14; shot rootmedia 20-media 16; shot books 20b-boeken 14; shot thema 21-thema 10; shot kopie 22-kopie 10; shot menubewerken 23-menu-aanpassen 10; shot zoeken 24-zoeken 14; shot zoekoveral 24b-zoeken 14; shot stroom 25-stroom 14; shot mail 26-mail 12; shot container 28-container 13; shot settings 29b-instellingen 10
+            export SIMCTL_CHILD_HOMEHUB_LIGHT=1; shot root 30-licht 14; shot rootdocker 31-licht-docker 13; unset SIMCTL_CHILD_HOMEHUB_LIGHT; export SIMCTL_CHILD_HOMEHUB_THEME=purple; shot root 32-paars 14; export SIMCTL_CHILD_HOMEHUB_THEME=emerald; shot rootdocuments 33-smaragd 13; fi
+          if [ $D = dash ]; then export SIMCTL_CHILD_HOMEHUB_HA=$SAVE SIMCTL_CHILD_HOMEHUB_HA_TOKEN=$(cat ha.token); shot root 00-opwarmen 60; shot dashboard 29-dashboard 60; shot ha 29c-thuis 15; fi
+          if [ $D = ipad ]; then xcrun simctl shutdown "$ID"; ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPad')][0])")
           xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b >/dev/null; xcrun simctl install "$ID" build/Debug-iphonesimulator/HomeHub.app
-          shot root 40-ipad-opwarmen 25; shot root 41-ipad-start 12; shot rootdocker 42-ipad-docker 9; shot rootdocuments 43-ipad-documenten 9; shot deurbel 44-ipad-deurbel 10
+          shot root 40-ipad-opwarmen 60; shot root 41-ipad-start 16; shot rootdocker 42-ipad-docker 14; shot rootdocuments 43-ipad-documenten 14; shot deurbel 44-ipad-deurbel 14; shot rootshop 45-ipad-winkel 45; fi
           rm shots/beeld.jpg
           grep -E 'ERROR|Traceback' hass.log | tail -20 >> demo.log || true
-          cp demo.log shots/
+          cp demo.log shots/demo-$D.log
       - name: Bewaren
         if: always()
         run: |
-          cd shots && git init -q -b schermen && git config user.name ci && git config user.email ci@localhost && git add -A && git commit -qm "Schermtest"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" schermen
+          cd shots && git init -q -b schermen-${{ matrix.deel }} && git config user.name ci && git config user.email ci@localhost && git add -A && git commit -qm "Schermtest"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" schermen-${{ matrix.deel }}
