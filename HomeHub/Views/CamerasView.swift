@@ -112,6 +112,9 @@ struct CameraScreen: View {
             } else { ProgressView().tint(.white) }
         }
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Live") { showsLive = true } } }
+        .toolbarBackground(.black, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         .task(id: services.homeAssistantURL) {
             var misses = 0
             await poll(every: 1) {
