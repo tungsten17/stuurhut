@@ -181,7 +181,7 @@ struct TailscaleView: View {
                 } footer: { Text("HomeHub staat als apart apparaat in je Tailscale-overzicht. Zet daar het verlopen van de sleutel uit als je niet steeds opnieuw wilt inloggen.") }
             }
         }
-        .navigationTitle("Tailscale")
+        .pageTitle("Tailscale")
         .sheet(isPresented: $showLogin) {
             if case .needsLogin(let url?) = tailscale.state { SafariView(url: url).ignoresSafeArea() }
         }

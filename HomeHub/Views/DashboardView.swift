@@ -25,7 +25,7 @@ final class DashboardModel {
         view.configuration.userContentController.addUserScript(WKUserScript(source: HADashboard.fullScreen, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.isOpaque = false
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = .clear
         controller = web
         open()
     }
@@ -68,104 +68,25 @@ struct DashboardView: View {
     let model: DashboardModel
     @Environment(ServicesStore.self) private var services
     @Environment(Connector.self) private var connector
-    @Environment(Router.self) private var router
 
     var body: some View {
         ZStack {
-            Color(.systemBackground).ignoresSafeArea()
-            if let controller = model.controller {
+            (model.bottom ?? Theme.page).ignoresSafeArea()
+            if !services.isConfigured(.homeAssistant) {
+                ConnectPrompt(service: .homeAssistant, text: "Dan zie je hier je dashboard.")
+            } else if let controller = model.controller {
                 WebContainer(controller: controller).ignoresSafeArea(edges: .top)
                     // Houdt de klok leesbaar als je door het dashboard schuift.
-                    .overlay(alignment: .top) { Color.clear.frame(height: 0).background(model.top ?? Color(.systemBackground), ignoresSafeAreaEdges: .top) }
+                    .overlay(alignment: .top) { Color.clear.frame(height: 0).background(model.top ?? Theme.page, ignoresSafeAreaEdges: .top) }
                     .overlay { WebStatus(controller: controller) { model.open() } }
             } else if services.homeAssistantUnreachable {
                 ContentUnavailableView {
                     Label("Home Assistant is niet bereikbaar", systemImage: "wifi.exclamationmark")
-                } actions: { Button("Opnieuw verbinden") { Task { await connector.reconnect() } }.buttonStyle(.borderedProminent) }
+                } actions: { Button("Opnieuw verbinden") { Task { await connector.reconnect() } }.buttonStyle(.borderedProminent).tint(Theme.accent) }
             } else { ProgressView() }
         }
         .task(id: services.homeAssistantURL) { await model.start(services) }
-        .task(id: router.tab) {
-            guard router.tab == .dashboard else { return }
-            await poll(every: 2) { await model.readColors() }
-        }
-    }
-}
-
-/// De menubalk onderin. Past niet alles, dan schuif je hem opzij.
-struct TabStrip: View {
-    let dashboard: DashboardModel
-    @Environment(Router.self) private var router
-    @Environment(ServerStore.self) private var store
-    @Environment(ServicesStore.self) private var services
-
-    private struct Item: Identifiable { let tab: AppTab; let title, icon: String; var badge = 0; var id: AppTab { tab } }
-    private var items: [Item] {
-        var all = [Item(tab: .start, title: "Start", icon: "gauge.with.dots.needle.50percent"),
-                   Item(tab: .docker, title: "Docker", icon: "shippingbox.fill", badge: store.updatable.count),
-                   Item(tab: .media, title: "Media", icon: "play.rectangle.on.rectangle.fill"),
-                   Item(tab: .home, title: "Thuis", icon: "house.fill")]
-        if services.isConfigured(.homeAssistant) { all.append(Item(tab: .dashboard, title: "Dashboard", icon: "square.grid.2x2.fill")) }
-        all.append(Item(tab: .manage, title: "Beheer", icon: "slider.horizontal.3", badge: store.unread?.total ?? 0))
-        return all
-    }
-
-    var body: some View {
-        let all = items
-        ScrollViewReader { scroll in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
-                    ForEach(all) { item in
-                        // Net iets meer dan vijf in beeld, zodat je ziet dat er nog een knop volgt.
-                        button(item).containerRelativeFrame(.horizontal) { width, _ in width / (all.count > 5 ? 5.35 : CGFloat(all.count)) }
-                    }
-                }
-            }
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .onChange(of: router.tab, initial: true) { _, tab in withAnimation(.snappy) { scroll.scrollTo(tab) } }
-        }
-        .frame(height: 60)
-        .background(Color(.secondarySystemGroupedBackground), in: Capsule())
-        .clipShape(Capsule())
-        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.08)) }
-        .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .background((router.tab == .dashboard ? dashboard.bottom : nil) ?? Color(.systemGroupedBackground), ignoresSafeAreaEdges: .bottom)
-    }
-
-    @ViewBuilder private func button(_ item: Item) -> some View {
-        if item.tab == .dashboard {
-            plain(item).contextMenu {
-                Button { router.tab = .dashboard; dashboard.open() } label: { Label("Ververs", systemImage: "arrow.clockwise") }
-                Picker("Dashboard", selection: Binding(get: { dashboard.current }, set: { dashboard.choose($0) })) {
-                    ForEach(dashboard.list) { Text($0.title ?? $0.url_path).tag($0.url_path) }
-                }
-            }
-        } else { plain(item) }
-    }
-    private func plain(_ item: Item) -> some View {
-        let isActive = router.tab == item.tab
-        return Button {
-            if isActive { router.restart(item.tab) } else { router.tab = item.tab }
-        } label: {
-            VStack(spacing: 3) {
-                Image(systemName: item.icon).font(.system(size: 20, weight: .medium)).frame(height: 24)
-                    .overlay(alignment: .topTrailing) {
-                        if item.badge > 0 {
-                            Text("\(min(item.badge, 99))").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-                                .padding(.horizontal, 5).frame(minWidth: 17, minHeight: 17).background(.red, in: Capsule()).offset(x: 13, y: -5)
-                        }
-                    }
-                Text(item.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
-            }
-            .foregroundStyle(isActive ? Color.accentColor : Color.primary.opacity(0.75))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background { if isActive { Capsule().fill(Color.accentColor.opacity(0.13)).padding(4) } }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(item.badge > 0 ? "\(item.title), \(item.badge)" : item.title)
-        .accessibilityAddTraits(isActive ? [.isSelected] : [])
+        .task { await poll(every: 2) { await model.readColors() } }
+        .rootPage(.dashboard)
     }
 }

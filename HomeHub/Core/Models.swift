@@ -108,6 +108,8 @@ struct ContainerExtras: Decodable, Sendable {
     let iconUrl, webUiUrl, shell: String?
 }
 
+struct PluginsReply: Decodable, Sendable { let installedUnraidPlugins: [String] }
+
 struct UpdateStatusList: Decodable, Sendable {
     struct Item: Decodable, Sendable { let name, updateStatus: String }
     let containerUpdateStatuses: [Item]

@@ -24,6 +24,16 @@ final class AppLock {
         UserDefaults.standard.set(on, forKey: Self.key)
     }
 
+    static let extraKey = "extraFaceID"
+    /// Extra controle voor de deur, het verwijderen van apps en het exporteren van documenten.
+    func confirm(_ reason: String) async -> Bool {
+        guard UserDefaults.standard.object(forKey: Self.extraKey) as? Bool ?? true else { return true }
+        var problem: NSError?
+        // Zonder toegangscode op het toestel valt er niets te controleren.
+        if !LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &problem), problem?.code == LAError.passcodeNotSet.rawValue { return true }
+        return await authenticate(reason)
+    }
+
     private func authenticate(_ reason: String) async -> Bool {
         isAsking = true
         defer { isAsking = false }
@@ -43,7 +53,7 @@ struct LockView: View {
             Button("Ontgrendel") { Task { await lock.unlock() } }.buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemBackground))
+        .background { PageBackground() }
         .task(id: phase) { if phase == .active { await lock.unlock() } }
     }
 }

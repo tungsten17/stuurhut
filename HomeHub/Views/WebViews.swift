@@ -45,6 +45,8 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownl
     private(set) var canGoBack = false
     private(set) var error: String?
     private(set) var isWaitingForLogin = false
+    /// De opdracht die na het inloggen moest starten, is verstuurd.
+    private(set) var hasRunScript = false
     /// Staat er een inlogformulier in beeld, en is automatisch inloggen al geprobeerd?
     private(set) var loginState = LoginState.none
 
@@ -123,7 +125,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownl
         }
     }
 
-    private func run(_ script: String) async -> Any? {
+    func run(_ script: String) async -> Any? {
         await withCheckedContinuation { done in webView.evaluateJavaScript(script) { result, _ in done.resume(returning: result) } }
     }
 
@@ -178,6 +180,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownl
                 // Eerst wissen, zodat een actie nooit twee keer wordt uitgevoerd.
                 self.pendingScript = nil
                 self.isWaitingForLogin = false
+                self.hasRunScript = true
                 self.webView.evaluateJavaScript(script, completionHandler: nil)
             } else {
                 self.isWaitingForLogin = self.pendingScript != nil
@@ -296,7 +299,7 @@ struct HAWebScreen: View {
                     .toolbar { WebToolbar(controller: controller) { Button { controller.reload() } label: { Label("Ververs", systemImage: "arrow.clockwise") } } }
             } else { ContentUnavailableView("Home Assistant is niet bereikbaar", systemImage: "wifi.exclamationmark") }
         }
-        .navigationTitle(page.title)
+        .pageTitle(page.title)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard controller == nil, let client = services.homeAssistant else { return }
@@ -348,7 +351,7 @@ struct WebScreen: View {
             WebContainer(controller: controller)
                 .overlay { WebStatus(controller: controller) { controller.open(target.url) } }
         }
-        .navigationTitle(target.title)
+        .pageTitle(target.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             WebToolbar(controller: controller) {
@@ -407,7 +410,7 @@ struct GUIScreen: View {
                 .background(.bar)
             }
         }
-        .navigationTitle(title ?? task.title)
+        .pageTitle(title ?? task.title)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if task.isTerminal { router.hidesBar = true } }
         .onDisappear { if task.isTerminal { router.hidesBar = false } }
@@ -452,9 +455,9 @@ struct WebStatus: View {
             ContentUnavailableView {
                 Label("Pagina niet bereikbaar", systemImage: "wifi.exclamationmark")
             } description: { Text(error) } actions: {
-                if let retry { Button("Probeer opnieuw", action: retry).buttonStyle(.borderedProminent) }
+                if let retry { Button("Probeer opnieuw", action: retry).buttonStyle(.borderedProminent).tint(Theme.accent) }
             }
-            .background(Color(.systemBackground))
+            .background { Theme.page }
         } else if controller.isLoading {
             ProgressView()
         }

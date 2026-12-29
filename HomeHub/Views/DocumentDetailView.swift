@@ -30,6 +30,20 @@ final class DocumentFiles {
         }
         panel.present(animated: true) { _, _, _ in Self.clean() }
     }
+    /// Eén zipbestand met alle documenten.
+    func zip(_ list: [PaperlessDocument], name: String, _ client: Paperless?, _ store: ServerStore) async {
+        guard let client, !list.isEmpty, !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        Self.clean()
+        do {
+            let data = try await client.zip(list.map(\.id))
+            try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+            let url = Self.folder.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-") + ".zip")
+            try data.write(to: url)
+            sharing = Batch(urls: [url])
+        } catch { store.show("Exporteren", error) }
+    }
     static func clean() { try? FileManager.default.removeItem(at: folder) }
 
     private func fetch(_ list: [PaperlessDocument], _ client: Paperless?, _ store: ServerStore) async -> [URL]? {
@@ -98,7 +112,7 @@ struct DocumentTags: View {
         HStack(spacing: 6) {
             ForEach(catalog.tags.filter { ids.contains($0.id) }.prefix(3)) { tag in
                 HStack(spacing: 4) {
-                    Circle().fill(Color(hex: tag.color) ?? .accentColor).frame(width: 7, height: 7)
+                    Circle().fill(Color(hex: tag.color) ?? Theme.accent).frame(width: 7, height: 7)
                     Text(tag.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
@@ -126,6 +140,7 @@ struct DocumentView: View {
     @State private var isEditing = false
     @State private var confirmDelete = false
     @State private var asLabel = false
+    @State private var editsExpiry = false
     @State private var files = DocumentFiles()
 
     private var isPDF: Bool { data?.starts(with: Data("%PDF".utf8)) ?? false }
@@ -150,10 +165,14 @@ struct DocumentView: View {
             .disabled(files.isBusy)
             .padding(.horizontal).padding(.vertical, 10).background(.bar)
         }
-        .navigationTitle(document.title)
+        .pageTitle(document.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Menu {
+                Menu("Verplaats naar", systemImage: "folder") {
+                    ForEach(catalog.folders) { f in Button(f.name) { Task { await DocumentLibrary.shared.move([document.id], to: f.id, services.paperless(store), store); await reload() } }.disabled(f.id == document.storage_path) }
+                }
+                Button("Verloopt op…", systemImage: "calendar.badge.clock") { editsExpiry = true }
                 if isPDF { Button("Print als label", systemImage: "tag") { asLabel = true } }
                 Button("Verwijder", systemImage: "trash", role: .destructive) { confirmDelete = true }
             } label: { Label("Meer", systemImage: "ellipsis.circle") }
@@ -166,6 +185,7 @@ struct DocumentView: View {
         .sheet(isPresented: $isEditing) {
             NavigationStack { EditDocumentView(document: document, catalog: $catalog) { await reload(); await onChange() } }.lockable()
         }
+        .sheet(isPresented: $editsExpiry, onDismiss: { Task { await reload() } }) { NavigationStack { ExpiryEditor(document: document) }.lockable() }
         .navigationDestination(isPresented: $asLabel) { if let data { LabelPrintView(pdf: data) { asLabel = false } } }
         .confirmationDialog("\(document.title) verwijderen?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Verwijder", role: .destructive) {
@@ -178,7 +198,7 @@ struct DocumentView: View {
 
     private var info: some View {
         VStack(alignment: .leading, spacing: 6) {
-            let facts = [catalog.name(.correspondents, document.correspondent), catalog.name(.document_types, document.document_type), DocumentsView.date(document.day),
+            let facts = [catalog.name(.storage_paths, document.storage_path), catalog.name(.correspondents, document.correspondent), catalog.name(.document_types, document.document_type), DocumentsView.date(document.day),
                          document.page_count.map { $0 == 1 ? "1 pagina" : "\($0) pagina's" }].compactMap { $0 }
             Text(facts.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
             if let tags = document.tags, !tags.isEmpty { DocumentTags(ids: tags, catalog: catalog) }
@@ -219,6 +239,7 @@ struct EditDocumentView: View {
             Section {
                 picker(.correspondents, $document.correspondent)
                 picker(.document_types, $document.document_type)
+                picker(.storage_paths, $document.storage_path)
                 DatePicker("Datum", selection: $date, displayedComponents: .date)
             }
             Section("Labels") {
@@ -228,7 +249,7 @@ struct EditDocumentView: View {
                         if isOn { document.tags?.removeAll { $0 == tag.id } } else { document.tags = (document.tags ?? []) + [tag.id] }
                     } label: {
                         HStack {
-                            Circle().fill(Color(hex: tag.color) ?? .accentColor).frame(width: 10, height: 10)
+                            Circle().fill(Color(hex: tag.color) ?? Theme.accent).frame(width: 10, height: 10)
                             Text(tag.name).foregroundStyle(Color.primary)
                             Spacer()
                             if isOn { Image(systemName: "checkmark").fontWeight(.semibold) }
@@ -240,7 +261,7 @@ struct EditDocumentView: View {
             }
             if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
         }
-        .navigationTitle("Pas aan")
+        .pageTitle("Pas aan")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Annuleer") { dismiss() }.disabled(isSaving) }
@@ -248,7 +269,7 @@ struct EditDocumentView: View {
                 if isSaving { ProgressView() } else { Button("Bewaar") { Task { await save() } }.disabled(document.title.trimmingCharacters(in: .whitespaces).isEmpty) }
             }
         }
-        .alert(creating.map { $0 == .correspondents ? "Nieuwe afzender" : $0 == .document_types ? "Nieuwe soort" : "Nieuw label" } ?? "", isPresented: Binding(get: { creating != nil }, set: { if !$0 { creating = nil } }), presenting: creating) { kind in
+        .alert(creating.map { $0 == .correspondents ? "Nieuwe afzender" : $0 == .document_types ? "Nieuwe soort" : $0 == .storage_paths ? "Nieuwe map" : "Nieuw label" } ?? "", isPresented: Binding(get: { creating != nil }, set: { if !$0 { creating = nil } }), presenting: creating) { kind in
             TextField("Naam", text: $newName)
             Button("Voeg toe") { let name = newName; Task { await create(kind, name) } }
             Button("Annuleer", role: .cancel) {}
@@ -275,12 +296,13 @@ struct EditDocumentView: View {
         let title = name.trimmingCharacters(in: .whitespaces)
         guard !title.isEmpty, let client = services.paperless(store) else { return }
         do {
-            let item = try await client.create(kind, title)
+            let item = kind == .storage_paths ? try await client.createFolder(title) : try await client.create(kind, title)
             catalog[kind] = (catalog[kind] + [item]).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             switch kind {
             case .correspondents: document.correspondent = item.id
             case .document_types: document.document_type = item.id
             case .tags: document.tags = (document.tags ?? []) + [item.id]
+            case .storage_paths: document.storage_path = item.id
             }
             error = nil
         } catch { self.error = error.localizedDescription }

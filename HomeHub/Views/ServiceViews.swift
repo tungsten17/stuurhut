@@ -8,7 +8,7 @@ struct ServicesView: View {
                 LabeledContent(service.title, value: services.isConfigured(service) ? "Gekoppeld" : service == .qbittorrent ? "Zonder wachtwoord" : "Niet gekoppeld")
             }
         }
-        .navigationTitle("Gekoppelde apps")
+        .pageTitle("Gekoppelde apps")
     }
 }
 
@@ -21,7 +21,7 @@ struct ConnectPrompt: View {
         ContentUnavailableView {
             Label("Koppel \(service.title)", systemImage: "link")
         } description: { Text(text) } actions: {
-            Button("Koppel \(service.title)") { isOpen = true }.buttonStyle(.borderedProminent)
+            Button("Koppel \(service.title)") { isOpen = true }.buttonStyle(.borderedProminent).tint(Theme.accent)
         }
         .sheet(isPresented: $isOpen) { NavigationStack { ServiceSetupView(service: service, showsClose: true) }.lockable() }
     }
@@ -85,7 +85,7 @@ struct ServiceSetupView: View {
                 }
             }
         }
-        .navigationTitle(service.title)
+        .pageTitle(service.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { if showsClose { ToolbarItem(placement: .cancellationAction) { Button("Sluit") { dismiss() } } } }
         .onAppear {

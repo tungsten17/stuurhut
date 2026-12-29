@@ -15,6 +15,7 @@ struct SetupView: View {
     @State private var error: String?
     @State private var confirmForget = false
     @State private var loaded = false
+    @AppStorage(AppLock.extraKey) private var extra = true
 
     private var config: ServerConfig {
         ServerConfig(name: name.isEmpty ? "Mijn server" : name, addresses: [home, away].filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
@@ -47,9 +48,15 @@ struct SetupView: View {
                 }
                 .disabled(isTesting || config.urls.isEmpty || (isFirstRun && key.isEmpty))
             }
+            if isFirstRun {
+                Section { NavigationLink { BackupView() } label: { RowLabel("Zet een reservekopie terug", systemImage: "icloud") } } footer: { Text("Heb je HomeHub al op een ander apparaat, of installeer je opnieuw? Dan staan al je gegevens zo weer klaar.") }
+            }
             if !isFirstRun {
                 Section {
                     Toggle("Vergrendel met Face ID", isOn: Binding(get: { lock.isEnabled }, set: { on in Task { await lock.setEnabled(on) } }))
+                    Toggle("Extra controle", isOn: Binding(get: { extra }, set: { on in Task { if on { extra = true } else if await lock.confirm("Zet de extra controle uit") { extra = false } } }))
+                } header: { Text("Face ID") } footer: {
+                    Text("De extra controle vraagt Face ID voordat je de voordeur opent, een app verwijdert of documenten exporteert.")
                 }
                 Section {
                     Button("Wis servergegevens", role: .destructive) { confirmForget = true }
@@ -58,7 +65,7 @@ struct SetupView: View {
                 }
             }
         }
-        .navigationTitle(isFirstRun ? "Verbind je server" : "Instellingen")
+        .pageTitle(isFirstRun ? "Verbind je server" : "Server en beveiliging")
         .onAppear {
             guard !loaded else { return }
             loaded = true

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct MediaView: View {
+    @Environment(\.hasSidebar) private var isWide
     @Environment(Router.self) private var router
     var body: some View {
         @Bindable var router = router
@@ -18,15 +19,19 @@ struct MediaView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 SectionBar(selection: $router.mediaSection)
             }
-            .navigationTitle("Media")
+            .navigationTitle("Media").scrollContentBackground(.hidden)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar).toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar { ToolbarItem(placement: .topBarLeading) { if !isWide { Button("Menu", systemImage: "line.3.horizontal.decrease") { router.isMenuOpen = true } } } }
+            .background { PageBackground() }
+            .rootPage(.media)
             .navigationDestination(for: Book.self) { BookDetailView(book: $0) }
             .navigationDestination(for: MediaItem.self) { MediaDetailView(id: $0.tmdbID, isTV: $0.isTV, title: $0.displayTitle) }
         }
     }
 }
 
-/// Onderdelen van Media. Schuift opzij, zodat namen nooit worden afgekapt.
+/// Onderdelen van Media. Schuif opzij, zodat namen nooit worden afgekapt.
 private struct SectionBar: View {
     @Binding var selection: MediaSection
     var body: some View {
@@ -36,10 +41,10 @@ private struct SectionBar: View {
                     ForEach(MediaSection.allCases, id: \.self) { section in
                         let isOn = section == selection
                         Button { selection = section } label: {
-                            Text(section.rawValue).font(.subheadline.weight(isOn ? .semibold : .regular))
-                                .foregroundStyle(isOn ? Color.white : Color.primary)
-                                .padding(.horizontal, 14).frame(minHeight: 36)
-                                .background(isOn ? Color.accentColor : Color(.tertiarySystemFill), in: Capsule())
+                            Text(section.rawValue).font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(isOn ? Color(uiColor: Theme.hex("0A1650")) : .white)
+                                .padding(.horizontal, 16).frame(height: 40)
+                                .background(isOn ? Color(uiColor: Theme.hex("F3F6FF")) : .white.opacity(0.14), in: Capsule())
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -47,9 +52,9 @@ private struct SectionBar: View {
                         .id(section)
                     }
                 }
-                .padding(.horizontal).padding(.vertical, 8)
+                .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 18)
             }
-            .background(Color(.systemBackground))
+            .background { UnevenRoundedRectangle(bottomLeadingRadius: 32, bottomTrailingRadius: 32, style: .continuous).fill(Theme.header()).padding(.top, -400).clipped().ignoresSafeArea(edges: .top) }
             .onChange(of: selection, initial: true) { _, new in withAnimation { scroll.scrollTo(new, anchor: .center) } }
         }
     }
@@ -204,7 +209,7 @@ struct Poster: View {
             if let image = phase.image { image.resizable().scaledToFill() }
             else {
                 ZStack {
-                    Color.accentColor.opacity(0.14)
+                    Theme.accent.opacity(0.14)
                     Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(6)
                 }
             }
@@ -263,14 +268,14 @@ struct MediaDetailView: View {
             else if let error { ContentUnavailableView("Laden lukt niet", systemImage: "exclamationmark.triangle", description: Text(error)) }
             else { ProgressView().padding(.top, 120) }
         }
-        .navigationTitle(title)
+        .pageTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: services.baseURL(.seerr, store)) { await load() }
     }
 
     @ViewBuilder private func content(_ d: MediaDetails) -> some View {
         VStack(alignment: .leading, spacing: 20) {
-            AsyncImage(url: MediaImage.url(d.backdropPath, width: "w780")) { $0.resizable().scaledToFill() } placeholder: { Color.accentColor.opacity(0.14) }
+            AsyncImage(url: MediaImage.url(d.backdropPath, width: "w780")) { $0.resizable().scaledToFill() } placeholder: { Theme.accent.opacity(0.14) }
                 .frame(height: 200).frame(maxWidth: .infinity).clipped()
             HStack(alignment: .top, spacing: 16) {
                 Poster(url: MediaImage.url(d.posterPath, width: "w342"), title: d.displayTitle).frame(width: 110)
@@ -318,7 +323,7 @@ struct MediaDetailView: View {
             Button { confirm = true } label: {
                 Group { if isSending { ProgressView() } else { Label("Vraag aan", systemImage: "plus") } }.frame(maxWidth: .infinity).padding(.vertical, 6)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.borderedProminent).tint(Theme.accent)
             .disabled(isSending || (isTV && chosen.isEmpty))
         }
         .confirmationDialog("\(title) aanvragen?", isPresented: $confirm, titleVisibility: .visible) {
@@ -361,7 +366,7 @@ struct TorrentRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(torrent.name).font(.subheadline.weight(.medium)).lineLimit(2)
-            ProgressView(value: min(max(torrent.progress, 0), 1)).tint(torrent.hasProblem ? .red : torrent.isDone ? .green : torrent.isStopped ? .gray : .accentColor)
+            ProgressView(value: min(max(torrent.progress, 0), 1)).tint(torrent.hasProblem ? .red : torrent.isDone ? .green : torrent.isStopped ? .gray : Theme.barBlue)
             HStack {
                 Text(torrent.stateLabel).foregroundStyle(torrent.hasProblem ? .red : .secondary)
                 Spacer()
@@ -514,7 +519,7 @@ private struct AddTorrentView: View {
             }
             if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
         }
-        .navigationTitle("Download toevoegen")
+        .pageTitle("Download toevoegen")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Annuleer") { dismiss() } }
@@ -581,14 +586,14 @@ private struct RequestsView: View {
                     Poster(url: MediaImage.url(d?.posterPath, width: "w185"), title: "").frame(width: 46)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(d?.displayTitle ?? (r.isTV ? "Serie" : "Film")).font(.body.weight(.medium)).lineLimit(2)
-                        StateBadge(text: r.statusLabel, color: r.status == 1 ? .orange : r.status >= 3 ? .red : r.media?.status == 5 ? .green : .accentColor)
+                        StateBadge(text: r.statusLabel, color: r.status == 1 ? .orange : r.status >= 3 ? .red : r.media?.status == 5 ? .green : Theme.barBlue)
                         if let user = r.requestedBy?.displayName { Text("Door \(user)").font(.caption).foregroundStyle(.secondary) }
                     }
                 }
             }
             if r.status == 1 {
                 HStack {
-                    Button("Keur goed") { act { try await $0.decide(r.id, approve: true) } }.buttonStyle(.borderedProminent)
+                    Button("Keur goed") { act { try await $0.decide(r.id, approve: true) } }.buttonStyle(.borderedProminent).tint(Theme.accent)
                     Button("Wijs af") { act { try await $0.decide(r.id, approve: false) } }.buttonStyle(.bordered)
                 }
             }

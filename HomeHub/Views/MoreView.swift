@@ -2,48 +2,46 @@ import SwiftUI
 
 struct MoreView: View {
     @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    @Environment(Router.self) private var router
+    @Environment(SettingsBackup.self) private var backup
     @State private var gui: GUITask?
     @State private var power: GUITask?
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("Unraid") {
-                    NavigationLink { StorageView() } label: { RowLabel("Opslag", systemImage: "internaldrive") }
-                    NavigationLink { DriveHealthView() } label: { RowLabel("Schijfgezondheid", systemImage: "stethoscope") }
-                    NavigationLink { VMsView() } label: { RowLabel("Virtuele machines", systemImage: "display") }
-                    NavigationLink { NotificationsView() } label: {
-                        RowLabel("Meldingen", systemImage: "bell").badge(store.unread?.total ?? 0)
-                    }
-                    NavigationLink { LogListView() } label: { RowLabel("Logboeken", systemImage: "doc.text") }
-                    NavigationLink { SensorsView() } label: { RowLabel("Temperaturen", systemImage: "thermometer.medium") }
-                }
-                Section {
-                    NavigationLink { UnraidPagesView() } label: { RowLabel("Alle Unraid-instellingen", systemImage: "gearshape.2") }
-                    Button { gui = .terminal } label: { RowLabel("Terminal", systemImage: "terminal", opensPage: true) }
-                } footer: {
-                    Text("Deze onderdelen vragen je Unraid-wachtwoord. Stel automatisch inloggen in, dan vult de app het voor je in.")
-                }
-                Section("Documenten") {
-                    NavigationLink { DocumentsView() } label: { RowLabel("Documenten", systemImage: "doc.on.doc") }
-                    NavigationLink { LabelsView() } label: { RowLabel("Label printen", systemImage: "printer") }
-                }
-                Section("Media") {
-                    NavigationLink { CleanupView() } label: { RowLabel("Opruimen", systemImage: "sparkles") }
-                    NavigationLink { IndexersView() } label: { RowLabel("Zoekbronnen", systemImage: "magnifyingglass") }
-                }
-                Section("Server") {
-                    Button { power = .reboot } label: { RowLabel("Herstart server", systemImage: "arrow.clockwise") }
-                    Button(role: .destructive) { power = .shutdown } label: { RowLabel("Schakel server uit", systemImage: "power", isDestructive: true) }
-                }
-                Section {
+            MainPage(tab: .manage, title: "Beheer", subtitle: store.config.name) { EmptyView() } content: {
+                CardSection("App") {
+                    NavigationLink { ThemeView() } label: { RowLabel("Kleuren en weergave", systemImage: "paintbrush") }
+                    Button { router.sheet = .menu } label: { RowLabel("Menu aanpassen", systemImage: "menubar.rectangle") }
+                    NavigationLink { BackupView() } label: { RowLabel("Reservekopie in iCloud", systemImage: "icloud", value: backup.isOn ? "Aan" : "Uit") }
                     NavigationLink { ServicesView() } label: { RowLabel("Gekoppelde apps", systemImage: "link") }
                     NavigationLink { LoginsView() } label: { RowLabel("Automatisch inloggen", systemImage: "key") }
                     if EmbeddedTailscale.isAvailable { NavigationLink { TailscaleView() } label: { RowLabel("Tailscale", systemImage: "lock.shield") } }
-                    NavigationLink { SetupView(isFirstRun: false) } label: { RowLabel("Instellingen", systemImage: "gearshape") }
+                    NavigationLink { SetupView(isFirstRun: false) } label: { RowLabel("Server en beveiliging", systemImage: "gearshape") }
+                }
+                CardSection("Unraid", footer: "Terminal en instellingen vragen je Unraid-wachtwoord. Stel automatisch inloggen in, dan vult de app het voor je in.") {
+                    Button { router.tab = .shop } label: { RowLabel("Appwinkel", systemImage: "bag") }
+                    NavigationLink { StorageView() } label: { RowLabel("Opslag", systemImage: "internaldrive") }
+                    NavigationLink { DriveHealthView() } label: { RowLabel("Schijfgezondheid", systemImage: "stethoscope") }
+                    NavigationLink { VMsView() } label: { RowLabel("Virtuele machines", systemImage: "display") }
+                    NavigationLink { NotificationsView() } label: { RowLabel("Meldingen van Unraid", systemImage: "bell", value: (store.unread?.total).flatMap { $0 > 0 ? "\($0)" : nil }) }
+                    NavigationLink { LogListView() } label: { RowLabel("Logboeken", systemImage: "doc.text") }
+                    NavigationLink { SensorsView() } label: { RowLabel("Temperaturen", systemImage: "thermometer.medium") }
+                    NavigationLink { UnraidPagesView() } label: { RowLabel("Alle Unraid-instellingen", systemImage: "gearshape.2") }
+                    Button { gui = .terminal } label: { RowLabel("Terminal", systemImage: "terminal") }
+                }
+                CardSection("Hulpmiddelen") {
+                    if services.isConfigured(.homeAssistant) { Button { router.showsDoorbell = true } label: { RowLabel("Deurbel", systemImage: "bell.and.waves.left.and.right") } }
+                    NavigationLink { LabelsView() } label: { RowLabel("Label printen", systemImage: "printer") }
+                    NavigationLink { CleanupView() } label: { RowLabel("Media opruimen", systemImage: "sparkles") }
+                    NavigationLink { IndexersView() } label: { RowLabel("Zoekbronnen", systemImage: "magnifyingglass") }
+                }
+                CardSection("Server") {
+                    Button { power = .reboot } label: { RowLabel("Herstart server", systemImage: "arrow.clockwise") }
+                    Button(role: .destructive) { power = .shutdown } label: { RowLabel("Schakel server uit", systemImage: "power", isDestructive: true) }
                 }
             }
-            .navigationTitle("Beheer")
             .navigationDestination(item: $gui) { GUIScreen(task: $0) }
             .confirmationDialog(power == .reboot ? "Server herstarten?" : "Server uitschakelen?",
                                 isPresented: Binding(get: { power != nil }, set: { if !$0 { power = nil } }),
@@ -93,7 +91,7 @@ struct NotificationsView: View {
                             act(Q.deleteNotification, ["id": .string(item.id), "type": .string("ARCHIVE")])
                         }
                     } else {
-                        Button("Archiveer") { act(Q.archiveNotification, ["id": .string(item.id)]) }.tint(.accentColor)
+                        Button("Archiveer") { act(Q.archiveNotification, ["id": .string(item.id)]) }.tint(Theme.accent)
                     }
                 }
             }
@@ -104,7 +102,7 @@ struct NotificationsView: View {
                 ContentUnavailableView(showArchive ? "Archief is leeg" : "Geen nieuwe meldingen", systemImage: "bell")
             }
         }
-        .navigationTitle("Meldingen")
+        .pageTitle("Meldingen van Unraid")
         .toolbar {
             if !showArchive && !items.isEmpty { Button("Archiveer alles") { confirmArchiveAll = true } }
         }
@@ -138,7 +136,7 @@ struct NotificationsView: View {
         n.importance == "ALERT" ? "exclamationmark.octagon.fill" : n.importance == "WARNING" ? "exclamationmark.triangle.fill" : "info.circle.fill"
     }
     private func color(_ n: ServerNotification) -> Color {
-        n.importance == "ALERT" ? .red : n.importance == "WARNING" ? .orange : .accentColor
+        n.importance == "ALERT" ? .red : n.importance == "WARNING" ? .orange : Theme.barBlue
     }
 }
 
@@ -152,7 +150,7 @@ struct SensorsView: View {
             }
         }
         .overlay { if store.sensors.isEmpty { ContentUnavailableView("Geen sensoren gevonden", systemImage: "thermometer.medium") } }
-        .navigationTitle("Temperaturen")
+        .pageTitle("Temperaturen")
         .task { await poll(every: 10) { await store.loadTemperatures() } }
     }
 }

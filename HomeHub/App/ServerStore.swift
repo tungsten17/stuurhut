@@ -71,6 +71,8 @@ final class ServerStore {
     private(set) var arrayError: String?
     private(set) var shares: [Share] = []
     private(set) var unread: NotificationCountReply.Counts?
+    private(set) var plugins: [String] = []
+    private(set) var updateReport: UpdateReport?
     /// Namen van containers en ID's van VM's waar nu een actie op loopt.
     private(set) var busy: Set<String> = []
 
@@ -79,11 +81,18 @@ final class ServerStore {
     private static let configKey = "server", linksKey = "customLinks", keyAccount = "apiKey"
 
     init() {
+        config = ServerConfig(name: "Mijn server", addresses: [])
+        hasKey = false
+        customLinks = [:]
+        client = UnraidClient(addresses: [], apiKey: "")
+        reloadSaved()
+    }
+    /// Leest alles opnieuw uit het geheugen van dit apparaat, ook na het terugzetten van een reservekopie.
+    func reloadSaved() {
         let defaults = UserDefaults.standard
         let saved = defaults.data(forKey: Self.configKey).flatMap { try? JSONDecoder().decode(ServerConfig.self, from: $0) }
-        let config = saved ?? ServerConfig(name: "Mijn server", addresses: [])
         let key = Keychain.read(Self.keyAccount) ?? ""
-        self.config = config
+        config = saved ?? ServerConfig(name: "Mijn server", addresses: [])
         hasKey = !key.isEmpty
         customLinks = defaults.dictionary(forKey: Self.linksKey) as? [String: String] ?? [:]
         client = UnraidClient(addresses: config.urls, apiKey: key)
@@ -130,7 +139,7 @@ final class ServerStore {
 
     private func clear() {
         system = nil; metrics = nil; cpuHistory = []; sensors = []; containers = []; extras = [:]; updates = [:]
-        stats = [:]; vms = []; array = nil; shares = []; unread = nil; address = nil
+        stats = [:]; vms = []; array = nil; shares = []; unread = nil; address = nil; plugins = []; updateReport = nil
         connectionError = nil; containersError = nil; vmsError = nil; arrayError = nil
     }
 
@@ -286,17 +295,62 @@ final class ServerStore {
         if action == .update { await loadContainerExtras() }
     }
 
+    /// Verslag van "Alles bijwerken".
+    struct UpdateReport: Equatable {
+        enum State: Equatable { case waiting, busy, done, failed(String) }
+        struct Item: Identifiable, Equatable { let name: String; var state = State.waiting; var id: String { name } }
+        var items: [Item]
+        var isFinished = false
+        var failures: Int { items.filter { if case .failed = $0.state { return true } else { return false } }.count }
+    }
+
+    /// Werkt één voor één bij, zodat je precies ziet wat wel en niet lukte.
     func updateAll() async {
-        let list = updatable
+        guard updateReport?.isFinished ?? true else { return }
+        // Een container waar andere het netwerk van gebruiken, gaat eerst.
+        let list = updatable.sorted { dependents(of: $0).count > dependents(of: $1).count }
         guard !list.isEmpty else { return }
-        let names = Set(list.map(\.name))
-        busy.formUnion(names)
-        defer { busy.subtract(names) }
-        do {
-            let _: Ignored = try await fetch(Q.updateContainers, ["ids": .array(list.map { .string($0.apiID) })], timeout: 1500)
-        } catch { show("Updates", error) }
+        updateReport = UpdateReport(items: list.map { .init(name: $0.name) })
+        busy.formUnion(list.map(\.name))
+        defer { busy.subtract(list.map(\.name)); updateReport?.isFinished = true }
+        for (i, old) in list.enumerated() {
+            updateReport?.items[i].state = .busy
+            // Het ID verandert als een andere container is bijgewerkt.
+            let wasRunning = old.isRunning
+            do {
+                guard let c = container(named: old.name) else { throw APIError.server("Deze container bestaat niet meer.") }
+                let _: Ignored = try await fetch(Q.updateContainer, ["id": .string(c.apiID)], timeout: 900)
+                await loadContainers()
+                if wasRunning, let now = container(named: old.name), !now.isRunning { throw APIError.server("Bijgewerkt, maar niet opnieuw gestart.") }
+                updateReport?.items[i].state = .done
+            } catch { updateReport?.items[i].state = .failed(error.localizedDescription) }
+            busy.remove(old.name)
+        }
         await loadContainers()
         await loadContainerExtras()
+    }
+    func clearReport() { updateReport = nil }
+
+    /// Bestandsnamen van de geïnstalleerde plugins. Leeg als de sleutel dit niet mag lezen.
+    func loadPlugins() async { if let reply: PluginsReply = try? await fetch(Q.plugins) { plugins = reply.installedUnraidPlugins.map { $0.split(separator: "/").last.map(String.init) ?? $0 } } }
+
+    /// Mappen met instellingen die alleen deze container gebruikt.
+    func ownFolders(of c: Container) async -> [String] {
+        var all: [String: [JSONValue]] = [:]
+        for item in containers {
+            guard let reply: DockerReply<ContainerDetailsReply> = try? await fetch(Q.containerDetails, ["id": .string(item.apiID)]), let details = reply.docker.container else { return [] }
+            all[item.name] = details.mounts ?? []
+        }
+        return Container.ownFolders(all[c.name], others: containers.filter { $0.name != c.name }.map { all[$0.name] })
+    }
+
+    var connectionText: String {
+        guard let address else { return connectionError == nil ? "Verbinden…" : "Niet verbonden" }
+        switch ServerConfig.kind(of: address) {
+        case .lan: return "Thuisnetwerk"
+        case .tailscale: return "Tailscale"
+        case .internet: return "Internet"
+        }
     }
 
     func setAutostart(_ on: Bool, for c: Container) async {

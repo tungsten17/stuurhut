@@ -72,7 +72,7 @@ struct SharedPDFView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Wat wil je hiermee doen?").font(.headline)
                     NavigationLink { LabelPrintView(pdf: pdf.data) { dismiss() } } label: { choice("Label printen", "printer") }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent).tint(Theme.accent)
                     NavigationLink {
                         PaperlessShareView(pdf: pdf) {
                             dismiss()
@@ -85,7 +85,7 @@ struct SharedPDFView: View {
                 .padding()
                 .background(.bar)
             }
-            .navigationTitle(pdf.title)
+            .pageTitle(pdf.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Annuleer") { dismiss() } } }
         }
@@ -131,7 +131,7 @@ struct LabelPrintView: View {
             if let printed {
                 ContentUnavailableView {
                     Label(printed == 1 ? "Je label is geprint" : "Je \(printed) labels zijn geprint", systemImage: "checkmark.circle")
-                } actions: { Button("Klaar", action: onDone).buttonStyle(.borderedProminent) }
+                } actions: { Button("Klaar", action: onDone).buttonStyle(.borderedProminent).tint(Theme.accent) }
             } else if printer == nil {
                 ServiceUnavailable(service: .labels)
             } else if let error {
@@ -143,7 +143,7 @@ struct LabelPrintView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle("Label printen")
+        .pageTitle("Label printen")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: printer?.base) { await load(1) }
     }
@@ -174,11 +174,11 @@ struct LabelPrintView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent).controlSize(.large)
+            .buttonStyle(.borderedProminent).tint(Theme.accent).controlSize(.large)
             .disabled(isPrinting || images[1] == nil)
             .padding(.horizontal).padding(.bottom, 12)
         }
-        .background(Color(.systemGroupedBackground))
+        .background { PageBackground() }
     }
 
     private func load(_ n: Int) async {
@@ -214,11 +214,11 @@ struct LabelsView: View {
                 ContentUnavailableView {
                     Label("Kies een pdf", systemImage: "printer")
                 } description: { Text("Of deel een pdf vanuit een andere app en kies HomeHub.") } actions: {
-                    Button("Kies pdf") { isPicking = true }.buttonStyle(.borderedProminent)
+                    Button("Kies pdf") { isPicking = true }.buttonStyle(.borderedProminent).tint(Theme.accent)
                 }
             }
         }
-        .navigationTitle("Label printen")
+        .pageTitle("Label printen")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { if pdf != nil { Button("Andere pdf") { isPicking = true } } }
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.pdf]) { result in

@@ -1,5 +1,8 @@
 // Test van de app-kern zonder Xcode: swiftc HomeHub/Core/*.swift Tests/main.swift -o test && ./test
 import Foundation
+extension Container {
+    static func sample(_ name: String, port: Int) -> Container { try! JSONDecoder().decode(Container.self, from: Data(#"{"id":"x","names":["/\#(name)"],"image":"i","state":"RUNNING","status":"Up","autoStart":true,"ports":[{"publicPort":\#(port),"privatePort":1,"type":"TCP"}]}"#.utf8)) }
+}
 
 setvbuf(stdout, nil, _IONBF, 0)
 var failed = 0
@@ -136,6 +139,35 @@ let bulb = HAState(entity_id: "light.keuken", state: "on", attributes: ["friendl
 check(HAState(entity_id: "camera.a", state: "idle", attributes: ["last_video_id": .number(1)]).showsRecording && !bulb.showsRecording, "opname herkennen")
 check(HADashboard.preferred([HADashboard(url_path: "map", title: "Kaart"), HADashboard(url_path: "tablet", title: nil), HADashboard(url_path: "home-ios", title: "Home iOS")]) == "home-ios" && HADashboard.preferred([]) == "lovelace", "dashboard kiezen")
 check(bulb.canSwitch && bulb.stateText == "Aan" && warm.stateText == "21 °C" && !warm.canSwitch, "tekst bij apparaten")
+// Appwinkel, met de echte catalogus als die er is.
+let shopJSON = #"{"applist":[{"Name":"Uptime Kuma","Repository":"louislam/uptime-kuma:1","CategoryList":["Tools-Utilities"],"downloads":5,"Network":"bridge","Config":{"value":"3001","@attributes":{"Name":"Web","Target":"3001","Default":"3001","Mode":"tcp","Type":"Port","Display":"always","Required":"true"}}},{"Name":"Oud","Repository":"x/y","Deprecated":true},{"Name":"Los","Plugin":true,"PluginURL":"https://x/los.plg","Shell":[]}]}"#
+let shop = try! ShopFeed.parse(Data(shopJSON.utf8))
+check(shop.count == 2 && shop[0].fields.count == 1 && shop[0].image == "louislam/uptime-kuma" && shop[1].pluginFile == "los.plg", "catalogus lezen")
+if let data = try? Data(contentsOf: URL(fileURLWithPath: "/src/feed.json")) {
+    let t = Date(), all = try! ShopFeed.parse(data)
+    print("     catalogus:", all.count, "apps in", String(format: "%.1f", Date().timeIntervalSince(t)), "s; zonder icoon", all.filter { $0.icon.isEmpty }.count)
+    check(all.count > 4000 && ShopFeed.search(all, "uptime kuma").first?.image == "louislam/uptime-kuma" && ShopFeed.search(all, "jellyfin").first?.name.lowercased().contains("jellyfin") == true, "zoeken in de echte catalogus")
+    try? JSONEncoder().encode(InstallPlan(ShopFeed.search(all, "uptime kuma")[0], containers: []).form.map { [$0.0, $0.1] }).write(to: URL(fileURLWithPath: "/src/form.json"))
+}
+var plan = InstallPlan(shop[0], containers: [qbit])
+let blocked = Container.sample("web", port: 3001)
+check(plan.name == "UptimeKuma" && plan.missing.isEmpty && plan.conflicts([blocked]).first?.by == "web", "bezette poort herkennen")
+plan.freePorts([blocked]); check(plan.fields[0].value == "3002" && plan.conflicts([blocked]).isEmpty, "vrije poort kiezen")
+check(plan.script.contains("/Docker/AddContainer") && plan.form.filter { $0.0 == "confValue[]" }.count == 1, "installatieformulier")
+check(ShopScript.isAppFolder("/mnt/user/appdata/sonarr") && !["/mnt/user/appdata", "/mnt/user/appdata/", "/mnt/user/appdata/..", "/mnt/user/data/x", "/mnt/user/appdata/a/b", "/mnt/user/appdata/../x"].contains(where: ShopScript.isAppFolder), "alleen een eigen map onder appdata")
+func mount(_ p: String) -> JSONValue { .object(["Source": .string(p)]) }
+check(Container.ownFolders([mount("/mnt/user/appdata/sonarr/"), mount("/mnt/user/data")], others: [[mount("/mnt/user/appdata/radarr")]]) == ["/mnt/user/appdata/sonarr"]
+      && Container.ownFolders([mount("/mnt/user/appdata/deel/x")], others: [[mount("/mnt/cache/appdata/deel")]]).isEmpty, "gedeelde map niet wissen")
+// Huis
+func st(_ id: String, _ state: String, _ a: [String: JSONValue] = [:]) -> HAState { HAState(entity_id: id, state: state, attributes: a) }
+let home = [st("camera.woonkamer_c200_hd_stream_direct", "idle", ["friendly_name": .string("C200 HD Stream (Direct)")]), st("camera.lenovo_tab_m10", "idle"), st("button.woonkamer_c200_move_left", "x"), st("button.voordeur_open_deur", "x"),
+            st("sensor.p1_meter_vermogen_fase_1", "1", ["device_class": .string("power")]), st("sensor.p1_meter_vermogen", "146.0", ["device_class": .string("power"), "unit_of_measurement": .string("W")]), st("event.voordeur_ding", "2026-12-29T14:50:28.472+00:00"), st("sensor.stopcontact", "3", ["device_class": .string("power")])]
+check(HomePick.cameras(home).map(\.shortName) == ["C200"] && HomePick.motors(home[0], home) == [.left: "button.woonkamer_c200_move_left"], "camera's zonder tablet, met draaiknoppen")
+check(HomePick.watts(HomePick.power(home)) == 146 && HomePick.doorButton(home)?.id == "button.voordeur_open_deur" && HomePick.bell(home)?.id == "event.voordeur_ding", "stroom en deurbel vinden")
+check(PastMessage.parse([.object(["when": .string("2026-12-29T20:07:17+00:00"), "name": .string("Test"), "message": .string("huis¦Een bericht¦homehub://start")]), .object(["when": .string("2026-12-29T20:07:17+00:00"), "message": .string("started")])]).map(\.link) == ["homehub://start"], "eerdere meldingen")
+check(Expiry.hint("Deze polis is geldig  tot 31 december 2027 en", today: "2026-12-29")?.day == "2027-12-31" && Expiry.hint("Factuurdatum 01-02-2028", today: "2026-12-29") == nil && Expiry.hint("Garantie tot 01/02/2020", today: "2026-12-29") == nil && Expiry.hint("einddatum: 15-03-2027", today: "2026-12-29")?.day == "2027-03-15", "aflopende contracten herkennen")
+func doc(_ id: Int, _ c: Int?, _ f: Int?, _ t: Int? = nil) -> PaperlessDocument { try! JSONDecoder().decode(PaperlessDocument.self, from: Data(#"{"id":\#(id),"title":"d","correspondent":\#(c.map(String.init) ?? "null"),"storage_path":\#(f.map(String.init) ?? "null"),"document_type":\#(t.map(String.init) ?? "null")}"#.utf8)) }
+check(FolderAdvice.suggest(doc(9, 1, nil), [doc(1, 1, 5), doc(2, 1, 5), doc(3, 1, 6), doc(4, 2, 7)]) == 5 && FolderAdvice.suggest(doc(9, 3, nil), [doc(1, 1, 5)]) == nil && FolderAdvice.suggest(doc(9, 1, nil), [doc(1, 1, 5), doc(2, 1, 6)]) == nil, "map voorstellen per afzender")
 let site = URL(string: "http://192.168.1.10:8989/login")
 check(SiteLogin.isSameSite(site, URL(string: "http://192.168.1.10:8989")) && !SiteLogin.isSameSite(site, URL(string: "http://192.168.1.10:80")) && !SiteLogin.isSameSite(site, URL(string: "https://192.168.1.10:8989")) && !SiteLogin.isSameSite(site, URL(string: "http://192.168.1.11:8989")) && !SiteLogin.isSameSite(nil, nil) && SiteLogin.isSameSite(lan, URL(string: "http://192.168.1.10:80/x")), "wachtwoord alleen op hetzelfde adres")
 check(LoginScript.origin(site!) == "http://192.168.1.10:8989" && LoginScript.origin(URL(string: "http://Tower.local:80/x")!) == "http://tower.local", "adres voor het inlogscript")
@@ -211,6 +243,11 @@ if let text = ProcessInfo.processInfo.environment["DEMO_HOST"], ProcessInfo.proc
     let bigFilms = try await film.stored(seen), bigSeries = try await tv.stored(seen)
     check(bigFilms.map(\.title) == ["Oppenheimer", "Dune"] && bigFilms[1].watched != nil && bigFilms[0].watched == nil && bigSeries.count == 1 && bigSeries[0].watched != nil, "opruimhulp")
     try await film.deleteStored(bigFilms[0].number); check(true, "film verwijderen")
+    try await papers.move([4], to: 3); let moved = try await papers.allDocuments(); check(catalog.folders.count == 9 && moved.first { $0.id == 4 }?.storage_path == 3 && moved.first { $0.id == 2 }?.expiry(1) == "2027-01-20", "documenten in mappen")
+    let zip = try await papers.zip([1, 2]), field = try await papers.expiryField(), texts = try await papers.contents(); check(!zip.isEmpty && field == 1 && texts[3].flatMap { Expiry.hint($0, today: "2026-12-29") }?.day == "2028-11-21", "map downloaden en garantiedatum lezen")
+    let house = HomeAssistant(base: at(8124), token: "x"), day = try await house.agenda(), past = try await house.messages(), rings = try await house.moments("event.voordeur_ding"), all = try await house.states()
+    check(day.map(\.title) == ["Kantoordag", "Tandarts"] && past.count == 3 && past[0].kind == "deurbel" && rings.count == 3, "agenda, meldingen en aanbellen")
+    let groups = ParcelGroup.groups(Parcel.all(in: all, history: true)); check(groups.map(\.title).contains("Klaar om op te halen") && groups.last?.title == "Bezorgd" && HomePick.cameras(all).count == 3 && HomePick.motors(all[2], all).count == 4, "pakketten per groep: \(groups.map(\.title))")
     let printer = LabelPrinter(base: at(9180))
     let shown = try await printer.preview(Data("%PDF-1.4".utf8), label: 1); check(shown.count == 2 && !shown.image.isEmpty, "labelvoorbeeld")
     let printed = try await printer.print(Data("%PDF-1.4".utf8)); check(printed == 2, "label printen")

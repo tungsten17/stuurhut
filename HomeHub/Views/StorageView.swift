@@ -12,7 +12,7 @@ struct StorageView: View {
                 if let array = store.array { content(array) }
             }
             .overlay { if store.array == nil && store.arrayError == nil { ProgressView() } }
-            .navigationTitle("Opslag")
+            .pageTitle("Opslag")
             .refreshable { await store.loadArray(); await store.loadShares() }
             .task { await poll(every: 10) { await store.loadArray() } }
             .task { await store.loadShares() }

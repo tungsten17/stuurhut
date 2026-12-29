@@ -16,7 +16,7 @@ struct LogListView: View {
             }
         }
         .overlay { if isLoading && files.isEmpty { ProgressView() } }
-        .navigationTitle("Logboeken")
+        .pageTitle("Logboeken")
         .task {
             do {
                 let reply: LogFilesReply = try await store.fetch(Q.logFiles)
@@ -62,7 +62,7 @@ struct LogScreen: View {
             }
             .onChange(of: lines) { _, _ in if isLive && search.isEmpty { proxy.scrollTo("end", anchor: .bottom) } }
         }
-        .navigationTitle(title)
+        .pageTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Zoek in dit logboek")
         .toolbar {

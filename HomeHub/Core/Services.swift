@@ -385,10 +385,13 @@ struct PaperlessDocument: Decodable, Identifiable, Hashable, Sendable {
     let added: String?
     var correspondent, document_type: Int?
     var tags: [Int]?
+    /// De map waar het document in staat.
+    var storage_path: Int?
+    var custom_fields: [PaperlessField]?
     let mime_type, original_file_name: String?
     let page_count: Int?
-    static let fieldNames = ["id", "title", "created", "added", "correspondent", "document_type", "tags", "mime_type", "original_file_name", "page_count"]
-    enum CodingKeys: String, CodingKey { case id, title, created, added, correspondent, document_type, tags, mime_type, original_file_name, page_count }
+    static let fieldNames = ["id", "title", "created", "added", "correspondent", "document_type", "tags", "storage_path", "custom_fields", "mime_type", "original_file_name", "page_count"]
+    enum CodingKeys: String, CodingKey { case id, title, created, added, correspondent, document_type, tags, storage_path, custom_fields, mime_type, original_file_name, page_count }
 
     /// Alleen de datum, bijvoorbeeld "2026-12-18".
     var day: String { String((created ?? added ?? "").prefix(10)) }
@@ -398,7 +401,8 @@ struct PaperlessDocument: Decodable, Identifiable, Hashable, Sendable {
         return "\(clean.isEmpty ? "Document \(id)" : String(clean.prefix(120))).\(ending)"
     }
 }
-/// Afzender, documentsoort of label.
+struct PaperlessField: Codable, Hashable, Sendable { let field: Int; let value: JSONValue? }
+/// Afzender, documentsoort, label of map.
 struct PaperlessItem: Decodable, Identifiable, Hashable, Sendable {
     let id: Int
     let name: String
@@ -406,16 +410,19 @@ struct PaperlessItem: Decodable, Identifiable, Hashable, Sendable {
     let document_count: Int?
 }
 enum PaperlessKind: String, CaseIterable, Sendable {
-    case correspondents, document_types, tags
-    var title: String { self == .correspondents ? "Afzender" : self == .document_types ? "Soort" : "Label" }
+    case correspondents, document_types, tags, storage_paths
+    /// Waar je in de lijst op kunt filteren.
+    static let filters: [PaperlessKind] = [.correspondents, .document_types, .tags]
+    var title: String { self == .correspondents ? "Afzender" : self == .document_types ? "Soort" : self == .tags ? "Label" : "Map" }
 }
 struct PaperlessCatalog: Equatable, Sendable {
     var correspondents: [PaperlessItem] = []
     var types: [PaperlessItem] = []
     var tags: [PaperlessItem] = []
+    var folders: [PaperlessItem] = []
     subscript(kind: PaperlessKind) -> [PaperlessItem] {
-        get { kind == .correspondents ? correspondents : kind == .document_types ? types : tags }
-        set { switch kind { case .correspondents: correspondents = newValue; case .document_types: types = newValue; case .tags: tags = newValue } }
+        get { switch kind { case .correspondents: return correspondents; case .document_types: return types; case .tags: return tags; case .storage_paths: return folders } }
+        set { switch kind { case .correspondents: correspondents = newValue; case .document_types: types = newValue; case .tags: tags = newValue; case .storage_paths: folders = newValue } }
     }
     func name(_ kind: PaperlessKind, _ id: Int?) -> String? { id.flatMap { id in self[kind].first { $0.id == id }?.name } }
 }
@@ -483,10 +490,76 @@ struct Paperless: Sendable {
     func update(_ d: PaperlessDocument) async throws {
         let body: [String: JSONValue] = [
             "title": .string(d.title), "created": .string(d.day), "correspondent": d.correspondent.map { .number(Double($0)) } ?? .null,
-            "document_type": d.document_type.map { .number(Double($0)) } ?? .null, "tags": .array((d.tags ?? []).map { .number(Double($0)) }),
+            "document_type": d.document_type.map { .number(Double($0)) } ?? .null, "tags": .array((d.tags ?? []).map { .number(Double($0)) }), "storage_path": d.storage_path.map { .number(Double($0)) } ?? .null,
         ]
         _ = try await HTTP.send(name, base, "/api/documents/\(d.id)/", method: "PATCH", headers: headers, body: HTTP.json(body), type: "application/json", timeout: 45)
     }
+    /// Zet documenten in een map. Paperless leert daarvan voor de volgende keer.
+    func move(_ ids: [Int], to folder: Int?) async throws {
+        let body: [String: JSONValue] = ["documents": .array(ids.map { .number(Double($0)) }), "method": .string("set_storage_path"), "parameters": .object(["storage_path": folder.map { .number(Double($0)) } ?? .null])]
+        _ = try await HTTP.send(name, base, "/api/documents/bulk_edit/", method: "POST", headers: headers, body: HTTP.json(body), type: "application/json", timeout: 60)
+    }
+    /// Een map heet in Paperless een opslagpad. Nieuwe post gaat er vanzelf heen zodra Paperless het patroon kent.
+    func createFolder(_ title: String) async throws -> PaperlessItem {
+        let safe = title.replacingOccurrences(of: "[/\\\\{}]", with: "-", options: .regularExpression)
+        let body: [String: JSONValue] = ["name": .string(title), "path": .string("\(safe)/{{ created_year }}/{{ title }}"), "matching_algorithm": .number(6), "match": .string(""), "is_insensitive": .bool(true)]
+        return try HTTP.decode(name, try await HTTP.send(name, base, "/api/storage_paths/", method: "POST", headers: headers, body: HTTP.json(body), type: "application/json"))
+    }
+    /// Alle gekozen documenten in één zipbestand.
+    func zip(_ ids: [Int]) async throws -> Data {
+        let body: [String: JSONValue] = ["documents": .array(ids.map { .number(Double($0)) }), "content": .string("archive"), "compression": .string("deflated"), "follow_formatting": .bool(false)]
+        return try await HTTP.send(name, base, "/api/documents/bulk_download/", method: "POST", headers: ["Authorization": "Token \(token)"], body: HTTP.json(body), type: "application/json", timeout: 300)
+    }
+
+    // MARK: Aflopende contracten
+
+    static let expiryName = "Verloopt op"
+    private struct FieldDefinition: Decodable { let id: Int; let name, data_type: String }
+    /// Het datumveld in Paperless; de app maakt het zo nodig aan.
+    func expiryField() async throws -> Int {
+        let page: Page<FieldDefinition> = try HTTP.decode(name, try await HTTP.send(name, base, "/api/custom_fields/", query: [("page_size", "200")], headers: headers))
+        if let hit = page.results.first(where: { $0.name == Self.expiryName }) { return hit.id }
+        let made: FieldDefinition = try HTTP.decode(name, try await HTTP.send(name, base, "/api/custom_fields/", method: "POST", headers: headers, body: HTTP.json(["name": .string(Self.expiryName), "data_type": .string("date")]), type: "application/json"))
+        return made.id
+    }
+    func setExpiry(_ day: String?, field: Int, on d: PaperlessDocument) async throws {
+        var fields = (d.custom_fields ?? []).filter { $0.field != field }
+        if let day { fields.append(PaperlessField(field: field, value: .string(day))) }
+        let list = fields.map { JSONValue.object(["field": .number(Double($0.field)), "value": $0.value ?? .null]) }
+        _ = try await HTTP.send(name, base, "/api/documents/\(d.id)/", method: "PATCH", headers: headers, body: HTTP.json(["custom_fields": .array(list)]), type: "application/json")
+    }
+    private struct Content: Decodable { let id: Int; let content: String? }
+    func contents() async throws -> [Int: String] {
+        var all: [Int: String] = [:]
+        for page in 1...10 {
+            let reply: Page<Content> = try HTTP.decode(name, try await HTTP.send(name, base, "/api/documents/", query: [("page", String(page)), ("page_size", "50"), ("fields", "id,content")], headers: headers, timeout: 60))
+            for row in reply.results { all[row.id] = row.content ?? "" }
+            if reply.next == nil { break }
+        }
+        return all
+    }
+
+    // MARK: E-mail
+
+    struct MailAccount: Decodable, Identifiable, Equatable, Sendable { let id: Int; let name, username: String? }
+    func mailAccounts() async throws -> [MailAccount] {
+        let page: Page<MailAccount> = try HTTP.decode(name, try await HTTP.send(name, base, "/api/mail_accounts/", headers: headers))
+        return page.results
+    }
+    func fetchMail(_ account: Int) async throws { _ = try await HTTP.send(name, base, "/api/mail_accounts/\(account)/process/", method: "POST", headers: headers, body: HTTP.json([:]), type: "application/json", timeout: 60) }
+    /// Koppelt iCloud-mail: bijlagen uit de map "Paperless" gaan het archief in, de mail schuift door naar "Paperless klaar".
+    func connectMail(_ address: String, password: String) async throws {
+        let account: [String: JSONValue] = ["name": .string("iCloud"), "imap_server": .string("imap.mail.me.com"), "imap_port": .number(993), "imap_security": .number(2), "username": .string(address),
+                                            "password": .string(password), "character_set": .string("UTF-8"), "is_token": .bool(false), "account_type": .number(1)]
+        _ = try await HTTP.send(name, base, "/api/mail_accounts/test/", method: "POST", headers: headers, body: HTTP.json(account), type: "application/json", timeout: 60)
+        let made: MailAccount = try HTTP.decode(name, try await HTTP.send(name, base, "/api/mail_accounts/", method: "POST", headers: headers, body: HTTP.json(account), type: "application/json"))
+        let rule: [String: JSONValue] = ["name": .string("Map Paperless"), "account": .number(Double(made.id)), "enabled": .bool(true), "folder": .string("Paperless"), "maximum_age": .number(0), "attachment_type": .number(1),
+                                         "consumption_scope": .number(1), "action": .number(2), "action_parameter": .string("Paperless klaar"), "assign_title_from": .number(2), "assign_correspondent_from": .number(1), "assign_owner_from_rule": .bool(true)]
+        do { _ = try await HTTP.send(name, base, "/api/mail_rules/", method: "POST", headers: headers, body: HTTP.json(rule), type: "application/json") }
+        catch { try? await disconnectMail(made.id); throw error }
+    }
+    func disconnectMail(_ account: Int) async throws { _ = try await HTTP.send(name, base, "/api/mail_accounts/\(account)/", method: "DELETE", headers: headers) }
+
     /// Verplaatst naar de prullenbak van Paperless.
     func delete(_ id: Int) async throws { _ = try await HTTP.send(name, base, "/api/documents/\(id)/", method: "DELETE", headers: headers) }
     func thumbnail(_ id: Int) async throws -> Data {

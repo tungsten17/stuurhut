@@ -7,6 +7,7 @@ const names = [['sonarr', 8989], ['seerr', 5055], ['scrutiny', 8080, 8082], ['Re
 const containers = names.map(([n, ui, pub = ui, mode = 'bridge'], i) => ({ id: `srv:id-${n}`, names: ['/' + n], image: `ghcr.io/linuxserver/${n}:latest`, state: n === 'wa-qr' ? 'EXITED' : 'RUNNING', status: n === 'wa-qr' ? 'Exited (137) 2 hours ago' : 'Up 39 hours', autoStart: n !== 'wa-qr', autoStartOrder: i, autoStartWait: null, labels: label(ui), hostConfig: { networkMode: mode }, ports: pub ? [{ ip: '0.0.0.0', privatePort: ui || pub, publicPort: pub, type: 'TCP' }] : [] }));
 const disk = (id, name, size, used, o = {}) => ({ id, name, device: 'sda', size, status: 'DISK_OK', temp: 40, numErrors: 0, fsSize: String(size), fsFree: size - used, fsUsed: used, ...o });
 const sensor = (id, value) => ({ id, name: id, type: 'CUSTOM', current: { value, unit: 'CELSIUS', status: 'NORMAL' } });
+let plugins = ['community.applications.plg', 'unassigned.devices.plg', 'tailscale.plg'];
 const answers = {
   System: () => ({ info: { os: { distro: 'Unraid OS', release: '7.4', kernel: '6.18', hostname: 'test', uptime: new Date(Date.now() - 5.9 * 864e5).toISOString() }, cpu: { brand: 'AMD', cores: 4, threads: 4 }, versions: { core: { unraid: '7.4.1', api: '4.37.12' } } } }),
   Metrics: () => ({ metrics: { cpu: { percentTotal: 20 + Math.random() * 30, cpus: [] }, memory: { total: 15655000000, used: 9000000000, available: '6600000000', percentTotal: 57.8 }, network: [{ name: 'br0', operstate: 'up', rxSec: 2332000, txSec: 446000 }] } }),
@@ -22,6 +23,7 @@ const answers = {
   NotificationCount: () => ({ notifications: { overview: { unread: { info: 1, warning: 1, alert: 0, total: 2 } } } }),
   Notifications: () => ({ notifications: { list: [{ id: '1', title: 'Docker', subject: 'Update beschikbaar voor sonarr', description: 'Er staat een nieuwe versie klaar.', importance: 'INFO', timestamp: null, formattedTimestamp: '28-12-2026 09:12' }, { id: '2', title: 'Schijf', subject: 'cache is 83% vol', description: 'Pool nadert de limiet.', importance: 'WARNING', timestamp: null, formattedTimestamp: '27-12-2026 22:40' }] } }),
   LogFile: () => ({ logFile: { totalLines: 1, content: new Date(Date.now() - 864e5).toISOString().slice(0, 19).replace('T', ' ') + ' klaar zonder fouten' } }),
+  InstalledPlugins: () => ({ installedUnraidPlugins: plugins }),
   LogFiles: () => ({ logFiles: [{ name: 'gdrive-backup.log', path: '/var/log/gdrive-backup.log', size: 1000, modifiedAt: '' }, { name: 'syslog', path: '/var/log/syslog', size: 120000, modifiedAt: '' }] }),
 };
 const page = b => `<!doctype html><meta name=viewport content="width=device-width"><body style="font:16px monospace;background:#111;color:#ddd;padding:16px">${b}</body>`;
@@ -43,6 +45,8 @@ http.createServer((q, r) => {
     if (path === '/login') { if (q.method === 'POST') { log('UNRAID login ' + (/username=root/.test(b) && /password=geheim/.test(b) ? 'goed' : 'FOUT')); r.setHeader('set-cookie', 'in=1; path=/'); r.statusCode = 302; r.setHeader('location', '/Main'); return r.end(); } return html('<form method=post action=/login><input name=username type=text placeholder=Gebruikersnaam><input name=password type=password placeholder=Wachtwoord><button type=submit>Inloggen</button></form>'); }
     if (!/in=1/.test(q.headers.cookie ?? '') && path !== '/') { r.statusCode = 302; r.setHeader('location', '/login'); return r.end(); }
     if (path.startsWith('/webGui') || path.startsWith('/webterminal')) log(`${q.method} ${q.url} ${b}`);
+    if (path === '/Docker/AddContainer' && q.method === 'POST') { const f = new URLSearchParams(b); log(`INSTALLEER ${f.get('contName')} ${f.get('contRepository')} ${f.getAll('confTarget[]')} ${f.getAll('confValue[]')} token=${f.get('csrf_token')}`); containers.push({ ...containers[0], id: 'srv:id-nieuw', names: ['/' + f.get('contName')], image: f.get('contRepository') }); return html('Pulling image... The command finished successfully!'); }
+    if (path.endsWith('StartCommand.php')) { const c = new URLSearchParams(b).get('cmd') ?? '', m = c.match(/^plugin remove (.+)$/); if (m) plugins = plugins.filter(p => p !== m[1]); return r.end('plugin: ' + c); }
     if (path.endsWith('OpenTerminal.php')) return r.end('');
     if (path === '/webterminal/ttyd/') return html('root@server:~# <span id=o></span><script>window.term={input:s=>o.textContent+=escape(s),focus(){}}</script>');
     if (path.endsWith('Boot.php')) return html('<h2>Reboot - server</h2>System is going down... <script>setTimeout(()=>location="/Main",3000)</script>');
@@ -76,18 +80,25 @@ serve(8080, (q, path, query, body, json, r) => {
   if (path.endsWith('categories')) return json({ tv: {}, films: {} });
   json([t('Severance.S02E04.1080p.WEB.H264', 'downloading', 0.62, { dlspeed: 9100000, eta: 420 }), t('Ubuntu 26.04 LTS desktop amd64.iso', 'stalledDL', 0.18), t('Arrival.2016.2160p.UHD.BluRay', 'stalledUP', 1, { upspeed: 830000 }), t('Big Buck Bunny 4K', 'stoppedDL', 0.4), t('Sintel.2010', 'missingFiles', 0.9)]);
 });
+const paper = (id, title, created, correspondent, document_type, storage_path, tags = [], verloopt) => ({ id, title, created, added: created, correspondent, document_type, storage_path, tags, custom_fields: verloopt ? [{ field: 1, value: verloopt }] : [], mime_type: 'application/pdf', page_count: 2 });
+const papers = [paper(1, 'Energierekening december', '2026-12-18', 1, 1, 4, [2, 3]), paper(2, 'Polis zorgverzekering 2027', '2026-12-02', 2, 2, 9, [1], '2027-01-20'), paper(3, 'Garantiebewijs wasmachine', '2026-11-21', 3, 3, 5), paper(4, 'Factuur koptelefoon', '2026-12-10', 3, 1, null, [2]), paper(5, 'Jaaroverzicht hypotheek', '2025-10-14', null, null, null, [1, 3]), paper(6, 'Energierekening november', '2026-11-18', 1, 1, 4, [2])];
 serve(8000, (q, path, query, body, json, r) => {
   if (q.headers.authorization !== 'Token geheim') return json({ detail: 'nee' }, 401);
   if (path.endsWith('/thumb/')) { r.setHeader('content-type', 'image/png'); return r.end(png); }
   if (path.endsWith('/preview/') || path.endsWith('/download/')) { r.setHeader('content-type', 'application/pdf'); return r.end(pdf); }
+  if (path.endsWith('/bulk_edit/')) { const v = JSON.parse(body); log(`PAPERLESS ${path} ${body}`); if (v.method === 'set_storage_path') papers.filter(x => v.documents.includes(x.id)).forEach(x => x.storage_path = v.parameters.storage_path); return json({ result: 'OK' }); }
+  if (path.endsWith('/bulk_download/')) { r.setHeader('content-type', 'application/zip'); return r.end('PK'); }
   if (q.method !== 'GET') { log(`PAPERLESS ${q.method} ${path} ${path.includes('post_document') ? '' : body}`); if (q.method === 'DELETE') { r.statusCode = 204; return r.end(); } return json(path === '/api/correspondents/' ? { id: 99, name: 'Ziggo' } : path.includes('post_document') ? (/Dubbel/.test(body) ? 'taak-dubbel' : 'taak') : { id: 1 }); }
   if (path === '/api/tasks/') { const id = query.get('task_id'); return json([{ task_id: id, status: id === 'taak' ? 'SUCCESS' : 'FAILURE', result: id === 'taak' ? 'Success. New document id 9 created' : 'Dubbel.pdf: Not consuming Dubbel.pdf: It is a duplicate of Polis (#2).' }]); }
   const list = (...a) => json({ count: a.length, next: null, results: a });
   if (path === '/api/correspondents/') return list({ id: 1, name: 'Vattenfall', document_count: 2 }, { id: 2, name: 'Zilveren Kruis', document_count: 1 }, { id: 3, name: 'Coolblue', document_count: 2 });
   if (path === '/api/document_types/') return list({ id: 1, name: 'Factuur' }, { id: 2, name: 'Polis' }, { id: 3, name: 'Garantie' });
   if (path === '/api/tags/') return list({ id: 1, name: 'Belasting', color: '#a6cee3' }, { id: 2, name: 'Betaald', color: '#33a02c' }, { id: 3, name: 'Huis', color: '#e31a1c' });
-  const d = (id, title, created, correspondent, document_type, tags = []) => ({ id, title, created, added: created, correspondent, document_type, tags, mime_type: 'application/pdf', page_count: 2 });
-  const all = [d(1, 'Energierekening december', '2026-12-18', 1, 1, [2, 3]), d(2, 'Polis zorgverzekering 2027', '2026-12-02', 2, 2, [1]), d(3, 'Garantiebewijs wasmachine', '2026-11-21', 3, 3), d(4, 'Factuur koptelefoon', '2026-12-10', 3, 1, [2]), d(5, 'Jaaroverzicht hypotheek', '2025-10-14', null, null, [1, 3]), d(6, 'Energierekening november', '2026-11-18', 1, 1, [2])];
+  if (path === '/api/storage_paths/') return list(...['Auto', 'Belasting', 'Bonnen', 'Energie', 'Garantie', 'Huis', 'Verzekering', 'Werk', 'Zorg'].map((name, i) => ({ id: i + 1, name, document_count: 1 })));
+  if (path === '/api/custom_fields/') return list({ id: 1, name: 'Verloopt op', data_type: 'date' });
+  if (path === '/api/mail_accounts/') return list();
+  const all = papers;
+  if ((query.get('fields') ?? '').endsWith('content')) return list(...all.map(x => ({ id: x.id, content: x.id === 3 ? 'Coolblue garantiebewijs. Garantie tot 21-11-2028 op onderdelen.' : 'Factuur' })));
   const s = (query.get('query') ?? '').toLowerCase();
   list(...all.filter(x => x.title.toLowerCase().includes(s)));
 });
@@ -190,8 +201,22 @@ import { createServer as haServer } from 'node:http';
 haServer((q, r) => {
   const path = q.url.split('?')[0], json = v => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(v)); };
   if (path === '/manifest.json') return json({ name: 'Home Assistant' });
-  if (path === '/api/states') return json([['camera.fiets', 'idle', 'Fietscamera'], ['camera.woonkamer', 'idle', 'Woonkamer', { last_video_id: 1 }], ['camera.tuin', 'unavailable', 'Tuin'], ['light.keuken', 'on', 'Lichten keuken'], ['light.gang', 'off', 'Licht gang'],
+  const nu = Date.now(), iso = ms => new Date(nu + ms).toISOString(), uur = 3600000;
+  if (q.method === 'POST') { let t = ''; q.on('data', c => t += c); return q.on('end', () => { log(`HA ${path} ${t}`); json([]); }); }
+  const vermogen = { device_class: 'power', unit_of_measurement: 'W' };
+  if (path === '/api/states') return json([['camera.fietscamera_hd_stream_direct', 'idle', 'Fietscamera HD Stream (Direct)'], ['camera.woonkamer', 'idle', 'Woonkamer', { last_video_id: 1 }], ['camera.woonkamer_tapo_c200_hd_stream_direct', 'idle', 'Tapo C200 HD Stream (Direct)'], ['camera.woonkamer_lenovo_tab_m10_hd', 'idle', 'Lenovo Tab M10'],
+    ...['up', 'down', 'left', 'right'].map(d => [`button.woonkamer_tapo_c200_move_${d}`, 'unknown', `Draai ${d}`]), ['button.voordeur_open_deur', 'unknown', 'Voordeur Open deur'],
+    ['event.voordeur_ding', iso(-3 * uur), 'Voordeur Ding', { device_class: 'doorbell' }], ['event.voordeur_intercom_ontgrendelen', iso(-26 * uur), 'Intercom ontgrendelen'],
+    ['light.keuken', 'on', 'Lichten keuken'], ['light.gang', 'off', 'Licht gang'], ['light.woonkamer', 'on', 'Licht woonkamer'], ['script.slaapstand', 'off', 'Slaapstand'], ['script.film_kijken', 'off', 'Film kijken'], ['scene.avond', 'unknown', 'Avond'],
+    ['sensor.p1_meter_vermogen', '412', 'P1 meter Vermogen', vermogen], ['sensor.wasmachine_vermogen', '180', 'Wasmachine', vermogen], ['sensor.koelkast_vermogen', '65', 'Koelkast', vermogen], ['sensor.tv_vermogen', '48', 'Televisie', vermogen],
+    ['sensor.postnl_inkomende_pakketten', '3', 'PostNL', { parcels: [{ carrier: 'PostNL', barcode: 'A1', sender: 'Coolblue', status: 'out_for_delivery', delivered: false, planned_from: iso(uur / 2), planned_to: iso(2 * uur), url: 'https://postnl.nl/x' }, { carrier: 'DHL', barcode: 'A2', sender: 'Bol', status: 'in_transit', delivered: false, planned_from: iso(26 * uur), planned_to: iso(28 * uur) }, { carrier: 'Amazon', barcode: 'A4', contents: 'Kabel', pickup: true, pickup_point: 'Primera Dorpsstraat', status: 'ready_for_pickup', delivered: false }] }],
+    ['sensor.postnl_bezorgde_pakketten', '1', 'PostNL', { parcels: [{ carrier: 'PostNL', barcode: 'A3', sender: 'HEMA', status: 'delivered', delivered: true, delivered_at: iso(-20 * uur) }] }],
+    ...['deurbel', 'pakketten', 'server', 'huis', 'herinneringen', 'nachtstilte', 'ook_via_whatsapp'].map(k => [`input_boolean.homehub_${k}`, 'on', k]), ['input_datetime.homehub_stil_van', '23:00:00', 'Stil van'], ['input_datetime.homehub_stil_tot', '07:00:00', 'Stil tot'],
     ['sensor.licht', '210', 'Lichtsterkte', { unit_of_measurement: 'lx' }], ['automation.licht', 'on', 'Licht aan bij zonsondergang']].map(([entity_id, state, friendly_name, more]) => ({ entity_id, state, attributes: { friendly_name, ...more } })));
-  if (/camera_proxy\/camera(\.|%2E)(fiets|woonkamer)/i.test(path) && haBestaat('shots/beeld.jpg')) { r.setHeader('content-type', 'image/jpeg'); return r.end(haLees('shots/beeld.jpg')); }
+  if (path === '/api/calendars') return json([{ entity_id: 'calendar.werkrooster', name: 'Werkrooster' }, { entity_id: 'calendar.postnl_bezorgingen', name: 'x' }]);
+  if (path.startsWith('/api/calendars/')) return json([{ summary: 'Kantoordag', start: { date: iso(0).slice(0, 10) }, end: { date: iso(24 * uur).slice(0, 10) } }, { summary: 'Tandarts', location: 'Dorpsplein 4', start: { dateTime: iso(uur) }, end: { dateTime: iso(2 * uur) } }]);
+  if (path.startsWith('/api/logbook/')) return json([['Er wordt aangebeld', 'deurbel¦Er staat iemand voor de deur.¦homehub://deurbel', -3], ['Pakket bezorgd', 'pakketten¦HEMA is bezorgd.¦homehub://pakketten', -20], ['Back-up te oud', 'server¦De laatste back-up is 9 dagen oud.¦homehub://start', -30]].map(([name, message, t]) => ({ when: iso(t * uur), name, message, entity_id: 'script.homehub_melding' })));
+  if (path.startsWith('/api/history/period/')) return json([[-3, -27, -50].map(t => ({ state: iso(t * uur) }))]);
+  if (/camera_proxy\/camera(\.|%2E)(fietscamera|woonkamer)/i.test(path) && haBestaat('shots/beeld.jpg')) { r.setHeader('content-type', 'image/jpeg'); return r.end(haLees('shots/beeld.jpg')); }
   r.statusCode = 404; r.end();
 }).listen(8124);

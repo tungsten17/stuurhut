@@ -3,6 +3,8 @@ import SwiftUI
 /// Alle camera's uit Home Assistant naast elkaar. Tik op een beeld voor de grote versie.
 struct CamerasView: View {
     @Environment(ServicesStore.self) private var services
+    @Environment(HomeStatus.self) private var status
+    @Environment(Router.self) private var router
     @State private var cameras: [HAState] = []
     @State private var hasLoaded = false
     @AppStorage("hiddenCameras") private var hiddenText = ""
@@ -11,25 +13,20 @@ struct CamerasView: View {
     private var visible: [HAState] { cameras.filter { !hidden.contains($0.id) } }
 
     var body: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 16)], spacing: 16) {
+        MainPage(tab: .cameras, title: "Camera's", subtitle: visible.isEmpty ? "" : "\(visible.count) in beeld") {
+            if HomePick.bell(status.states) != nil || HomePick.doorButton(status.states) != nil { HeaderButton("Deurbel", "bell.and.waves.left.and.right") { router.showsDoorbell = true } }
+            if !hidden.isEmpty { HeaderButton("Toon alle camera's", "eye") { hiddenText = "" } }
+        } content: {
+            if !services.isConfigured(.homeAssistant) { ConnectPrompt(service: .homeAssistant, text: "Dan zie je hier al je camera's.").frame(minHeight: 340) }
+            else if !hasLoaded { ServiceUnavailable(service: .homeAssistant).frame(maxWidth: .infinity, minHeight: 340) }
+            else if visible.isEmpty { ContentUnavailableView("Geen camera's", systemImage: "video.slash") }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], spacing: 14) {
                 ForEach(visible) { camera in
-                    NavigationLink { CameraScreen(camera: camera) } label: { CameraTile(camera: camera) }
+                    NavigationLink { CameraScreen(camera: camera) } label: { CameraTile(camera: camera, canTurn: !HomePick.motors(camera, status.states).isEmpty) }
                         .buttonStyle(PressStyle())
                         .contextMenu { Button { hide(camera) } label: { Label("Verberg deze camera", systemImage: "eye.slash") } }
                 }
             }
-            .padding()
-        }
-        .background(Color(.systemGroupedBackground))
-        .overlay {
-            if !services.isConfigured(.homeAssistant) { ConnectPrompt(service: .homeAssistant, text: "Dan zie je hier al je camera's.") }
-            else if !hasLoaded { ServiceUnavailable(service: .homeAssistant) }
-            else if visible.isEmpty { ContentUnavailableView("Geen camera's", systemImage: "video.slash") }
-        }
-        .navigationTitle("Camera's")
-        .toolbar {
-            if !hidden.isEmpty { ToolbarItem(placement: .topBarTrailing) { Button("Toon alle") { hiddenText = "" } } }
         }
         .task { if services.homeAssistantURL == nil { await services.resolveHomeAssistant() } }
         .task(id: services.homeAssistantURL) { await poll(every: 30) { await load() } }
@@ -38,13 +35,14 @@ struct CamerasView: View {
     private func hide(_ camera: HAState) { hiddenText = (hidden.union([camera.id])).sorted().joined(separator: ",") }
     private func load() async {
         guard let states = try? await services.homeAssistant?.states() else { return }
-        cameras = states.filter { $0.domain == "camera" }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        cameras = HomePick.cameras(states)
         hasLoaded = true
     }
 }
 
 private struct CameraTile: View {
     let camera: HAState
+    var canTurn = false
     @Environment(ServicesStore.self) private var services
     @State private var image: UIImage?
     @State private var hasFailed = false
@@ -64,14 +62,15 @@ private struct CameraTile: View {
                 }
                 .clipped()
             HStack {
-                Text(camera.name).font(.body.weight(.medium)).lineLimit(1)
+                Text(camera.shortName).font(.body.weight(.semibold)).lineLimit(1)
                 Spacer()
-                if camera.showsRecording && image != nil { Text("Laatste opname").font(.caption).foregroundStyle(.secondary) }
+                if camera.showsRecording && image != nil { Text("Laatste opname").font(.system(size: 14)).foregroundStyle(Theme.muted) }
+                if canTurn { Label("Kan draaien", systemImage: "arrow.up.and.down.and.arrow.left.and.right").font(.system(size: 14)).foregroundStyle(Theme.muted) }
             }
-            .padding(12)
+            .padding(.horizontal, 16).padding(.vertical, 13)
         }
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .card()
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
         .task(id: services.homeAssistantURL) {
             await poll(every: camera.showsRecording ? 60 : 5) {
@@ -90,16 +89,21 @@ struct CameraScreen: View {
     @State private var showsLive = false
     @State private var zoom = 1.0
     @State private var startZoom = 1.0
+    @State private var turning: HomePick.Direction?
+    @Environment(HomeStatus.self) private var status
+    @Environment(ServerStore.self) private var store
 
     var body: some View {
         Group {
             if showsLive || camera.showsRecording {
-                HAWebScreen(page: HAPage(title: camera.name, icon: "video", path: "/lovelace?more-info-entity-id=\(camera.id)"))
+                HAWebScreen(page: HAPage(title: camera.shortName, icon: "video", path: "/lovelace?more-info-entity-id=\(camera.id)"))
             } else { still }
         }
-        .navigationTitle(camera.name)
+        .pageTitle(camera.shortName)
         .navigationBarTitleDisplayMode(.inline)
     }
+
+    private var motors: [HomePick.Direction: String] { HomePick.motors(camera, status.states) }
 
     private var still: some View {
         ZStack {
@@ -108,20 +112,56 @@ struct CameraScreen: View {
                 Image(uiImage: image).resizable().scaledToFit().scaleEffect(zoom)
                     .gesture(MagnifyGesture().onChanged { zoom = min(max(startZoom * $0.magnification, 1), 5) }.onEnded { _ in startZoom = zoom })
                     .onTapGesture(count: 2) { withAnimation { zoom = zoom > 1 ? 1 : 2.5; startZoom = zoom } }
-                    .accessibilityLabel("Beeld van \(camera.name)")
+                    .simultaneousGesture(motors.isEmpty ? nil : DragGesture(minimumDistance: 24).onEnded { turn($0.translation) })
+                    .accessibilityLabel("Beeld van \(camera.shortName)")
             } else { ProgressView().tint(.white) }
+            if !motors.isEmpty && image != nil { controls }
         }
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Live") { showsLive = true } } }
         .toolbarBackground(.black, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
+        .sensoryFeedback(.impact, trigger: turning) { $1 != nil }
         .task(id: services.homeAssistantURL) {
+            if status.states.isEmpty { await status.loadHome(services) }
             var misses = 0
             await poll(every: 1) {
                 guard let client = services.homeAssistant else { return }
                 if let data = try? await client.snapshot(camera.id), let new = UIImage(data: data) { image = new; misses = 0 }
                 else if !Task.isCancelled { misses += 1; if misses > 1 && image == nil { showsLive = true } }
             }
+        }
+    }
+
+    /// Veeg over het beeld, of tik op een pijl.
+    private var controls: some View {
+        VStack {
+            Spacer()
+            VStack(spacing: 6) {
+                arrow(.up, "chevron.up")
+                HStack(spacing: 34) { arrow(.left, "chevron.left"); arrow(.right, "chevron.right") }
+                arrow(.down, "chevron.down")
+                Text("Veeg over het beeld om de camera te draaien").font(.footnote).foregroundStyle(.white.opacity(0.75)).padding(.top, 4)
+            }
+            .padding(.bottom, 18)
+        }
+    }
+    private func arrow(_ direction: HomePick.Direction, _ icon: String) -> some View {
+        Button { press(direction) } label: { Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white).frame(width: 52, height: 52).background(turning == direction ? Theme.accent : .white.opacity(0.16), in: Circle()) }
+            .disabled(motors[direction] == nil || turning != nil)
+            .accessibilityLabel(direction == .left ? "Draai naar links" : direction == .right ? "Draai naar rechts" : direction == .up ? "Draai omhoog" : "Draai omlaag")
+    }
+    /// Je sleept het beeld opzij, dus de camera draait de andere kant op, net als bij een kaart.
+    private func turn(_ move: CGSize) {
+        guard zoom <= 1.05 else { return }
+        if abs(move.width) > abs(move.height) { press(move.width > 0 ? .left : .right) } else { press(move.height > 0 ? .up : .down) }
+    }
+    private func press(_ direction: HomePick.Direction) {
+        guard turning == nil, let id = motors[direction], let client = services.homeAssistant else { return }
+        turning = direction
+        Task {
+            do { try await client.service("button", "press", entity: id) } catch { store.show(camera.shortName, error) }
+            turning = nil
         }
     }
 }

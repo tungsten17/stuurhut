@@ -7,7 +7,7 @@ struct Panel<Content: View, Trailing: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack { Text(title).font(.title3.weight(.semibold)); Spacer(); trailing.font(.subheadline) }
+            HStack(alignment: .firstTextBaseline) { PanelTitle(title); Spacer(); trailing.font(.system(size: 15)) }
             content.frame(maxWidth: .infinity, alignment: .leading).card()
         }
     }
@@ -17,28 +17,30 @@ struct Panel<Content: View, Trailing: View>: View {
 
 struct ParcelsPanel: View {
     let parcels: [Parcel]
+    let open: () -> Void
     var body: some View {
         if !parcels.isEmpty {
-            Panel(title: "Pakketjes") {} content: {
-                VStack(spacing: 0) {
-                    ForEach(parcels) { p in
-                        HStack(spacing: 14) {
-                            Image(systemName: p.isDelivered ? "checkmark" : p.needsPickup ? "storefront" : "shippingbox.fill")
-                                .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).frame(width: 36, height: 36)
-                                .background((p.isDelivered ? Color.green : .orange).gradient, in: Circle()).accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(p.title).font(.body.weight(.medium)).lineLimit(1)
-                                Text(p.from == nil || p.isDelivered ? p.when() : "\(p.when()) · \(p.status)").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                            }
-                            Spacer(minLength: 6)
-                            Text(p.carrier).font(.caption).foregroundStyle(.secondary)
-                        }
-                        .padding(14)
-                        if p.id != parcels.last?.id { Divider().padding(.leading, 64) }
-                    }
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) { PanelTitle("Onderweg"); Spacer(); Button("Alle pakketten", action: open).font(.system(size: 15)) }
+                CardSection { ForEach(parcels.prefix(4)) { p in Button(action: open) { ParcelRow(parcel: p) } } }
             }
         }
+    }
+}
+struct ParcelRow: View {
+    let parcel: Parcel
+    var body: some View {
+        HStack(spacing: 13) {
+            TileIcon(icon: parcel.isDelivered ? "checkmark" : parcel.needsPickup ? "storefront" : "shippingbox", color: parcel.isDelivered ? Color(red: 0.09, green: 0.5, blue: 0.35) : nil)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(parcel.title).font(.body.weight(.semibold)).lineLimit(1)
+                Text(parcel.from == nil || parcel.isDelivered ? parcel.when() : "\(parcel.when()) · \(parcel.status)").font(.system(size: 14)).foregroundStyle(Theme.muted).lineLimit(2)
+                if let place = parcel.pickupPoint, !parcel.isDelivered { Text(place).font(.system(size: 14)).foregroundStyle(Theme.muted).lineLimit(1) }
+            }
+            Spacer(minLength: 6)
+            Text(parcel.carrier).font(.system(size: 14)).foregroundStyle(Theme.muted)
+        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -75,14 +77,30 @@ struct BackupsPanel: View {
 /// Haalt op wat Home Assistant en Unraid weten over pakketjes en back-ups.
 @MainActor @Observable
 final class HomeStatus {
+    private(set) var states: [HAState] = []
+    /// Onderweg of vandaag bezorgd.
     private(set) var parcels: [Parcel] = []
+    private(set) var parcelGroups: [ParcelGroup] = []
+    private(set) var agenda: [AgendaItem] = []
     private(set) var backups: [Backup] = []
 
-    func load(_ store: ServerStore, _ services: ServicesStore) async {
+    func loadHome(_ services: ServicesStore) async {
+        guard let fresh = try? await services.homeAssistant?.states(), !Task.isCancelled else { return }
+        states = fresh
+        let now = Parcel.all(in: fresh), groups = ParcelGroup.groups(Parcel.all(in: fresh, history: true))
+        if now != parcels { parcels = now }
+        if groups != parcelGroups { parcelGroups = groups }
+        // De naam voor de begroeting komt de eerste keer uit Home Assistant.
+        if UserDefaults.standard.string(forKey: "ownerName") == nil, let person = fresh.first(where: { $0.domain == "person" }) {
+            UserDefaults.standard.set(person.name.split(separator: " ").first.map(String.init)?.capitalizedFirst ?? "", forKey: "ownerName")
+        }
+    }
+    func loadAgenda(_ services: ServicesStore) async { if let list = try? await services.homeAssistant?.agenda(), !Task.isCancelled { agenda = list } }
+
+    func loadBackups(_ store: ServerStore, _ services: ServicesStore) async {
         var found: [Backup] = []
-        if let states = try? await services.homeAssistant?.states() {
-            parcels = Parcel.all(in: states)
-            if let backup = Backup.homeAssistant(states) { found.append(backup) }
+        if let list = try? await services.homeAssistant?.states() {
+            if let backup = Backup.homeAssistant(list) { found.append(backup) }
         } else { found += backups.filter { $0.name == "Home Assistant" } }
         if let server = await server(store) { found.insert(server, at: 0) }
         if !Task.isCancelled { backups = found }
@@ -114,7 +132,7 @@ struct RecentDocumentsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !documents.isEmpty {
-                HStack { Text("Nieuwe documenten").font(.title3.weight(.semibold)); Spacer(); Button("Alles", action: open).font(.subheadline) }
+                HStack(alignment: .firstTextBaseline) { PanelTitle("Nieuwe documenten"); Spacer(); Button("Alle documenten", action: open).font(.system(size: 15)) }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 14) {
                         ForEach(documents) { d in
@@ -180,7 +198,7 @@ struct LayoutEditor: View {
             Button("Zet alles terug") { layout = StartLayout() }
         }
         .environment(\.editMode, .constant(.active))
-        .navigationTitle("Start aanpassen")
+        .pageTitle("Start aanpassen")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Gereed") { dismiss() } } }
     }
@@ -262,9 +280,10 @@ struct GlobalResults: View {
 
     private struct UnraidLink: Identifiable { let title, icon, path: String; var id: String { path } }
     private enum Place: String, CaseIterable, Identifiable {
-        case storage = "Opslag", health = "Schijfgezondheid", machines = "Virtuele machines", notifications = "Meldingen", logs = "Logboeken", temperatures = "Temperaturen", terminal = "Terminal",
+        case storage = "Opslag", health = "Schijfgezondheid", machines = "Virtuele machines", notifications = "Meldingen van Unraid", logs = "Logboeken", temperatures = "Temperaturen", terminal = "Terminal",
              documents = "Documenten", labels = "Label printen", cleanup = "Opruimen", indexers = "Zoekbronnen", apps = "Gekoppelde apps", logins = "Automatisch inloggen",
-             automations = "Automatiseringen", scripts = "Scripts", scenes = "Scènes", integrations = "Integraties", updates = "Home Assistant-updates", cameras = "Camera's"
+             automations = "Automatiseringen", scripts = "Scripts", scenes = "Scènes", integrations = "Integraties", updates = "Home Assistant-updates", cameras = "Camera's",
+             shop = "Appwinkel", parcels = "Pakketten", messages = "Meldingen", theme = "Kleuren en weergave", copy = "Reservekopie in iCloud", expiry = "Aflopende contracten", mail = "E-mail naar Paperless", energy = "Stroomverbruik"
         var id: String { rawValue }
         var icon: String {
             switch self {
@@ -286,9 +305,27 @@ struct GlobalResults: View {
             case .integrations: return "puzzlepiece.extension"
             case .updates: return "arrow.up.circle"
             case .cameras: return "video"
+            case .shop: return "bag"
+            case .parcels: return "shippingbox"
+            case .messages: return "bell"
+            case .theme: return "paintbrush"
+            case .copy: return "icloud"
+            case .expiry: return "calendar"
+            case .mail: return "envelope"
+            case .energy: return "bolt"
             }
         }
-        var needsHome: Bool { [.automations, .scripts, .scenes, .integrations, .updates, .cameras].contains(self) }
+        var tab: AppTab? {
+            switch self {
+            case .documents: return .documents
+            case .cameras: return .cameras
+            case .shop: return .shop
+            case .parcels: return .parcels
+            case .messages: return .messages
+            default: return nil
+            }
+        }
+        var needsHome: Bool { [.automations, .scripts, .scenes, .integrations, .updates, .cameras, .parcels, .messages, .energy].contains(self) }
     }
 
     private var text: String { search.trimmingCharacters(in: .whitespaces) }
@@ -412,7 +449,8 @@ struct GlobalResults: View {
 
     @ViewBuilder private var settings: some View {
         ResultSection(title: "Onderdelen van de app", items: places) { p in
-            NavigationLink { destination(p) } label: { RowLabel(p.rawValue, systemImage: p.icon) }
+            if let tab = p.tab { Button { router.tab = tab } label: { RowLabel(p.rawValue, systemImage: p.icon) } }
+            else { NavigationLink { destination(p) } label: { RowLabel(p.rawValue, systemImage: p.icon) } }
         }
         ResultSection(title: "Unraid-instellingen", items: pages) { p in
             NavigationLink { GUIScreen(task: .page(p.path), title: p.title) } label: { RowLabel(p.title, systemImage: p.icon) }
@@ -431,7 +469,6 @@ struct GlobalResults: View {
         case .logs: LogListView()
         case .temperatures: SensorsView()
         case .terminal: GUIScreen(task: .terminal)
-        case .documents: DocumentsView()
         case .labels: LabelsView()
         case .cleanup: CleanupView()
         case .indexers: IndexersView()
@@ -442,7 +479,12 @@ struct GlobalResults: View {
         case .scenes: HAEntitiesView(kind: .scenes)
         case .integrations: HAIntegrationsView()
         case .updates: HAUpdatesView()
-        case .cameras: CamerasView()
+        case .theme: ThemeView()
+        case .copy: BackupView()
+        case .expiry: ExpiryView()
+        case .mail: MailView()
+        case .energy: EnergyView()
+        case .documents, .cameras, .shop, .parcels, .messages: EmptyView()
         }
     }
 
@@ -556,7 +598,7 @@ struct CleanupView: View {
             else if !connected.contains(where: { services.baseURL($0, store) != nil }) { ServiceUnavailable(service: connected[0]) }
             else { list }
         }
-        .navigationTitle("Opruimen")
+        .pageTitle("Opruimen")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -575,7 +617,7 @@ struct CleanupView: View {
                 ForEach(shown) { item in
                     Button { if chosen.remove(item.id) == nil { chosen.insert(item.id) } } label: {
                         HStack(spacing: 14) {
-                            Image(systemName: chosen.contains(item.id) ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(chosen.contains(item.id) ? Color.accentColor : Color.secondary)
+                            Image(systemName: chosen.contains(item.id) ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(chosen.contains(item.id) ? Theme.accent : Color.secondary)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.title).foregroundStyle(Color.primary).lineLimit(2)
                                 Text(detail(item)).font(.caption).foregroundStyle(Color.secondary)

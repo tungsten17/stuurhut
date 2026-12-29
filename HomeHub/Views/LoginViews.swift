@@ -30,7 +30,7 @@ struct LoginBanner: View {
                 Button(controller.loginState == .rejected ? "Pas aan" : "Stel in", action: edit).font(.subheadline.weight(.semibold))
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(Color.accentColor.opacity(0.14))
+            .background(Theme.accent.opacity(0.14))
         }
     }
 }
@@ -63,7 +63,7 @@ struct LoginEditor: View {
                 Button("Zet automatisch inloggen uit", role: .destructive) { store(nil) }
             }
         }
-        .navigationTitle(title)
+        .pageTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if showsClose { ToolbarItem(placement: .cancellationAction) { Button("Annuleer") { dismiss() } } }
@@ -97,7 +97,7 @@ struct LoginsView: View {
                 ForEach(store.webApps) { row($0.name, $0.name) }
             }
         }
-        .navigationTitle("Automatisch inloggen")
+        .pageTitle("Automatisch inloggen")
         .task { if store.containers.isEmpty { await store.loadContainers() } }
     }
     private func row(_ site: String, _ title: String) -> some View {

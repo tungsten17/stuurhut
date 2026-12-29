@@ -48,7 +48,7 @@ struct AgendaView: View {
                 Section(title(day.date)) {
                     ForEach(day.items) { item in
                         HStack(spacing: 12) {
-                            Image(systemName: item.isTV ? "tv" : "film").foregroundStyle(Color.accentColor).frame(width: 26)
+                            Image(systemName: item.isTV ? "tv" : "film").foregroundStyle(Theme.accent).frame(width: 26)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.title).font(.body.weight(.medium))
                                 Text(item.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
@@ -158,7 +158,7 @@ struct JellyfinView: View {
                 }
                 .padding().frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(Color(.systemGroupedBackground))
+            .background { PageBackground() }
             .refreshable { await load(all: true) }
             .navigationDestination(item: $web) { WebScreen(target: $0) }
             .task(id: services.baseURL(.jellyfin, store)) {
@@ -187,7 +187,7 @@ struct JellyfinView: View {
             if let progress = s.progress { UsageBarPlain(fraction: progress) }
         }
         .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
     }
 
     private func card(_ item: JellyfinItem) -> some View {
@@ -242,7 +242,7 @@ struct IndexersView: View {
             else if services.baseURL(.prowlarr, store) == nil { ServiceUnavailable(service: .prowlarr) }
             else { list }
         }
-        .navigationTitle("Zoekbronnen")
+        .pageTitle("Zoekbronnen")
         .navigationDestination(item: $web) { WebScreen(target: $0) }
     }
 
@@ -311,7 +311,7 @@ struct DriveHealthView: View {
         Group {
             if services.baseURL(.scrutiny, store) == nil { ServiceUnavailable(service: .scrutiny) } else { list }
         }
-        .navigationTitle("Schijfgezondheid")
+        .pageTitle("Schijfgezondheid")
         .navigationDestination(item: $web) { WebScreen(target: $0) }
     }
 

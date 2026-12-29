@@ -1,74 +1,57 @@
 import SwiftUI
 
 struct DockerView: View {
-    private enum Filter: String, CaseIterable { case all = "Alle", running = "Actief", stopped = "Gestopt" }
+    private enum Filter: Hashable { case all, running, stopped, updates }
     @Environment(ServerStore.self) private var store
+    @Environment(Router.self) private var router
     @State private var search = ""
+    @State private var isSearching = false
     @State private var filter = Filter.all
     @State private var web: WebTarget?
     @State private var stopping: Container?
     @State private var confirmUpdateAll = false
     @State private var isChecking = false
+    @State private var path = NavigationPath()
 
     private var shown: [Container] {
         store.containers.filter { c in
-            (filter == .all || (filter == .running) == c.isRunning)
-                && (search.isEmpty || c.name.localizedCaseInsensitiveContains(search) || c.image.localizedCaseInsensitiveContains(search))
+            let fits: Bool
+            switch filter {
+            case .all: fits = true
+            case .running: fits = c.isRunning
+            case .stopped: fits = !c.isRunning
+            case .updates: fits = store.hasUpdate(c)
+            }
+            return fits && (search.isEmpty || Match.hit(search, [c.name, c.image]))
         }
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let error = store.containersError {
-                    Section { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
-                }
-                Section {
-                    Picker("Filter", selection: $filter) {
-                        ForEach(Filter.allCases, id: \.self) { Text($0.rawValue) }
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                }
-                if !store.updatable.isEmpty {
-                    Section {
-                        Button { confirmUpdateAll = true } label: {
-                            RowLabel(store.updatable.count == 1 ? "1 update installeren" : "\(store.updatable.count) updates installeren",
-                                     systemImage: "arrow.down")
-                        }
-                    }
-                }
-                Section {
-                    ForEach(shown) { row($0) }
-                } footer: {
-                    Text("\(store.containers.filter(\.isRunning).count) van \(store.containers.count) actief")
-                }
+        NavigationStack(path: $path) {
+            let running = store.containers.filter(\.isRunning).count, stopped = store.containers.count - running
+            MainPage(tab: .docker, title: "Docker", subtitle: store.containers.isEmpty ? store.connectionText : "\(running) actief, \(stopped) gestopt") {
+                HeaderButton("Zoek een container", isSearching ? "xmark" : "magnifyingglass") { withAnimation(.snappy) { isSearching.toggle(); search = "" } }
+                HeaderButton("Appwinkel", "bag") { router.tab = .shop }
+                Menu {
+                    Button("Controleer op updates", systemImage: "arrow.triangle.2.circlepath") { isChecking = true; Task { await store.checkForUpdates(); isChecking = false } }.disabled(isChecking)
+                } label: { HeaderIcon(icon: "ellipsis") }.accessibilityLabel("Meer")
+            } top: {
+                ChoiceBar(choices: [(Filter.all, "Alles"), (.running, "Actief"), (.stopped, "Gestopt"), (.updates, store.updatable.isEmpty ? "Updates" : "Updates \(store.updatable.count)")], selection: $filter)
+            } content: {
+                if isSearching { SearchField(prompt: "Zoek een container", text: $search, focusesDirectly: true) }
+                if let error = store.containersError { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
+                if isChecking { HStack(spacing: 12) { ProgressView(); Text("Controleren op updates…").foregroundStyle(Theme.muted) } }
+                if let report = store.updateReport { UpdateReportCard(report: report) } else if !store.updatable.isEmpty { updates }
+                if shown.isEmpty && !store.containers.isEmpty { ContentUnavailableView(filter == .updates ? "Alles is bijgewerkt" : "Geen containers gevonden", systemImage: "square.grid.2x2") }
+                if store.containers.isEmpty && store.containersError == nil { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 10)], spacing: 10) { ForEach(shown) { tile($0) } }
             }
-            .overlay {
-                if store.containers.isEmpty && store.containersError == nil { ProgressView() }
-                else if shown.isEmpty && !store.containers.isEmpty {
-                    ContentUnavailableView("Geen containers gevonden", systemImage: "shippingbox")
-                }
-            }
-            .navigationTitle("Docker")
             .navigationDestination(for: String.self) { ContainerView(name: $0) }
-            .searchable(text: $search, prompt: "Zoek een container")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    if isChecking { ProgressView() } else {
-                        Button {
-                            isChecking = true
-                            Task { await store.checkForUpdates(); isChecking = false }
-                        } label: { Label("Controleer op updates", systemImage: "arrow.triangle.2.circlepath") }
-                    }
-                }
-            }
             .refreshable { await store.loadContainers(); await store.loadContainerExtras() }
             .navigationDestination(item: $web) { WebScreen(target: $0) }
             .stopConfirmation($stopping, store: store)
             .confirmationDialog("Alle updates installeren?", isPresented: $confirmUpdateAll, titleVisibility: .visible) {
-                Button("Installeer updates") { Task { await store.updateAll() } }
+                Button("Alles bijwerken") { Task { await store.updateAll() } }
             } message: {
                 Text("Deze containers zijn even niet bereikbaar: \(store.updatable.map(\.name).joined(separator: ", ")).")
             }
@@ -77,47 +60,98 @@ struct DockerView: View {
         }
     }
 
-    private func row(_ c: Container) -> some View {
-        NavigationLink(value: c.name) {
-            HStack(spacing: 12) {
-                ContainerIcon(container: c, size: 42)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(c.name).font(.body.weight(.medium)).lineLimit(1)
-                    HStack(spacing: 8) {
-                        StateBadge(text: c.stateLabel, color: c.color)
-                        if store.hasUpdate(c) { Text("Update").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor) }
-                        if c.isRunning, let s = store.stats[c.dockerID] {
-                            Text("\(Format.percent(s.cpuPercent)) · \(s.memory)").font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+    private var updates: some View {
+        let names = store.updatable.map(\.name)
+        return HStack(spacing: 13) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(names.count == 1 ? "1 update klaar" : "\(names.count) updates klaar").font(.body.weight(.semibold))
+                Text(names.count < 3 ? names.joined(separator: " en ") : "\(names[0]), \(names[1]) en \(names.count - 2) meer").font(.system(size: 14)).foregroundStyle(Theme.muted).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Button("Alles bijwerken") { confirmUpdateAll = true }.buttonStyle(PillButton())
+        }
+        .padding(.leading, 17).padding([.vertical, .trailing], 13).card(highlighted: true)
+    }
+
+    private func tile(_ c: Container) -> some View {
+        let isBusy = store.busy.contains(c.name)
+        return NavigationLink(value: c.name) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 11) {
+                    ContainerIcon(container: c, size: 42)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(c.name).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        HStack(spacing: 6) {
+                            Circle().fill(store.hasUpdate(c) && c.isRunning && !c.isUnhealthy ? Theme.warm : c.color).frame(width: 7, height: 7)
+                            Text(store.hasUpdate(c) && c.isRunning && !c.isUnhealthy ? "Update" : c.stateLabel).font(.system(size: 13)).foregroundStyle(Theme.muted).lineLimit(1)
                         }
                     }
                 }
-                Spacer(minLength: 0)
-                if store.busy.contains(c.name) { ProgressView() }
-                else if c.isRunning, let url = store.webURL(for: c) {
-                    Button { web = WebTarget(title: c.name, url: url) } label: {
-                        Image(systemName: "arrow.up.forward").font(.footnote.weight(.bold)).foregroundStyle(Color.accentColor)
-                            .frame(width: 32, height: 32).background(Color.accentColor.opacity(0.13), in: Circle()).frame(width: 40, height: 40)
+                Spacer(minLength: 10)
+                if isBusy { HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Bezig…").font(.system(size: 13)).foregroundStyle(Theme.muted) }.frame(height: 32) }
+                else if c.isRunning {
+                    let s = store.stats[c.dockerID]
+                    VStack(spacing: 7) {
+                        HStack { Text(s.map { "\($0.cpuPercent.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "nl_NL"))))%" } ?? "–"); Spacer(); Text(s?.memory ?? "–") }
+                            .font(.system(size: 13)).monospacedDigit().foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+                        ThinBar(fraction: min((s?.memPercent ?? 0) / 100 * 4, 1), color: Theme.barBlue)
                     }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Open \(c.name)")
+                } else {
+                    Button { Task { await store.perform(c.isPaused ? .unpause : .start, on: c) } } label: {
+                        Text(c.isPaused ? "Hervatten" : "Starten").font(.system(size: 14, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 36).background(Theme.accent.opacity(0.3), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
+            .padding(14).frame(maxWidth: .infinity, minHeight: 128, maxHeight: 128, alignment: .leading).card().contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+        .buttonStyle(PressStyle())
+        .contextMenu {
+            if c.isRunning, let url = store.webURL(for: c) { Button("Open", systemImage: "arrow.up.forward.app") { web = WebTarget(title: c.name, url: url) } }
             if c.isRunning {
-                Button("Stop") { stopping = c }.tint(.red)
-                Button("Herstart") { Task { await store.perform(.restart, on: c) } }.tint(.orange)
-            } else if c.isPaused {
-                Button("Hervat") { Task { await store.perform(.unpause, on: c) } }.tint(.green)
-            } else {
-                Button("Start") { Task { await store.perform(.start, on: c) } }.tint(.green)
+                Button("Herstart", systemImage: "arrow.clockwise") { Task { await store.perform(.restart, on: c) } }
+                if store.hasUpdate(c) { Button("Installeer update", systemImage: "arrow.down.circle") { Task { await store.perform(.update, on: c) } } }
+                Button("Stop", systemImage: "stop", role: .destructive) { stopping = c }
             }
         }
     }
 }
 
+/// Laat per container zien of het bijwerken gelukt is.
+struct UpdateReportCard: View {
+    let report: ServerStore.UpdateReport
+    @Environment(ServerStore.self) private var store
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(!report.isFinished ? "Bijwerken…" : report.failures == 0 ? "Alles is bijgewerkt" : report.failures == 1 ? "1 update is niet gelukt" : "\(report.failures) updates zijn niet gelukt").font(.body.weight(.semibold))
+                Spacer()
+                if report.isFinished { Button { withAnimation { store.clearReport() } } label: { Image(systemName: "xmark").font(.footnote.weight(.bold)).frame(width: 32, height: 32) }.buttonStyle(.plain).accessibilityLabel("Sluit verslag") }
+            }
+            ForEach(report.items) { item in
+                HStack(alignment: .top, spacing: 11) {
+                    Group {
+                        switch item.state {
+                        case .waiting: Image(systemName: "clock").foregroundStyle(Theme.muted)
+                        case .busy: ProgressView().controlSize(.small)
+                        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good)
+                        case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warm)
+                        }
+                    }
+                    .frame(width: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name)
+                        if case .failed(let why) = item.state { Text(why).font(.footnote).foregroundStyle(Theme.muted) }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(16).card(highlighted: true)
+    }
+}
+
 extension Container {
-    var color: Color { isPaused ? .orange : isRunning ? (isUnhealthy ? .red : .green) : .gray }
+    var color: Color { isPaused ? Theme.warm : isRunning ? (isUnhealthy ? .red : Theme.good) : .gray }
 }
 
 extension View {
@@ -142,7 +176,7 @@ struct ContainerView: View {
     @State private var gui: GUITask?
     @State private var stopping: Container?
     @State private var confirmUpdate = false
-    @State private var confirmRemove = false
+    @State private var removing: Container?
     @State private var editLink = false
     @State private var link = ""
     @State private var details: ContainerDetailsReply.Details?
@@ -152,11 +186,12 @@ struct ContainerView: View {
             if let c = store.container(named: name) { content(c) }
             else { ContentUnavailableView("Container niet gevonden", systemImage: "shippingbox") }
         }
-        .navigationTitle("")
+        .pageTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $web) { WebScreen(target: $0) }
         .navigationDestination(item: $gui) { GUIScreen(task: $0) }
         .stopConfirmation($stopping, store: store)
+        .sheet(item: $removing, onDismiss: { if store.container(named: name) == nil { dismiss() } }) { c in NavigationStack { RemoveView(container: c) }.lockable() }
         .task { await poll(every: 6) { await store.loadContainers() } }
         .task { await store.followStats() }
     }
@@ -234,7 +269,7 @@ struct ContainerView: View {
                 ForEach(mounts, id: \.self) { detail("Map", $0) }
             }
             Section {
-                Button(role: .destructive) { confirmRemove = true } label: { RowLabel("Verwijder container", systemImage: "trash.fill", isDestructive: true) }.tint(.red)
+                Button(role: .destructive) { removing = c } label: { RowLabel("Verwijder container", systemImage: "trash.fill", isDestructive: true) }.tint(.red)
             }
             .disabled(isBusy)
         }
@@ -248,12 +283,6 @@ struct ContainerView: View {
         } message: {
             let others = store.dependents(of: c).map(\.name)
             Text("De container is even niet bereikbaar." + (others.isEmpty ? "" : " Controleer daarna \(others.joined(separator: ", ")), want die gebruikt dit netwerk."))
-        }
-        .confirmationDialog("\(c.name) verwijderen?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Verwijder container", role: .destructive) { Task { if await store.remove(c, withImage: false) { dismiss() } } }
-            Button("Verwijder container en image", role: .destructive) { Task { if await store.remove(c, withImage: true) { dismiss() } } }
-        } message: {
-            Text("Dit kun je niet ongedaan maken. Je mappen in appdata blijven staan, maar gegevens die alleen in de container staan gaan verloren.")
         }
         .alert("Webadres", isPresented: $editLink) {
             TextField("Poort of adres", text: $link).textInputAutocapitalization(.never).autocorrectionDisabled()

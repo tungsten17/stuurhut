@@ -23,6 +23,8 @@ enum Q {
     static let autostart = "mutation Autostart($entries: [DockerAutostartEntryInput!]!) { docker { updateAutostartConfiguration(entries: $entries) } }"
     static let refreshDigests = "mutation RefreshDigests { refreshDockerDigests }"
 
+    static let plugins = "query InstalledPlugins { installedUnraidPlugins }"
+
     static let vms = "query VMs { vms { domains { id name state } } }"
     static let startVM = "mutation StartVM($id: PrefixedID!) { vm { start(id: $id) } }"
     static let stopVM = "mutation StopVM($id: PrefixedID!) { vm { stop(id: $id) } }"

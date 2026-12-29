@@ -111,6 +111,46 @@ struct HomeAssistant: Sendable {
     func states() async throws -> [HAState] { try HTTP.decode(name, try await call("/states")) }
     /// Het nieuwste beeld van een camera, als afbeelding.
     func snapshot(_ camera: String) async throws -> Data { try await call("/camera_proxy/\(HTTP.encode(camera))", timeout: 15) }
+    func state(_ entity: String) async throws -> HAState { try HTTP.decode(name, try await call("/states/\(HTTP.encode(entity))")) }
+    func service(_ domain: String, _ service: String, data: [String: JSONValue]) async throws { _ = try await call("/services/\(domain)/\(service)", body: data, post: true, timeout: 30) }
+
+    private struct CalendarRow: Decodable { let entity_id: String }
+    private struct EventRow: Decodable {
+        struct Moment: Decodable { let date, dateTime: String? }
+        let summary, location: String?
+        let start, end: Moment?
+    }
+    /// Alles wat vandaag in je agenda's staat. Bezorgagenda's en schema's van apparaten blijven weg.
+    func agenda(now: Date = Date(), calendar: Calendar = .current) async throws -> [AgendaItem] {
+        let rows: [CalendarRow] = try HTTP.decode(name, try await call("/calendars"))
+        let from = calendar.startOfDay(for: now), to = calendar.date(byAdding: .day, value: 1, to: from) ?? now, iso = ISO8601DateFormatter()
+        let range = "?start=\(HTTP.encode(iso.string(from: from)))&end=\(HTTP.encode(iso.string(from: to)))"
+        var found: [AgendaItem] = []
+        for row in rows where !["bezorging", "deliver", "schedule"].contains(where: row.entity_id.contains) {
+            guard let data = try? await call("/calendars/\(HTTP.encode(row.entity_id))\(range)"), let events = try? JSONDecoder().decode([EventRow].self, from: data) else { continue }
+            for e in events {
+                let item = AgendaItem(title: e.summary ?? "Afspraak", start: e.start?.dateTime.flatMap(Format.date), end: e.end?.dateTime.flatMap(Format.date), place: e.location.flatMap { $0.isEmpty ? nil : $0 })
+                // Dezelfde afspraak staat soms in meerdere agenda's.
+                if !found.contains(where: { $0.id == item.id }), item.end.map({ $0 > now }) ?? true { found.append(item) }
+            }
+        }
+        return found.sorted { ($0.start ?? .distantPast, $0.title) < ($1.start ?? .distantPast, $1.title) }
+    }
+
+    static let messageScript = "script.homehub_melding"
+    func messages(days: Double = 10, now: Date = Date()) async throws -> [PastMessage] {
+        let from = ISO8601DateFormatter().string(from: now.addingTimeInterval(-days * 86400)), to = ISO8601DateFormatter().string(from: now.addingTimeInterval(60))
+        let rows: [JSONValue] = try HTTP.decode(name, try await call("/logbook/\(HTTP.encode(from))?entity=\(Self.messageScript)&end_time=\(HTTP.encode(to))", timeout: 40))
+        return PastMessage.parse(rows)
+    }
+    /// Tijdstippen waarop iets gebeurde, zoals aanbellen. Nieuwste eerst.
+    func moments(_ entity: String, days: Double = 7, now: Date = Date()) async throws -> [Date] {
+        let from = ISO8601DateFormatter().string(from: now.addingTimeInterval(-days * 86400))
+        let lists: [[JSONValue]] = try HTTP.decode(name, try await call("/history/period/\(HTTP.encode(from))?filter_entity_id=\(HTTP.encode(entity))&no_attributes&end_time=\(HTTP.encode(ISO8601DateFormatter().string(from: now)))", timeout: 40))
+        let start = now.addingTimeInterval(-days * 86400)
+        return Array(Set((lists.first ?? []).compactMap { $0["state"]?.text.flatMap(Format.date) }.filter { $0 >= start })).sorted(by: >)
+    }
+
     func checkConfig() async throws -> HAConfigCheck { try HTTP.decode(name, try await call("/config/core/check_config", post: true, timeout: 90)) }
     func reload(entry id: String) async throws { _ = try await call("/config/config_entries/entry/\(HTTP.encode(id))/reload", post: true, timeout: 60) }
     func service(_ domain: String, _ service: String, entity: String? = nil, timeout: TimeInterval = 30) async throws {

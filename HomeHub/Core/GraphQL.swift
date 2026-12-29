@@ -4,7 +4,7 @@ import FoundationNetworking
 #endif
 
 /// Willekeurige JSON, voor variabelen en voor vrije velden zoals labels.
-enum JSONValue: Codable, Equatable, Sendable {
+enum JSONValue: Codable, Hashable, Sendable {
     case string(String), number(Double), bool(Bool), array([JSONValue]), object([String: JSONValue]), null
 
     init(from decoder: Decoder) throws {

@@ -15,11 +15,15 @@
 		<key>LSHandlerRank</key><string>Alternate</string>
 		<key>LSItemContentTypes</key><array><string>public.jpeg</string><string>public.png</string><string>public.heic</string><string>public.image</string></array>
 	</dict></array>
+	<key>CFBundleURLTypes</key>
+	<array><dict><key>CFBundleURLName</key><string>nl.homehub.app</string><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleURLSchemes</key><array><string>homehub</string></array></dict></array>
+	<key>UIApplicationShortcutItems</key>
+	<array><dict><key>UIApplicationShortcutItemType</key><string>homehub://scannen</string><key>UIApplicationShortcutItemTitle</key><string>Scannen</string><key>UIApplicationShortcutItemIconSymbolName</key><string>doc.viewfinder</string></dict><dict><key>UIApplicationShortcutItemType</key><string>homehub://deurbel</string><key>UIApplicationShortcutItemTitle</key><string>Deurbel</string><key>UIApplicationShortcutItemIconSymbolName</key><string>bell.and.waves.left.and.right</string></dict><dict><key>UIApplicationShortcutItemType</key><string>homehub://zoeken</string><key>UIApplicationShortcutItemTitle</key><string>Zoeken</string><key>UIApplicationShortcutItemIconSymbolName</key><string>magnifyingglass</string></dict><dict><key>UIApplicationShortcutItemType</key><string>homehub://pakketten</string><key>UIApplicationShortcutItemTitle</key><string>Pakketten</string><key>UIApplicationShortcutItemIconSymbolName</key><string>shippingbox</string></dict></array>
 	<key>LSSupportsOpeningDocumentsInPlace</key><false/>
 	<key>NSAppTransportSecurity</key>
 	<dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 	<key>NSCameraUsageDescription</key><string>Om documenten te scannen voor Paperless.</string>
-	<key>NSFaceIDUsageDescription</key><string>Hiermee kan alleen jij de app openen.</string>
+	<key>NSFaceIDUsageDescription</key><string>Hiermee kan alleen jij de app en de voordeur openen.</string>
 	<key>NSLocalNetworkUsageDescription</key><string>Nodig om je server op je thuisnetwerk te bereiken.</string>
 	<key>UILaunchScreen</key><dict/>
 	<key>UISupportedInterfaceOrientations</key>

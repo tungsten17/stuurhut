@@ -6,9 +6,11 @@ struct Parcel: Identifiable, Equatable, Sendable {
     let id, carrier, title, status: String
     let isDelivered, needsPickup: Bool
     let from, to, deliveredAt: Date?
+    var link: URL?
+    var pickupPoint: String?
 
     /// Leest de lijst "parcels" van alle bezorgdiensten. Een pakket dat twee diensten melden, telt één keer.
-    static func all(in states: [HAState], now: Date = Date()) -> [Parcel] {
+    static func all(in states: [HAState], now: Date = Date(), history: Bool = false) -> [Parcel] {
         var found: [String: Parcel] = [:]
         for state in states where state.domain == "sensor" && !state.entity_id.contains("uitgaande") && !state.entity_id.contains("outgoing") {
             guard case .array(let list)? = state.attributes["parcels"] else { continue }
@@ -20,13 +22,14 @@ struct Parcel: Identifiable, Equatable, Sendable {
                 let name = [item["contents"], item["sender"]].compactMap { $0?.text }.first { !$0.isEmpty }
                 let id = item["barcode"]?.text ?? "\(state.entity_id)-\(found.count)"
                 let parcel = Parcel(id: id, carrier: item["carrier"]?.text ?? "Pakket", title: name ?? "Pakket", status: label(item["status"]?.text ?? "", raw: item["raw_status"]?.text),
-                                    isDelivered: delivered, needsPickup: pickup, from: date("planned_from"), to: date("planned_to"), deliveredAt: date("delivered_at"))
+                                    isDelivered: delivered, needsPickup: pickup, from: date("planned_from"), to: date("planned_to"), deliveredAt: date("delivered_at"),
+                                    link: item["url"]?.text.flatMap(URL.init(string:)).flatMap { ["http", "https"].contains($0.scheme) ? $0 : nil }, pickupPoint: item["pickup_point"]?.text ?? item["pickup_point"]?["name"]?.text)
                 if let old = found[id], old.isDelivered || !delivered { continue }
                 found[id] = parcel
             }
         }
         // Bezorgde pakketten zijn alleen vandaag nog interessant.
-        return found.values.filter { !$0.isDelivered || ($0.deliveredAt.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false) }
+        return found.values.filter { history || !$0.isDelivered || ($0.deliveredAt.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false) }
             .sorted { ($0.isDelivered ? 1 : 0, $0.from ?? .distantFuture, $0.id) < ($1.isDelivered ? 1 : 0, $1.from ?? .distantFuture, $1.id) }
     }
 
@@ -123,9 +126,11 @@ struct Backup: Identifiable, Equatable, Sendable {
 
 struct StartLayout: Codable, Equatable, Sendable {
     enum Part: String, Codable, CaseIterable, Sendable {
-        case actions, attention, parcels, backups, documents, apps, downloads
+        case quick, actions, today, attention, parcels, backups, documents, apps, downloads
         var title: String {
             switch self {
+            case .quick: return "Snelle bediening"
+            case .today: return "Vandaag"
             case .actions: return "Snelknoppen"
             case .attention: return "Aandacht nodig"
             case .parcels: return "Pakketjes"
@@ -183,4 +188,162 @@ struct StoredMedia: Identifiable, Equatable, Sendable {
 struct WatchHistory: Equatable, Sendable {
     var films: [String: Date] = [:]
     var series: [String: Date] = [:]
+}
+
+// MARK: Pakketten per groep
+
+struct ParcelGroup: Identifiable, Equatable, Sendable {
+    let title: String
+    let parcels: [Parcel]
+    var id: String { title }
+    static func groups(_ all: [Parcel], now: Date = Date()) -> [ParcelGroup] {
+        func today(_ d: Date?) -> Bool { d.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false }
+        let open = all.filter { !$0.isDelivered }, ready = open.filter { $0.needsPickup || $0.status == "Klaar om op te halen" }
+        let ids = Set(ready.map(\.id)), rest = open.filter { !ids.contains($0.id) }
+        let done = all.filter(\.isDelivered).sorted { ($0.deliveredAt ?? .distantPast) > ($1.deliveredAt ?? .distantPast) }
+        return [ParcelGroup(title: "Klaar om op te halen", parcels: ready), ParcelGroup(title: "Vandaag", parcels: rest.filter { today($0.from) }),
+                ParcelGroup(title: "Onderweg", parcels: rest.filter { !today($0.from) }), ParcelGroup(title: "Bezorgd", parcels: Array(done.prefix(20)))].filter { !$0.parcels.isEmpty }
+    }
+}
+
+// MARK: Snelle bediening, stroom, deurbel en camera's
+
+enum HomePick {
+    static let quickDomains: Set<String> = ["light", "switch", "scene", "script", "cover", "input_boolean", "fan", "media_player"]
+    /// Eerste keuze zolang je zelf niets instelt: een paar scripts en lampen.
+    static func quick(_ states: [HAState]) -> [String] {
+        func first(_ domain: String, _ n: Int) -> [String] { states.filter { $0.domain == domain && $0.isAvailable }.map(\.id).sorted().prefix(n).map { $0 } }
+        return first("light", 2) + first("script", 2)
+    }
+    /// Het verbruik van het hele huis.
+    static func power(_ states: [HAState]) -> HAState? {
+        let all = states.filter { $0.domain == "sensor" && $0.attributes["device_class"]?.text == "power" && Double($0.state) != nil }
+        let words = ["p1_meter", "slimme_meter", "smart_meter", "dsmr"]
+        return all.filter { s in words.contains { s.entity_id.contains($0) } && !s.entity_id.contains("fase") && !s.entity_id.contains("phase") }.min { $0.entity_id.count < $1.entity_id.count }
+    }
+    static func watts(_ state: HAState?) -> Double? { state.flatMap { s in Double(s.state).map { s.attributes["unit_of_measurement"]?.text == "kW" ? $0 * 1000 : $0 } } }
+
+    static func doorButton(_ states: [HAState]) -> HAState? {
+        states.first { $0.domain == "button" && ["open_deur", "open_door", "deur_open", "unlock", "ontgrendel"].contains(where: $0.entity_id.contains) } ?? states.first { $0.domain == "lock" }
+    }
+    static func bell(_ states: [HAState]) -> HAState? { states.first { $0.domain == "event" && ($0.entity_id.hasSuffix("_ding") || $0.attributes["device_class"]?.text == "doorbell") } }
+    static func opened(_ states: [HAState]) -> HAState? { states.first { $0.domain == "event" && ["ontgrendel", "unlock"].contains(where: $0.entity_id.contains) } }
+
+    /// Echte camera's. Een tablet geeft zijn eigen scherm of voorkant door en hoort er niet bij.
+    static func cameras(_ states: [HAState]) -> [HAState] {
+        states.filter { c in c.domain == "camera" && !["tab_m", "_tablet", "lenovo_t", "galaxy_tab", "fully_kiosk", "fire_hd"].contains(where: c.entity_id.contains) }
+            .sorted { $0.shortName.localizedCaseInsensitiveCompare($1.shortName) == .orderedAscending }
+    }
+    static func bellCamera(_ cameras: [HAState], chosen: String) -> HAState? {
+        cameras.first { $0.id == chosen } ?? cameras.first { c in ["fiets", "voordeur", "deurbel", "doorbell", "front"].contains(where: c.entity_id.contains) } ?? cameras.first
+    }
+    enum Direction: String, CaseIterable, Sendable { case left, right, up, down }
+    /// De knoppen waarmee deze camera draait, als hij dat kan.
+    static func motors(_ camera: HAState, _ states: [HAState]) -> [Direction: String] {
+        let ids = Set(states.lazy.filter { $0.domain == "button" }.map(\.id))
+        var slug = String(camera.entity_id.dropFirst("camera.".count))
+        while !slug.isEmpty {
+            let found = Direction.allCases.reduce(into: [Direction: String]()) { r, d in let id = "button.\(slug)_move_\(d.rawValue)"; if ids.contains(id) { r[d] = id } }
+            if !found.isEmpty { return found }
+            guard let cut = slug.lastIndex(of: "_") else { break }
+            slug = String(slug[..<cut])
+        }
+        return [:]
+    }
+}
+extension HAState {
+    /// Zonder technische toevoeging, zoals "HD Stream (Direct)".
+    var shortName: String {
+        let clean = name.replacingOccurrences(of: "(?i)\\s*(hd|sd)?\\s*stream\\s*(\\(direct\\))?|\\s*live-weergave", with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        return clean.isEmpty ? name : clean
+    }
+}
+
+// MARK: Agenda van vandaag
+
+struct AgendaItem: Identifiable, Equatable, Sendable {
+    let title: String
+    let start: Date?
+    let end: Date?
+    let place: String?
+    var id: String { "\(title)|\(start?.timeIntervalSince1970 ?? 0)" }
+    var isAllDay: Bool { start == nil }
+}
+
+// MARK: Eerdere meldingen
+
+struct PastMessage: Identifiable, Equatable, Sendable {
+    let date: Date
+    let title, text, kind, link: String
+    var id: String { "\(date.timeIntervalSince1970)|\(title)" }
+    static let separator: Character = "¦"
+    static func parse(_ rows: [JSONValue]) -> [PastMessage] {
+        rows.compactMap { row in
+            guard let when = row["when"]?.text.flatMap(Format.date), let message = row["message"]?.text else { return nil }
+            let p = message.split(separator: separator, omittingEmptySubsequences: false).map { String($0).trimmingCharacters(in: .whitespaces) }
+            guard p.count == 3 else { return nil }
+            return PastMessage(date: when, title: row["name"]?.text ?? "HomeHub", text: p[1], kind: p[0], link: p[2])
+        }
+        .sorted { $0.date > $1.date }
+    }
+}
+
+// MARK: Aflopende contracten
+
+struct ExpiryHint: Equatable, Sendable { let day: String; let line: String }
+enum Expiry {
+    private static let words = ["verloopt", "vervalt", "einddatum", "eindigt", "geldig tot", "geldig t/m", "garantie tot", "loopt af", "looptijd tot", "opzeggen voor", "opzegtermijn", "expires", "valid until", "expiry", "contractduur tot", "tot en met"]
+    private static let months = ["jan", "feb", "maa", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]
+
+    /// Zoekt een datum in de toekomst vlak achter een woord als "geldig tot". Het blijft een voorstel; jij bevestigt.
+    static func hint(_ content: String, today: String) -> ExpiryHint? {
+        let text = content.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression), lower = text.lowercased()
+        for word in words {
+            var from = lower.startIndex
+            while let hit = lower.range(of: word, range: from..<lower.endIndex) {
+                from = hit.upperBound
+                let tail = String(lower[hit.upperBound...].prefix(60))
+                if let day = date(in: tail), day > today {
+                    let line = String(lower[hit.lowerBound...].prefix(70))
+                    return ExpiryHint(day: day, line: line.capitalizedFirst)
+                }
+            }
+        }
+        return nil
+    }
+    /// Leest 31-12-2027, 31/12/2027, 2027-12-31 en 31 december 2027.
+    static func date(in text: String) -> String? {
+        func make(_ y: Int, _ m: Int, _ d: Int) -> String? { (1...12).contains(m) && (1...31).contains(d) && (2000...2100).contains(y) ? String(format: "%04d-%02d-%02d", y, m, d) : nil }
+        func groups(_ pattern: String) -> [String]? {
+            guard let r = try? NSRegularExpression(pattern: pattern), let m = r.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+            return (1..<m.numberOfRanges).compactMap { Range(m.range(at: $0), in: text).map { String(text[$0]) } }
+        }
+        if let g = groups("\\b(\\d{4})-(\\d{1,2})-(\\d{1,2})\\b"), g.count == 3 { return make(Int(g[0]) ?? 0, Int(g[1]) ?? 0, Int(g[2]) ?? 0) }
+        if let g = groups("\\b(\\d{1,2})[-/.](\\d{1,2})[-/.](\\d{4})\\b"), g.count == 3 { return make(Int(g[2]) ?? 0, Int(g[1]) ?? 0, Int(g[0]) ?? 0) }
+        if let g = groups("\\b(\\d{1,2}) ([a-z]{3})[a-z]* (\\d{4})\\b"), g.count == 3 {
+            let short = g[1] == "mrt" ? "maa" : g[1] == "may" ? "mei" : g[1] == "oct" ? "okt" : g[1] == "mar" ? "maa" : g[1]
+            return months.firstIndex(of: short).flatMap { make(Int(g[2]) ?? 0, $0 + 1, Int(g[0]) ?? 0) }
+        }
+        return nil
+    }
+}
+extension PaperlessDocument {
+    func expiry(_ field: Int?) -> String? { field.flatMap { f in custom_fields?.first { $0.field == f }?.value?.text } }
+}
+
+// MARK: Mappen
+
+enum FolderAdvice {
+    /// De map waar documenten van dezelfde afzender (of anders dezelfde soort) meestal in staan.
+    static func suggest(_ d: PaperlessDocument, _ all: [PaperlessDocument]) -> Int? {
+        func usual(_ same: [PaperlessDocument], atLeast: Int) -> Int? {
+            let counts = Dictionary(grouping: same.compactMap(\.storage_path), by: { $0 }).mapValues(\.count), total = counts.values.reduce(0, +)
+            guard let best = counts.max(by: { ($0.value, -$0.key) < ($1.value, -$1.key) }), best.value >= atLeast, Double(best.value) / Double(total) > 0.5 else { return nil }
+            return best.key
+        }
+        let others = all.filter { $0.id != d.id }
+        if let c = d.correspondent, let hit = usual(others.filter { $0.correspondent == c }, atLeast: 1) { return hit }
+        if let t = d.document_type, let hit = usual(others.filter { $0.document_type == t }, atLeast: 2) { return hit }
+        return nil
+    }
 }

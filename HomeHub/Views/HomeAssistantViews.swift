@@ -24,6 +24,7 @@ struct HAPage: Identifiable, Hashable {
 struct HomeAssistantView: View {
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services
+    @Environment(Router.self) private var router
     @State private var config: HAConfig?
     @State private var states: [HAState] = []
     @State private var issues: [HAIssue] = []
@@ -36,71 +37,57 @@ struct HomeAssistantView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            MainPage(tab: .home, title: "Home Assistant", subtitle: services.homeAssistantUnreachable ? "Niet bereikbaar" : config.map { "Verbonden, versie \($0.version)" } ?? "Verbinden…",
+                     status: services.homeAssistantUnreachable ? Theme.warm : config == nil ? .gray : Theme.good) {
+                HeaderButton("Open Home Assistant", "arrow.up.forward.app") { page = HAPage(title: "Home Assistant", icon: "house", path: "/lovelace") }
+            } content: {
                 if !services.isConfigured(.homeAssistant) {
-                    ConnectPrompt(service: .homeAssistant, text: "Dan beheer je hier updates, automatiseringen, integraties en alle instellingen.")
-                } else { list }
+                    ConnectPrompt(service: .homeAssistant, text: "Dan beheer je hier updates, automatiseringen, integraties en alle instellingen.").frame(minHeight: 360)
+                } else { sections }
             }
-            .navigationTitle("Thuis")
+            .refreshable { await services.resolveHomeAssistant(); await load() }
+            .confirmationDialog("Home Assistant herstarten?", isPresented: $confirmRestart, titleVisibility: .visible) {
+                Button("Herstart", role: .destructive) { restart() }
+            } message: { Text("De app controleert eerst je configuratie. Automatiseringen werken even niet.") }
             .navigationDestination(item: $page) { HAWebScreen(page: $0) }
             .task(id: services.homeAssistantURL) { await poll(every: 15) { await load() } }
             .task { if services.homeAssistantURL == nil { await services.resolveHomeAssistant() } }
         }
     }
 
-    private var list: some View {
-        List {
-            if services.homeAssistantUnreachable {
-                Section {
-                    Label("Home Assistant is niet bereikbaar.", systemImage: "wifi.exclamationmark")
-                    Button("Opnieuw verbinden") { Task { await services.resolveHomeAssistant() } }
-                }
-            } else if let error { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
-            if !services.homeAssistantUnreachable { Section {
-                HStack {
-                    StateBadge(text: config == nil ? "Verbinden…" : "Verbonden", color: config == nil ? .gray : .green)
-                    Spacer()
-                    if let version = config?.version { Text("Versie \(version)").font(.subheadline).foregroundStyle(.secondary) }
-                }
-                NavigationLink { HAUpdatesView() } label: { count("Updates", "arrow.down.circle", updates.count) }
-                Button { page = HAPage(title: "Reparaties", icon: "wrench", path: "/config/repairs") } label: { count("Reparaties", "wrench.and.screwdriver", issues.count) }
-            } }
-            Section("Bedienen") {
-                NavigationLink { CamerasView() } label: { RowLabel("Camera's", systemImage: "video") }
-                NavigationLink { HAEntitiesView(kind: .automations) } label: { RowLabel("Automatiseringen", systemImage: "wand.and.stars") }
-                NavigationLink { HAEntitiesView(kind: .scripts) } label: { RowLabel("Scripts", systemImage: "play.square.stack") }
-                NavigationLink { HAEntitiesView(kind: .scenes) } label: { RowLabel("Scènes", systemImage: "theatermasks") }
-            }
-            Section("Systeem") {
-                NavigationLink { HAIntegrationsView() } label: { RowLabel("Integraties", systemImage: "puzzlepiece.extension") }
-                NavigationLink { HAAddonsView() } label: { RowLabel("Apps (add-ons)", systemImage: "square.stack.3d.up") }
-                NavigationLink { HALogView() } label: { RowLabel("Logboek", systemImage: "text.alignleft") }
-                action("Maak back-up", "externaldrive.badge.plus", "backup") { client in
-                    try await client.createBackup()
-                    store.alert = AppAlert(title: "Back-up", message: "De back-up is gestart. Je vindt hem straks bij Back-ups.")
-                }
-                action("Controleer configuratie", "checkmark.seal", "check") { client in
-                    let result = try await client.checkConfig()
-                    store.alert = AppAlert(title: "Configuratie", message: result.result == "valid" ? "Alles is in orde." : result.errors ?? "Er zit een fout in de configuratie.")
-                }
-                action("Herlaad configuratie", "arrow.triangle.2.circlepath", "reload") { try await $0.service("homeassistant", "reload_all", timeout: 90) }
-                Button(role: .destructive) { confirmRestart = true } label: { RowLabel("Herstart Home Assistant", systemImage: "arrow.clockwise", isDestructive: true) }.disabled(working != nil)
-            }
-            Section("Instellingen") {
-                ForEach(HAPage.all) { p in Button { page = p } label: { RowLabel(p.title, systemImage: p.icon, opensPage: true) } }
+    @ViewBuilder private var sections: some View {
+        if services.homeAssistantUnreachable {
+            CardSection { Button { Task { await services.resolveHomeAssistant() } } label: { RowLabel("Opnieuw verbinden", systemImage: "arrow.clockwise") } }
+        } else {
+            if let error { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
+            CardSection {
+                NavigationLink { HAUpdatesView() } label: { RowLabel("Updates", systemImage: "arrow.down.circle", value: updates.isEmpty ? nil : "\(updates.count)") }
+                Button { page = HAPage(title: "Reparaties", icon: "wrench", path: "/config/repairs") } label: { RowLabel("Reparaties", systemImage: "wrench.and.screwdriver", value: issues.isEmpty ? nil : "\(issues.count)") }
             }
         }
-        .refreshable { await services.resolveHomeAssistant(); await load() }
-        .confirmationDialog("Home Assistant herstarten?", isPresented: $confirmRestart, titleVisibility: .visible) {
-            Button("Herstart", role: .destructive) { restart() }
-        } message: { Text("De app controleert eerst je configuratie. Automatiseringen werken even niet.") }
-    }
-
-    private func count(_ title: String, _ icon: String, _ number: Int) -> some View {
-        HStack {
-            RowLabel(title, systemImage: icon)
-            Spacer()
-            if number > 0 { Text("\(number)").foregroundStyle(.secondary).monospacedDigit() }
+        CardSection("Bedienen") {
+            Button { router.tab = .cameras } label: { RowLabel("Camera's", systemImage: "video") }
+            NavigationLink { HAEntitiesView(kind: .automations) } label: { RowLabel("Automatiseringen", systemImage: "wand.and.stars") }
+            NavigationLink { HAEntitiesView(kind: .scripts) } label: { RowLabel("Scripts", systemImage: "play.square.stack") }
+            NavigationLink { HAEntitiesView(kind: .scenes) } label: { RowLabel("Scènes", systemImage: "theatermasks") }
+        }
+        CardSection("Systeem") {
+            NavigationLink { HAIntegrationsView() } label: { RowLabel("Integraties", systemImage: "puzzlepiece.extension") }
+            NavigationLink { HAAddonsView() } label: { RowLabel("Apps (add-ons)", systemImage: "square.stack.3d.up") }
+            NavigationLink { HALogView() } label: { RowLabel("Logboek", systemImage: "text.alignleft") }
+            action("Maak back-up", "externaldrive.badge.plus", "backup") { client in
+                try await client.createBackup()
+                store.alert = AppAlert(title: "Back-up", message: "De back-up is gestart. Je vindt hem straks bij Back-ups.")
+            }
+            action("Controleer configuratie", "checkmark.seal", "check") { client in
+                let result = try await client.checkConfig()
+                store.alert = AppAlert(title: "Configuratie", message: result.result == "valid" ? "Alles is in orde." : result.errors ?? "Er zit een fout in de configuratie.")
+            }
+            action("Herlaad configuratie", "arrow.triangle.2.circlepath", "reload") { try await $0.service("homeassistant", "reload_all", timeout: 90) }
+            Button(role: .destructive) { confirmRestart = true } label: { RowLabel("Herstart Home Assistant", systemImage: "arrow.clockwise", isDestructive: true) }.disabled(working != nil)
+        }
+        CardSection("Instellingen") {
+            ForEach(HAPage.all) { p in Button { page = p } label: { RowLabel(p.title, systemImage: p.icon) } }
         }
     }
 
@@ -113,7 +100,7 @@ struct HomeAssistantView: View {
                 working = nil
             }
         } label: {
-            HStack { RowLabel(title, systemImage: icon); Spacer(); if working == id { ProgressView() } }
+            RowLabel(title, systemImage: icon).environment(\.isInCard, false).frame(maxWidth: .infinity, alignment: .leading).overlay(alignment: .trailing) { if working == id { ProgressView() } }
         }
         .disabled(working != nil)
     }
@@ -172,7 +159,7 @@ struct HAUpdatesView: View {
         .overlay {
             if !hasLoaded { ServiceUnavailable(service: .homeAssistant) } else if updates.isEmpty { ContentUnavailableView("Alles is bijgewerkt", systemImage: "checkmark.circle") }
         }
-        .navigationTitle("Updates")
+        .pageTitle("Updates")
         .confirmationDialog("Update installeren?", isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }), titleVisibility: .visible, presenting: asked) { item in
             Button("Installeer") { install(item) }
         } message: { item in Text("\(item.attributes["title"]?.text ?? item.name) is mogelijk even niet beschikbaar. Maak bij een grote update eerst een back-up.") }
@@ -231,7 +218,7 @@ struct HAEntitiesView: View {
         .overlay {
             if !hasLoaded { ServiceUnavailable(service: .homeAssistant) } else if items.isEmpty { ContentUnavailableView("Geen \(kind.title.lowercased())", systemImage: "wand.and.stars") }
         }
-        .navigationTitle(kind.title)
+        .pageTitle(kind.title)
         .searchable(text: $search, prompt: "Zoek")
         .refreshable { await load() }
         .task(id: services.homeAssistantURL) { await poll(every: 10) { await load() } }
@@ -282,7 +269,7 @@ struct HAIntegrationsView: View {
             Section { ForEach(shown.filter { !$0.hasProblem }) { row($0) } }
         }
         .overlay { if !hasLoaded && error == nil { ServiceUnavailable(service: .homeAssistant) } }
-        .navigationTitle("Integraties")
+        .pageTitle("Integraties")
         .searchable(text: $search, prompt: "Zoek een integratie")
         .refreshable { await load() }
         .task(id: services.homeAssistantURL) { await load() }
@@ -338,7 +325,7 @@ struct HAAddonsView: View {
                         Text(a.name).font(.body.weight(.medium))
                         HStack {
                             StateBadge(text: a.isRunning ? "Actief" : "Gestopt", color: a.isRunning ? .green : .gray)
-                            if a.update_available == true { Text("Update").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor) }
+                            if a.update_available == true { Text("Update").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent) }
                         }
                     }
                     Spacer()
@@ -355,7 +342,7 @@ struct HAAddonsView: View {
             }
         }
         .overlay { if !hasLoaded && error == nil { ServiceUnavailable(service: .homeAssistant) } }
-        .navigationTitle("Apps")
+        .pageTitle("Apps")
         .refreshable { await load() }
         .task(id: services.homeAssistantURL) { await load() }
     }
@@ -400,7 +387,7 @@ struct HALogView: View {
             if !hasLoaded && error == nil { ServiceUnavailable(service: .homeAssistant) }
             else if hasLoaded && entries.isEmpty { ContentUnavailableView("Geen fouten of waarschuwingen", systemImage: "checkmark.circle") }
         }
-        .navigationTitle("Logboek")
+        .pageTitle("Logboek")
         .refreshable { await load() }
         .task(id: services.homeAssistantURL) { await load() }
     }

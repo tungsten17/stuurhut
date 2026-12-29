@@ -29,7 +29,7 @@ struct BooksView: View {
                 }
                 .padding().frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(Color(.systemGroupedBackground))
+            .background { PageBackground() }
             .searchable(text: $search, prompt: "Zoek een boek of schrijver")
             .refreshable { await load(); await loadQueue() }
             .task(id: services.baseURL(.calibre, store)) { await load() }
@@ -61,7 +61,7 @@ struct BooksView: View {
                 Label("Nog geen boeken", systemImage: "books.vertical")
             } description: {
                 Text(hasBindery ? "Zoek een boek om het op te halen, of zet zelf een boek in Calibre-Web." : "Koppel Bindery om hier boeken te zoeken en op te halen, of zet zelf een boek in Calibre-Web.")
-            } actions: { if !hasBindery { Button("Koppel Bindery") { linkBindery = true }.buttonStyle(.borderedProminent) } }
+            } actions: { if !hasBindery { Button("Koppel Bindery") { linkBindery = true }.buttonStyle(.borderedProminent).tint(Theme.accent) } }
         }
         // Bij een kleine bibliotheek zou deze rij alleen maar herhalen wat eronder staat.
         if !recent.isEmpty {
@@ -84,7 +84,7 @@ struct BooksView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Opgehaalde boeken komen nog niet in je bibliotheek").font(.headline)
             Text("Bindery weet nog niet waar Calibre-Web nieuwe boeken verwacht. HomeHub kan dat voor je instellen.").font(.subheadline).foregroundStyle(.secondary)
-            Button("Stel in") { Task { await link() } }.buttonStyle(.borderedProminent)
+            Button("Stel in") { Task { await link() } }.buttonStyle(.borderedProminent).tint(Theme.accent)
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading).card()
     }
@@ -336,8 +336,8 @@ private struct FoundCover: View {
     @State private var image: UIImage?
     var body: some View {
         ZStack {
-            Color.accentColor.opacity(0.14)
-            if let image { Image(uiImage: image).resizable().scaledToFill() } else { Image(systemName: "book.closed.fill").foregroundStyle(Color.accentColor.opacity(0.6)) }
+            Theme.accent.opacity(0.14)
+            if let image { Image(uiImage: image).resizable().scaledToFill() } else { Image(systemName: "book.closed.fill").foregroundStyle(Theme.accent.opacity(0.6)) }
         }
         .frame(width: 50, height: 75).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous)).accessibilityHidden(true)
         .task(id: book.id) {
@@ -424,8 +424,8 @@ struct BookDetailView: View {
             }
             .padding()
         }
-        .background(Color(.systemGroupedBackground))
-        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+        .background { PageBackground() }
+        .pageTitle("").navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $web) { WebScreen(target: $0) }
         .sheet(item: $shared, onDismiss: Self.clean) { ShareSheet(urls: [$0.url]).presentationDetents([.medium, .large]) }
     }

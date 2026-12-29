@@ -23,7 +23,7 @@ struct VMsView: View {
                     ContentUnavailableView("Geen virtuele machines", systemImage: "display")
                 }
             }
-            .navigationTitle("VM's")
+            .pageTitle("VM's")
             .refreshable { await store.loadVMs() }
             .task { await poll(every: 8) { await store.loadVMs() } }
             .confirmationDialog(risky?.title ?? "", isPresented: Binding(get: { risky != nil }, set: { if !$0 { risky = nil } }),

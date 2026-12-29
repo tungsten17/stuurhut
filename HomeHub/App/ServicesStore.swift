@@ -21,7 +21,15 @@ final class ServicesStore {
     private static let userKey = "qbittorrentUser", calibreKey = "calibreUser", haKey = "homeAssistant", loginsKey = "sitesWithLogin"
 
     init() {
+        qbittorrentUser = "admin"; calibreUser = ""; homeAssistantAddresses = []
+        reloadSaved()
+    }
+    /// Leest alles opnieuw uit het geheugen van dit apparaat, ook na het terugzetten van een reservekopie.
+    func reloadSaved() {
         let defaults = UserDefaults.standard
+        torrentClient = nil
+        rejected = []
+        logins = [:]
         qbittorrentUser = defaults.string(forKey: Self.userKey) ?? "admin"
         calibreUser = defaults.string(forKey: Self.calibreKey) ?? ""
         homeAssistantAddresses = defaults.stringArray(forKey: Self.haKey) ?? []
@@ -205,19 +213,57 @@ final class ServicesStore {
     }
 }
 
-enum AppTab: Hashable { case start, docker, media, home, dashboard, manage }
+enum AppTab: String, CaseIterable, Identifiable { case start, docker, media, documents, home, dashboard, parcels, cameras, shop, messages, manage; var id: Self { self } }
 
-/// Laat schermen naar een ander tabblad springen.
+/// Laat schermen naar een ander onderdeel springen.
 @MainActor @Observable
 final class Router {
-    var tab = AppTab.start { didSet { if oldValue != .dashboard { behind = oldValue } } }
-    /// Het onderdeel achter het dashboard.
-    private(set) var behind = AppTab.start
+    enum Sheet: Identifiable { case menu; var id: Self { self } }
+    var tab = AppTab.start
     private(set) var restarts: [AppTab: Int] = [:]
+    var isMenuOpen = false
+    var sheet: Sheet?
+    /// Het deurbelscherm ligt over alles heen.
+    var showsDoorbell = false
+    var wantsSearch = false
+    var wantsScan = false
+    var wantsExpiry = false
     /// De terminal gebruikt het hele scherm.
     var hidesBar = false
+    /// Onderdelen waarvan het beginscherm nu in beeld is.
+    var roots = Roots()
+    struct Roots {
+        private var counts: [AppTab: Int] = [:]
+        mutating func insert(_ tab: AppTab) { counts[tab, default: 0] += 1 }
+        mutating func remove(_ tab: AppTab) { counts[tab, default: 0] -= 1 }
+        func contains(_ tab: AppTab) -> Bool { counts[tab, default: 0] > 0 }
+    }
     /// Nog eens tikken op een knop brengt je terug naar het begin van dat onderdeel.
-    func restart(_ tab: AppTab) { restarts[tab, default: 0] += 1 }
+    func press(_ new: AppTab) { if tab == new { restarts[new, default: 0] += 1 } else { tab = new } }
+
+    /// Opent de juiste plek na een tik op een melding of op het app-icoon.
+    func handle(_ url: URL) {
+        isMenuOpen = false
+        let place = (url.host ?? "").lowercased()
+        showsDoorbell = place == "deurbel"
+        switch place {
+        case "deurbel": break
+        case "zoeken": tab = .start; wantsSearch = true
+        case "scannen": tab = .documents; wantsScan = true
+        case "contracten": tab = .documents; wantsExpiry = true
+        case "docker": tab = .docker
+        case "media": tab = .media
+        case "documenten": tab = .documents
+        case "thuis": tab = .home
+        case "dashboard": tab = .dashboard
+        case "pakketten": tab = .parcels
+        case "cameras": tab = .cameras
+        case "appwinkel": tab = .shop
+        case "meldingen": tab = .messages
+        case "beheer": tab = .manage
+        default: tab = .start
+        }
+    }
     var mediaSection = MediaSection.discover
     /// Zoektekst die vanaf Start naar Ontdek meegaat.
     var discoverSearch: String?

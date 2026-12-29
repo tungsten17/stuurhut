@@ -65,7 +65,7 @@ struct ContainerIcon: View {
                 shape.fill(Color("IconTile"))
                 Image(uiImage: image).resizable().interpolation(.high).scaledToFit().padding(size * 0.15)
             } else {
-                shape.fill(Color(red: 0, green: 0.43, blue: 0.46).gradient)
+                shape.fill(Theme.accent.gradient)
                 Image(systemName: AppIcons.symbol(for: container)).font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
             }
         }
@@ -83,23 +83,27 @@ struct RowLabel: View {
     let icon: String
     var isDestructive = false
     var opensPage = false
-    init(_ title: String, systemImage: String, isDestructive: Bool = false, opensPage: Bool = false) {
+    var value: String?
+    @Environment(\.isInCard) private var isInCard
+    init(_ title: String, systemImage: String, isDestructive: Bool = false, opensPage: Bool = false, value: String? = nil) {
         self.title = title
         icon = systemImage
         self.isDestructive = isDestructive
         self.opensPage = opensPage
+        self.value = value
     }
 
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background((isDestructive ? Color.red : Self.color(icon)).gradient, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+                .background((isDestructive ? Color.red : Self.color(icon)).gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .accessibilityHidden(true)
             Text(title).foregroundStyle(isDestructive ? Color.red : Color.primary)
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-            if opensPage {
-                Spacer(minLength: 8)
+            if opensPage || isInCard || value != nil { Spacer(minLength: 8) }
+            if let value { Text(value).foregroundStyle(Theme.muted).monospacedDigit() }
+            if opensPage || (isInCard && !isDestructive) {
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel)).accessibilityHidden(true)
             }
         }
@@ -117,15 +121,8 @@ struct RowLabel: View {
         case "wand", "paintbrush", "theatermasks", "waveform", "play": return .purple
         case "doc", "calendar", "clock", "printer": return .indigo
         case "person", "lightbulb": return .orange
-        default: return .accentColor
+        default: return Theme.accent
         }
-    }
-}
-
-extension View {
-    /// Vlak met ronde hoeken, gelijk voor alle kaarten.
-    func card(_ radius: CGFloat = 22) -> some View {
-        background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 }
 
@@ -133,7 +130,7 @@ extension View {
 struct ActionTile: View {
     let title: String
     let icon: String
-    var color = Color.accentColor
+    var color = Theme.tint
     let action: () -> Void
     var body: some View {
         Button(action: action) {

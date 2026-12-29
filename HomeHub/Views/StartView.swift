@@ -5,62 +5,73 @@ struct StartView: View {
     @Environment(ServicesStore.self) private var services
     @Environment(Router.self) private var router
     @Environment(Connector.self) private var connector
+    @Environment(HomeStatus.self) private var status
+    @Environment(\.hasSidebar) private var isWide
     @State private var web: WebTarget?
     @State private var gui: GUITask?
-    @State private var showScanner = false
-    @State private var showLabels = false
     @State private var torrents: [Torrent] = []
-    @State private var status = HomeStatus()
-    @State private var search = ""
-    @State private var showDocuments = false
-    @State private var showCameras = false
+    @State private var showLabels = false
+    @State private var showStorage = false
+    @State private var showEnergy = false
+    @State private var showSearch = false
     @State private var editsLayout = false
     @AppStorage("startLayout") private var layoutText = ""
+    @AppStorage("ownerName") private var owner = ""
     private var layout: StartLayout { StartLayout.load(layoutText) }
+
+    private var greeting: String {
+        let hour = Calendar.current.component(.hour, from: Date())
+        let word = hour < 6 ? "Goedenacht" : hour < 12 ? "Goedemorgen" : hour < 18 ? "Goedemiddag" : "Goedenavond"
+        return owner.isEmpty ? word : "\(word) \(owner)"
+    }
+    private var problems: Bool { store.containers.contains { $0.isUnhealthy || ($0.autoStart && !$0.isRunning && !$0.isPaused) } || (store.array.map { ($0.disks + $0.caches).contains { $0.isPresent && !$0.isHealthy } } ?? false) }
+    private var subtitle: String {
+        store.address == nil ? store.connectionText : "\(store.connectionText), \(problems ? "er is iets dat aandacht vraagt" : "server draait goed")"
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { scroll in ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+            ScrollViewReader { scroll in
+                MainPage(tab: .start, title: greeting, subtitle: subtitle, status: store.address == nil || problems ? Theme.warm : Theme.good, strong: true, overlap: 74) {
+                    HeaderButton("Zoek overal", "magnifyingglass") { showSearch = true }
+                    HeaderButton("Meldingen", "bell", hasNews: (store.unread?.total ?? 0) > 0) { router.tab = .messages }
+                    Menu {
+                        Button("Start aanpassen", systemImage: "slider.horizontal.3") { editsLayout = true }
+                        Button("Ververs", systemImage: "arrow.clockwise") { Task { await refresh() } }
+                    } label: { HeaderIcon(icon: "ellipsis") }.accessibilityLabel("Meer")
+                } top: {
+                    if !isWide { StatCards(row: .server) }
+                } content: {
+                    StatCards(row: isWide ? .all : .house, openStorage: { showStorage = true }, openEnergy: { showEnergy = true })
                     ConnectionBanner()
-                    BridgePanel()
-                    ForEach(layout.visible, id: \.self) { part in
-                        switch part {
-                        case .actions: actions
-                        case .attention: attention
-                        case .parcels: ParcelsPanel(parcels: status.parcels)
-                        case .backups: BackupsPanel(backups: status.backups)
-                        case .documents: RecentDocumentsPanel { showDocuments = true }
-                        case .apps: apps.id("apps")
-                        case .downloads: downloads
+                    if isWide {
+                        let parts = layout.visible
+                        HStack(alignment: .top, spacing: 22) {
+                            VStack(alignment: .leading, spacing: 24) { ForEach(parts.enumerated().filter { $0.offset % 2 == 0 }.map(\.element), id: \.self) { panel($0) } }.frame(maxWidth: .infinity, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 24) { ForEach(parts.enumerated().filter { $0.offset % 2 == 1 }.map(\.element), id: \.self) { panel($0) } }.frame(maxWidth: .infinity, alignment: .leading)
                         }
-                    }
+                    } else { ForEach(layout.visible, id: \.self) { panel($0) } }
                 }
-                .padding()
+                #if DEBUG
+                .task { if ProcessInfo.processInfo.environment["HOMEHUB_SCREEN"] == "startapps" { try? await Task.sleep(for: .seconds(5)); scroll.scrollTo("apps", anchor: .top) } }
+                #endif
             }
-            #if DEBUG
-            .task { if ProcessInfo.processInfo.environment["HOMEHUB_SCREEN"] == "startapps" { try? await Task.sleep(for: .seconds(5)); scroll.scrollTo("apps", anchor: .top) } }
-            #endif
-            }
-            .background(Color(.systemGroupedBackground))
-            .overlay { if !search.trimmingCharacters(in: .whitespaces).isEmpty { GlobalResults(search: search) } }
-            .navigationTitle(store.config.name)
-            .searchable(text: $search, prompt: "Zoek overal")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { editsLayout = true } label: { Label("Start aanpassen", systemImage: "slider.horizontal.3") } } }
             .sheet(isPresented: $editsLayout) {
                 NavigationStack { LayoutEditor(layout: Binding(get: { layout }, set: { layoutText = $0.text })) }.lockable()
             }
-            .navigationDestination(isPresented: $showDocuments) { DocumentsView() }
-            .navigationDestination(isPresented: $showCameras) { CamerasView() }
-            .task(id: services.homeAssistantURL) { await poll(every: 300) { await status.load(store, services) } }
+            .navigationDestination(isPresented: $showSearch) { SearchScreen() }
+            .navigationDestination(isPresented: $showStorage) { StorageView() }
+            .navigationDestination(isPresented: $showEnergy) { EnergyView() }
+            .navigationDestination(isPresented: $showLabels) { LabelsView() }
+            .navigationDestination(item: $web) { WebScreen(target: $0) }
+            .navigationDestination(item: $gui) { GUIScreen(task: $0) }
+            .onChange(of: router.wantsSearch, initial: true) { _, wants in if wants { router.wantsSearch = false; showSearch = true } }
             .refreshable { await refresh() }
             #if DEBUG
             .onAppear { if ProcessInfo.processInfo.environment["HOMEHUB_SCREEN"] == "tabweb" { web = WebTarget(title: "sonarr", url: URL(string: "http://127.0.0.1:8989")!) } }
             #endif
-            .navigationDestination(item: $web) { WebScreen(target: $0) }
-            .navigationDestination(item: $gui) { GUIScreen(task: $0) }
-            .sheet(isPresented: $showScanner) { NavigationStack { DocumentsView(startsScanning: true, showsClose: true) }.lockable() }
-            .navigationDestination(isPresented: $showLabels) { LabelsView() }
+            .task(id: services.homeAssistantURL) { await poll(every: 300) { await status.loadBackups(store, services); await status.loadAgenda(services) } }
+            .task(id: services.homeAssistantURL) { await poll(every: 10) { await status.loadHome(services) } }
             .task { await poll(every: 3) { await store.loadMetrics() } }
             .task {
                 await poll(every: 20) {
@@ -76,6 +87,20 @@ struct StartView: View {
         }
     }
 
+    @ViewBuilder private func panel(_ part: StartLayout.Part) -> some View {
+        switch part {
+        case .quick: QuickPanel()
+        case .today: TodayPanel()
+        case .actions: actions
+        case .attention: attention
+        case .parcels: ParcelsPanel(parcels: status.parcels) { router.tab = .parcels }
+        case .backups: BackupsPanel(backups: status.backups)
+        case .documents: RecentDocumentsPanel { router.tab = .documents }
+        case .apps: apps.id("apps")
+        case .downloads: downloads
+        }
+    }
+
     private func refresh() async {
         await connector.reconnect()
         await store.loadSystem()
@@ -83,16 +108,17 @@ struct StartView: View {
         await store.loadArray()
         await store.loadContainers()
         await store.loadContainerExtras()
-        await status.load(store, services)
+        await status.loadHome(services)
+        await status.loadBackups(store, services)
+        await status.loadAgenda(services)
     }
 
     private var actions: some View {
-        HStack(alignment: .top, spacing: 10) {
-            QuickAction(title: "Scannen", icon: "doc.viewfinder", color: .indigo) { showScanner = true }
-            QuickAction(title: "Label", icon: "printer.fill", color: .orange) { showLabels = true }
-            QuickAction(title: "Archief", icon: "doc.on.doc.fill", color: .blue) { showDocuments = true }
-            if services.isConfigured(.homeAssistant) { QuickAction(title: "Camera's", icon: "video.fill", color: .green) { showCameras = true } }
-            QuickAction(title: "Terminal", icon: "terminal.fill", color: .gray) { gui = .terminal }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 9) {
+            ControlTile(title: "Scannen", icon: "doc.viewfinder") { router.tab = .documents; router.wantsScan = true }
+            ControlTile(title: "Label", icon: "printer") { showLabels = true }
+            if services.isConfigured(.homeAssistant) { ControlTile(title: "Camera's", icon: "video") { router.tab = .cameras } }
+            ControlTile(title: "Terminal", icon: "terminal") { gui = .terminal }
         }
     }
 
@@ -103,14 +129,14 @@ struct StartView: View {
         let unread = store.unread.map { $0.warning + $0.alert } ?? 0
         if !store.updatable.isEmpty || !stopped.isEmpty || !unhealthy.isEmpty || !disks.isEmpty || unread > 0 {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Aandacht nodig").font(.title3.weight(.semibold))
+                PanelTitle("Aandacht nodig")
                 VStack(spacing: 0) {
                     ForEach(disks) { disk in row("Schijf \(disk.name ?? "") heeft een probleem", "externaldrive.badge.exclamationmark", .red) { router.tab = .manage } }
                     ForEach(unhealthy) { c in row("\(c.name) werkt niet goed", "exclamationmark.triangle", .red) { router.tab = .docker } }
                     ForEach(stopped) { c in row("\(c.name) is gestopt", "stop.circle", .orange) { router.tab = .docker } }
                     if unread > 0 { row(unread == 1 ? "1 waarschuwing van Unraid" : "\(unread) waarschuwingen van Unraid", "bell", .orange) { router.tab = .manage } }
                     if !store.updatable.isEmpty {
-                        row(store.updatable.count == 1 ? "Update voor \(store.updatable[0].name)" : "\(store.updatable.count) container-updates", "arrow.down.circle", .accentColor) { router.tab = .docker }
+                        row(store.updatable.count == 1 ? "Update voor \(store.updatable[0].name)" : "\(store.updatable.count) container-updates", "arrow.down.circle", Theme.barBlue) { router.tab = .docker }
                     }
                 }
                 .card()
@@ -137,7 +163,7 @@ struct StartView: View {
         if !active.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("Downloads").font(.title3.weight(.semibold))
+                    PanelTitle("Downloads")
                     Spacer()
                     Button("Alles") { router.mediaSection = .downloads; router.tab = .media }.font(.subheadline)
                 }
@@ -153,7 +179,7 @@ struct StartView: View {
     @ViewBuilder private var apps: some View {
         if !store.webApps.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Apps").font(.title3.weight(.semibold))
+                PanelTitle("Apps")
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 8)], spacing: 18) {
                     ForEach(layout.arrange(store.webApps, name: \.name)) { c in
                         Button {
@@ -183,108 +209,282 @@ struct StartView: View {
     }
 }
 
-private struct QuickAction: View {
+/// Vierkante knop, ook gebruikt voor lampen en scènes.
+struct ControlTile: View {
     let title: String
     let icon: String
-    let color: Color
+    var isOn = false
+    var isBusy = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 9) {
-                Image(systemName: icon).font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 42, height: 42)
-                    .background(color.gradient, in: Circle())
-                Text(title).font(.caption.weight(.medium)).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
+            VStack(spacing: 8) {
+                Image(systemName: icon).symbolVariant(isOn ? .fill : .none).font(.system(size: 21, weight: .medium)).frame(height: 26).opacity(isBusy ? 0 : 1).overlay { if isBusy { ProgressView().tint(isOn ? .white : nil) } }
+                Text(title).font(.system(size: 13, weight: .medium)).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
             }
-            .padding(.vertical, 13)
-            .frame(maxWidth: .infinity)
-            .card(20)
+            .foregroundStyle(isOn ? Color.white : Color.primary)
+            .padding(.horizontal, 5).frame(maxWidth: .infinity).frame(height: 90)
+            .background { if isOn { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.accent) } else { Color.clear.card(22) } }
+            .contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressStyle()).accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
-/// Het instrumentenpaneel van de server.
-struct BridgePanel: View {
+/// De vier kaarten met grote cijfers bovenaan Start.
+struct StatCards: View {
+    enum Row { case server, house, all }
+    let row: Row
+    var openStorage: () -> Void = {}
+    var openEnergy: () -> Void = {}
     @Environment(ServerStore.self) private var store
-    private let ink = Color(red: 0.93, green: 0.97, blue: 0.96)
+    @Environment(HomeStatus.self) private var status
 
     var body: some View {
-        let metrics = store.metrics
-        let size = store.array?.capacity.kilobytes
-        let used = size.flatMap { $0.total.value > 0 ? $0.used.value / $0.total.value : nil }
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .firstTextBaseline) {
-                Label(connection.0, systemImage: connection.1).font(.subheadline.weight(.medium))
-                Spacer()
-                if let up = Format.uptime(since: store.system?.os?.uptime) { Text("\(up) aan").font(.caption).opacity(0.75) }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: row == .all ? 4 : 2), spacing: 10) {
+            if row != .house {
+                card("Processor", store.metrics?.cpu.map { percent($0.percentTotal) }, "", detail: store.processorTemperature.map { "\(Int($0.current.value.rounded())) \($0.current.unit == "FAHRENHEIT" ? "°F" : "°C")" }, fraction: (store.metrics?.cpu?.percentTotal ?? 0) / 100, color: load(store.metrics?.cpu?.percentTotal))
+                card("Geheugen", store.metrics?.memory.map { percent($0.percentTotal) }, "", detail: nil, fraction: (store.metrics?.memory?.percentTotal ?? 0) / 100, color: load(store.metrics?.memory?.percentTotal))
             }
-            HStack(spacing: 14) {
-                Gauge(title: "Processor", fraction: metrics?.cpu.map { $0.percentTotal / 100 })
-                Gauge(title: "Geheugen", fraction: metrics?.memory.map { $0.percentTotal / 100 })
-                Gauge(title: "Array", fraction: used)
+            if row != .server {
+                let size = store.array?.capacity.kilobytes, free = size.map { Format.kilobytes($0.free.value).split(separator: " ").map(String.init) } ?? []
+                let used = size.flatMap { $0.total.value > 0 ? $0.used.value / $0.total.value : nil } ?? 0
+                Button(action: openStorage) { card("Vrije opslag", free.first, free.count > 1 ? free[1] : "", detail: nil, fraction: used, color: used > 0.92 ? .red : used > 0.8 ? Theme.warm : Theme.good) }.buttonStyle(PressStyle())
+                if let watts = HomePick.watts(HomePick.power(status.states)) {
+                    Button(action: openEnergy) { card(watts < 0 ? "Teruglevering" : "Stroom nu", abs(watts).formatted(.number.precision(.fractionLength(0)).locale(Locale(identifier: "nl_NL"))), "watt", detail: nil, fraction: min(abs(watts) / 3500, 1), color: watts < 0 ? Theme.good : Theme.warm) }.buttonStyle(PressStyle())
+                } else {
+                    card("Downloadsnelheid", store.metrics?.uplink.map { Format.bytes($0.rxSec).split(separator: " ").first.map(String.init) ?? "0" }, store.metrics?.uplink.map { (Format.bytes($0.rxSec).split(separator: " ").last.map(String.init) ?? "B") + "/s" } ?? "", detail: nil, fraction: min((store.metrics?.uplink?.rxSec ?? 0) / 60_000_000, 1), color: Theme.warm)
+                }
             }
-            HStack {
-                fact("thermometer.medium", store.processorTemperature.map { "\(Int($0.current.value.rounded())) \($0.current.unit == "FAHRENHEIT" ? "°F" : "°C")" })
-                Spacer()
-                fact("arrow.down", metrics?.uplink.map { "\(Format.bytes($0.rxSec))/s" })
-                Spacer()
-                fact("arrow.up", metrics?.uplink.map { "\(Format.bytes($0.txSec))/s" })
-                Spacer()
-                fact("internaldrive", size.map { "\(Format.kilobytes($0.free.value)) vrij" })
-            }
-            .font(.caption)
-        }
-        .foregroundStyle(ink)
-        .padding(18)
-        .background {
-            MeshGradient(width: 3, height: 3,
-                         points: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [0.6, 0.45], [1, 0.5], [0, 1], [0.5, 1], [1, 1]],
-                         colors: [Color(red: 0.02, green: 0.30, blue: 0.36), Color(red: 0.02, green: 0.24, blue: 0.32), Color(red: 0.05, green: 0.17, blue: 0.33),
-                                  Color(red: 0.02, green: 0.25, blue: 0.28), Color(red: 0.03, green: 0.34, blue: 0.38), Color(red: 0.05, green: 0.20, blue: 0.34),
-                                  Color(red: 0.02, green: 0.15, blue: 0.20), Color(red: 0.02, green: 0.19, blue: 0.24), Color(red: 0.04, green: 0.13, blue: 0.25)])
-                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        }
-        .environment(\.colorScheme, .dark)
-    }
-
-    private var connection: (String, String) {
-        guard let address = store.address else { return (store.connectionError == nil ? "Verbinden…" : "Niet verbonden", "wifi.slash") }
-        switch ServerConfig.kind(of: address) {
-        case .lan: return ("Thuisnetwerk", "house.fill")
-        case .tailscale: return ("Tailscale", "lock.shield.fill")
-        case .internet: return ("Internet", "globe")
         }
     }
+    private func percent(_ v: Double) -> String { "\(Int(v.rounded()))%" }
+    private func load(_ v: Double?) -> Color { (v ?? 0) > 92 ? .red : (v ?? 0) > 80 ? Theme.warm : Theme.barBlue }
 
-    private func fact(_ icon: String, _ text: String?) -> some View {
-        HStack(spacing: 4) { Image(systemName: icon).opacity(0.7); Text(text ?? "–").monospacedDigit().lineLimit(1).minimumScaleFactor(0.7) }
+    private func card(_ title: String, _ value: String?, _ unit: String, detail: String?, fraction: Double, color: Color) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous), onHeader = row == .server
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack { Text(title); Spacer(minLength: 0); if let detail { Text(detail).monospacedDigit() } }.font(.system(size: 14)).foregroundStyle(onHeader ? Color(uiColor: Theme.hex("C8D6FF")) : Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(value ?? "–").font(.system(size: 32, weight: .semibold)).tracking(-1).monospacedDigit().contentTransition(.numericText()).animation(.snappy, value: value)
+                if !unit.isEmpty { Text(unit).font(.system(size: 17, weight: .semibold)) }
+            }
+            .lineLimit(1).minimumScaleFactor(0.6).frame(height: 34)
+            ThinBar(fraction: fraction, color: color)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 15)
+        .background { if onHeader { shape.fill(Color(uiColor: Theme.hex("050A1C")).opacity(0.42)).overlay { shape.strokeBorder(.white.opacity(0.16)) } } else { Color.clear.card() } }
+        .accessibilityElement(children: .combine)
     }
 }
 
-private struct Gauge: View {
-    let title: String
-    let fraction: Double?
-    private var color: Color {
-        guard let f = fraction else { return .clear }
-        return f > 0.92 ? Color(red: 1, green: 0.45, blue: 0.4) : f > 0.8 ? Color(red: 0.98, green: 0.66, blue: 0.25) : Color(red: 0.42, green: 0.87, blue: 0.85)
+// MARK: Snelle bediening
+
+enum QuickControls {
+    static let key = "quickControls"
+    static func load(_ text: String, _ states: [HAState]) -> [String] { text.isEmpty ? HomePick.quick(states) : text.split(separator: ",").map(String.init).filter { $0 != "-" } }
+    static func save(_ ids: [String]) -> String { ids.isEmpty ? "-" : ids.joined(separator: ",") }
+}
+
+struct QuickPanel: View {
+    @Environment(HomeStatus.self) private var status
+    @Environment(ServicesStore.self) private var services
+    @Environment(ServerStore.self) private var store
+    @AppStorage(QuickControls.key) private var text = ""
+    @State private var isEditing = false
+    @State private var isAdding = false
+    @State private var replacing: Replaced?
+    @State private var busy: Set<String> = []
+    private struct Replaced: Identifiable { let id: String }
+
+    private var ids: [String] { QuickControls.load(text, status.states) }
+    var body: some View {
+        if services.isConfigured(.homeAssistant) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) { PanelTitle("Snelle bediening"); Spacer(); Button("Aanpassen") { isEditing = true }.font(.system(size: 15)) }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 9)], spacing: 9) {
+                    ForEach(ids, id: \.self) { id in
+                        let state = status.states.first { $0.id == id }
+                        ControlTile(title: state?.shortName ?? id, icon: state?.symbol ?? "questionmark", isOn: state?.isActive ?? false, isBusy: busy.contains(id)) { if let state { press(state) } }
+                            .opacity(state?.isAvailable == false ? 0.5 : 1)
+                            .contextMenu {
+                                Button("Vervang", systemImage: "arrow.triangle.2.circlepath") { replacing = Replaced(id: id) }
+                                Button("Pas volgorde aan", systemImage: "arrow.up.arrow.down") { isEditing = true }
+                                Button("Verwijder", systemImage: "trash", role: .destructive) { withAnimation { text = QuickControls.save(ids.filter { $0 != id }) } }
+                            }
+                    }
+                    Button { isAdding = true } label: {
+                        VStack(spacing: 8) { Image(systemName: "plus").font(.system(size: 21, weight: .medium)).frame(height: 26); Text("Voeg toe").font(.system(size: 13, weight: .medium)) }
+                            .foregroundStyle(Theme.muted).frame(maxWidth: .infinity).frame(height: 90)
+                            .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.muted.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])) }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressStyle())
+                }
+            }
+            .sheet(isPresented: $isEditing) { NavigationStack { QuickEditor() }.lockable() }
+            .sheet(isPresented: $isAdding) { NavigationStack { QuickPicker(taken: ids) { text = QuickControls.save(ids + [$0]) } }.lockable() }
+            .sheet(item: $replacing) { old in NavigationStack { QuickPicker(taken: ids) { new in text = QuickControls.save(ids.map { $0 == old.id ? new : $0 }) } }.lockable() }
+            .sensoryFeedback(.impact(weight: .light), trigger: busy.count) { $1 > $0 }
+        }
+    }
+    private func press(_ s: HAState) {
+        guard let client = services.homeAssistant, busy.insert(s.id).inserted else { return }
+        Task {
+            defer { busy.remove(s.id) }
+            do {
+                try await client.service(s.domain, s.pressService, entity: s.id)
+                try? await Task.sleep(for: .milliseconds(500))
+                await status.loadHome(services)
+            } catch { store.show(s.shortName, error) }
+        }
+    }
+}
+extension HAState {
+    var isActive: Bool { ["light", "switch", "input_boolean", "fan", "media_player", "cover"].contains(domain) && ["on", "playing", "open"].contains(state) }
+    var pressService: String {
+        switch domain {
+        case "scene", "script": return "turn_on"
+        case "media_player": return "media_play_pause"
+        default: return "toggle"
+        }
+    }
+}
+
+struct QuickEditor: View {
+    @Environment(HomeStatus.self) private var status
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(QuickControls.key) private var text = ""
+    @State private var isAdding = false
+    private var ids: [String] { QuickControls.load(text, status.states) }
+    var body: some View {
+        List {
+            Section {
+                ForEach(ids, id: \.self) { id in
+                    let s = status.states.first { $0.id == id }
+                    VStack(alignment: .leading, spacing: 2) { Text(s?.shortName ?? id); Text(s?.kind ?? "").font(.caption).foregroundStyle(.secondary) }
+                }
+                .onMove { from, to in var l = ids; l.move(fromOffsets: from, toOffset: to); text = QuickControls.save(l) }
+                .onDelete { gone in var l = ids; l.remove(atOffsets: gone); text = QuickControls.save(l) }
+            } footer: { Text("Sleep om de volgorde te veranderen. Met de rode knop haal je iets weg.") }
+            Button("Voeg toe", systemImage: "plus") { isAdding = true }
+        }
+        .environment(\.editMode, .constant(.active))
+        .pageTitle("Snelle bediening").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Gereed") { dismiss() } } }
+        .sheet(isPresented: $isAdding) { NavigationStack { QuickPicker(taken: ids) { text = QuickControls.save(ids + [$0]) } } }
+    }
+}
+
+struct QuickPicker: View {
+    let taken: [String]
+    let choose: (String) -> Void
+    @Environment(HomeStatus.self) private var status
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+    private var groups: [(String, [HAState])] {
+        let all = status.states.filter { HomePick.quickDomains.contains($0.domain) && !taken.contains($0.id) && !$0.entity_id.contains("homehub_") && (search.isEmpty || Match.hit(search, [$0.name, $0.entity_id, $0.kind])) }
+        return Dictionary(grouping: all, by: \.kind).map { ($0.key, $0.value.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) }.sorted { rank($0.1[0]) < rank($1.1[0]) }
+    }
+    private func rank(_ s: HAState) -> Int { ["light", "scene", "script", "switch", "input_boolean", "cover", "media_player", "fan"].firstIndex(of: s.domain) ?? 9 }
+    var body: some View {
+        List {
+            ForEach(groups, id: \.0) { kind, list in
+                Section(kind) { ForEach(list) { s in Button { choose(s.id); dismiss() } label: { RowLabel(s.name, systemImage: s.symbol) }.tint(.primary) } }
+            }
+        }
+        .overlay { if groups.isEmpty { ContentUnavailableView.search(text: search) } }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Zoek een lamp, scène of script")
+        .pageTitle("Kies").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Annuleer") { dismiss() } } }
+    }
+}
+
+// MARK: Vandaag en stroom
+
+struct TodayPanel: View {
+    @Environment(HomeStatus.self) private var status
+    @Environment(Router.self) private var router
+    private var coming: [Parcel] { status.parcels.filter { !$0.isDelivered && ($0.from.map { Calendar.current.isDateInToday($0) } ?? false) } }
+    var body: some View {
+        if !status.agenda.isEmpty || !coming.isEmpty {
+            CardSection("Vandaag") {
+                ForEach(status.agenda) { item in
+                    line(item.isAllDay ? "sun.max" : "calendar", item.title, [time(item), item.place].compactMap { $0 }.joined(separator: " · "))
+                }
+                ForEach(coming) { p in Button { router.tab = .parcels } label: { line("shippingbox", "Pakket van \(p.title)", p.when().replacingOccurrences(of: "Vandaag ", with: "")) } }
+            }
+        }
+    }
+    private func time(_ item: AgendaItem) -> String {
+        guard let start = item.start else { return "Hele dag" }
+        let f = Date.FormatStyle(locale: Locale(identifier: "nl_NL")).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
+        return start.formatted(f) + (item.end.map { "–" + $0.formatted(f) } ?? "")
+    }
+    private func line(_ icon: String, _ title: String, _ detail: String) -> some View {
+        HStack(spacing: 13) {
+            TileIcon(icon: icon)
+            VStack(alignment: .leading, spacing: 2) { Text(title).font(.body.weight(.semibold)).lineLimit(2); Text(detail).font(.system(size: 14)).foregroundStyle(Theme.muted) }
+        }
+    }
+}
+struct TileIcon: View {
+    let icon: String
+    var color: Color?
+    var body: some View {
+        Image(systemName: icon).font(.system(size: 18, weight: .medium)).foregroundStyle(color == nil ? Color.primary : .white).frame(width: 44, height: 44)
+            .background(color ?? Theme.accent.opacity(0.28), in: RoundedRectangle(cornerRadius: 15, style: .continuous)).accessibilityHidden(true)
+    }
+}
+
+/// Wat het huis nu gebruikt, en welke apparaten dat zijn.
+struct EnergyView: View {
+    @Environment(HomeStatus.self) private var status
+    @Environment(ServicesStore.self) private var services
+    private var devices: [(HAState, Double)] {
+        status.states.filter { $0.domain == "sensor" && $0.attributes["device_class"]?.text == "power" && !$0.entity_id.contains("p1_meter") }
+            .compactMap { s in HomePick.watts(s).map { (s, $0) } }.filter { $0.1 >= 1 }.sorted { $0.1 > $1.1 }
     }
     var body: some View {
-        VStack(spacing: 8) {
-            ZStack {
-                Circle().trim(from: 0, to: 0.75).stroke(Color.white.opacity(0.15), style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(135))
-                Circle().trim(from: 0, to: 0.75 * min(max(fraction ?? 0, 0), 1)).stroke(color, style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(135))
-                    .animation(.easeOut(duration: 0.6), value: fraction)
-                Text(fraction.map { Format.percent($0 * 100) } ?? "–").font(.system(.title3, design: .rounded, weight: .semibold)).monospacedDigit().minimumScaleFactor(0.6)
-                    .contentTransition(.numericText()).animation(.snappy, value: fraction)
+        let total = HomePick.watts(HomePick.power(status.states)) ?? 0
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Het hele huis").foregroundStyle(Theme.muted)
+                    Text("\(Int(total.rounded())) watt").font(.system(size: 40, weight: .semibold)).tracking(-1).monospacedDigit().contentTransition(.numericText()).animation(.snappy, value: total)
+                }
+                .padding(.vertical, 6)
             }
-            .aspectRatio(1, contentMode: .fit)
-            .padding(4)
-            Text(title).font(.caption).opacity(0.85)
+            if !devices.isEmpty {
+                Section("Apparaten die nu stroom gebruiken") {
+                    ForEach(devices, id: \.0.id) { s, watts in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack { Text(s.name).lineLimit(1); Spacer(); Text("\(Int(watts.rounded())) watt").foregroundStyle(Theme.muted).monospacedDigit() }
+                            ThinBar(fraction: watts / max(total, devices.first?.1 ?? 1), color: Theme.warm)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+            if let meter = HomePick.power(status.states) {
+                NavigationLink { HAWebScreen(page: HAPage(title: "Verloop", icon: "chart.xyaxis.line", path: "/history?entity_id=\(meter.entity_id)")) } label: { RowLabel("Bekijk het verloop", systemImage: "waveform.path.ecg") }
+            }
         }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(fraction.map { Format.percent($0 * 100) } ?? "onbekend")
+        .pageTitle("Stroomverbruik")
+        .task { await poll(every: 5) { await status.loadHome(services) } }
+    }
+}
+
+/// Zoekt overal tegelijk.
+struct SearchScreen: View {
+    @State private var search = ""
+    @State private var isActive = true
+    var body: some View {
+        Group {
+            if search.trimmingCharacters(in: .whitespaces).isEmpty {
+                ContentUnavailableView("Zoek overal", systemImage: "magnifyingglass", description: Text("Documenten, films, series, boeken, apps, lampen, instellingen en meer.")).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else { GlobalResults(search: search) }
+        }
+        .pageTitle("Zoeken").navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: "Zoek overal")
     }
 }

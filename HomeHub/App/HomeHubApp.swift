@@ -1,5 +1,6 @@
 import Network
 import SwiftUI
+import UserNotifications
 
 @main
 struct HomeHubApp: App {
@@ -9,6 +10,10 @@ struct HomeHubApp: App {
     @State private var connector: Connector
     @State private var router = Router()
     @State private var lock = AppLock()
+    @State private var status = HomeStatus()
+    @State private var backup = SettingsBackup()
+    @State private var shortcuts = Shortcuts.shared
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var phase
 
     init() {
@@ -36,7 +41,8 @@ struct HomeHubApp: App {
                 }
                 if lock.isLocked { LockView() }
             }
-            .onOpenURL { router.receive($0, store) }
+            .onOpenURL { url in if url.scheme == "homehub" { router.handle(url) } else { router.receive(url, store) } }
+            .onChange(of: shortcuts.pending, initial: true) { _, url in if let url { shortcuts.pending = nil; router.handle(url) } }
             .sheet(item: $router.shared) { SharedPDFView(pdf: $0).lockable() }
             .environment(store)
             .environment(services)
@@ -44,15 +50,24 @@ struct HomeHubApp: App {
             .environment(tailscale)
             .environment(connector)
             .environment(lock)
-            .tint(Color.accentColor)
+            .environment(status)
+            .environment(backup)
+            .tint(Theme.tint)
+            .preferredColorScheme(Theme.shared.mode.scheme)
             .onChange(of: phase) { _, new in
                 switch new {
-                case .background: lock.lockIfEnabled()
-                case .active: Task { await connector.reconnect() }
+                case .background: lock.lockIfEnabled(); Task { await backup.push() }
+                case .active: Task { await connector.reconnect() }; Task { await backup.pull() }
                 default: break
                 }
             }
-            .task { await services.resolveHomeAssistant() }
+            .task {
+                backup.onRestore = { [store, services, connector] in
+                    store.reloadSaved(); services.reloadSaved()
+                    Task { await connector.reconnect(); await services.resolveHomeAssistant(); await store.loadContainers() }
+                }
+                await services.resolveHomeAssistant()
+            }
             .task { await followNetwork() }
             .onChange(of: store.trouble) { Task { await connector.recover() } }
         }
@@ -79,6 +94,34 @@ struct HomeHubApp: App {
             try? await Task.sleep(for: .milliseconds(800))
             await connector.reconnect()
         }
+    }
+}
+
+/// Snelkoppelingen onder het app-icoon.
+@MainActor @Observable
+final class Shortcuts { static let shared = Shortcuts(); var pending: URL? }
+
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .sound] }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let link = response.notification.request.content.userInfo["link"] as? String
+        await MainActor.run { Shortcuts.shared.pending = link.flatMap(URL.init(string:)) }
+    }
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let item = options.shortcutItem { Shortcuts.shared.pending = URL(string: item.type) }
+        let setup = UISceneConfiguration(name: nil, sessionRole: session.role)
+        setup.delegateClass = SceneDelegate.self
+        return setup
+    }
+}
+final class SceneDelegate: NSObject, UIWindowSceneDelegate {
+    func windowScene(_ windowScene: UIWindowScene, performActionFor item: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
+        Shortcuts.shared.pending = URL(string: item.type)
+        completionHandler(true)
     }
 }
 
@@ -115,7 +158,6 @@ private struct PreviewScreen: View {
         case "haentries": NavigationStack { HAIntegrationsView() }.task { await services.resolveHomeAssistant() }
         case "haweb": HAWebProbe()
         case "tailscale": NavigationStack { TailscaleView() }.task { await tailscale.setEnabled(true) }
-        case "documents", "upload": NavigationStack { DocumentsView() }.task { await store.loadContainers() }
         case "pages": NavigationStack { UnraidPagesView() }
         case "service": NavigationStack { ServiceSetupView(service: .seerr) }
         case "docker": DockerView().task { await store.loadContainerExtras() }
@@ -138,11 +180,25 @@ private struct PreviewScreen: View {
         case "editdocument": NavigationStack { EditDocumentView(document: try! JSONDecoder().decode(PaperlessDocument.self, from: Data(#"{"id":1,"title":"Energierekening december","created":"2026-12-18","correspondent":1,"tags":[2]}"#.utf8)), catalog: .constant(PaperlessCatalog(correspondents: [PaperlessItem(id: 1, name: "Vattenfall", color: nil, document_count: 2)], tags: [PaperlessItem(id: 2, name: "Betaald", color: "#33a02c", document_count: 1), PaperlessItem(id: 3, name: "Huis", color: "#e31a1c", document_count: 1)]))) {} }
         case "cleanup": NavigationStack { CleanupView() }.task { await store.loadContainers() }
         case "layout": NavigationStack { LayoutEditor(layout: .constant(StartLayout.load(#"{"favorites":["jellyfin","sonarr"],"hiddenApps":["bazarr"]}"#))) }.task { await store.loadContainers() }
+        case "menu": RootView().onAppear { router.isMenuOpen = true }
+        case "menubewerken": NavigationStack { MenuEditor() }
+        case "thema": NavigationStack { ThemeView() }
+        case "kopie": NavigationStack { BackupView() }
+        case "deurbel": RootView().onAppear { router.handle(URL(string: "homehub://deurbel")!) }
+        case "zoeken": RootView().onAppear { router.handle(URL(string: "homehub://zoeken")!) }
+        case "contracten": RootView().onAppear { router.handle(URL(string: "homehub://contracten")!) }
+        case "installeren": NavigationStack { InstallForm(app: ShopApp.example) }.task { await store.loadContainers() }
+        case "installrun": NavigationStack { ServerJobView(job: .install(name: "UptimeKuma", script: InstallPlan(.example, containers: []).script)) }.task { await store.loadContainers() }
+        case "pluginweg": NavigationStack { ServerJobView(job: .removePlugin("unassigned.devices.plg")) }
+        case "verwijderen": NavigationStack { if let c = store.container(named: "sonarr") { RemoveView(container: c) } }.task { await store.loadContainers() }
+        case "stroom": NavigationStack { EnergyView() }.task { await services.resolveHomeAssistant() }
+        case "mail": NavigationStack { MailView() }.task { await store.loadContainers() }
+        case "rootdocker", "rootdocuments", "roothome", "rootparcels", "rootcameras", "rootshop", "rootmessages", "rootmanage", "rootmedia", "indelen", "map", "upload":
+            RootView().onAppear { router.tab = AppTab(rawValue: String(name.dropFirst(4))) ?? .documents }
         case "dashboard": RootView().onAppear { router.tab = .dashboard }.task { await services.resolveHomeAssistant() }
         case "camera": NavigationStack { CameraScreen(camera: HAState(entity_id: "camera.fiets", state: "idle", attributes: ["friendly_name": .string("Fietscamera")])) }.task { await services.resolveHomeAssistant() }
         case "cameras": NavigationStack { CamerasView() }.task { await services.resolveHomeAssistant() }
         case "zoekoveral", "zoeklamp": NavigationStack { GlobalResults(search: name == "zoeklamp" ? "li" : "da") }.task { await store.loadContainers() }.task { await services.resolveHomeAssistant() }
-        case "panels": NavigationStack { ScrollView { VStack(spacing: 24) { ParcelsPanel(parcels: [Parcel(id: "1", carrier: "DHL", title: "Megekko B.V.", status: "Niet thuis, nieuwe poging", isDelivered: false, needsPickup: false, from: Date().addingTimeInterval(43200), to: Date().addingTimeInterval(64800), deliveredAt: nil), Parcel(id: "2", carrier: "PostNL", title: "AE sending", status: "Aangemeld", isDelivered: false, needsPickup: false, from: nil, to: nil, deliveredAt: nil), Parcel(id: "3", carrier: "Dragonfly", title: "Kabel", status: "Bezorgd", isDelivered: true, needsPickup: false, from: nil, to: nil, deliveredAt: Date())]); BackupsPanel(backups: [Backup(name: "Server", date: Date().addingTimeInterval(-86400), succeeded: true), Backup(name: "Home Assistant", date: Date().addingTimeInterval(-864000), succeeded: true)]) }.padding() }.background(Color(.systemGroupedBackground)) }
         case "indexers": NavigationStack { IndexersView() }
         case "drives": NavigationStack { DriveHealthView() }
         case "startapps": RootView()
