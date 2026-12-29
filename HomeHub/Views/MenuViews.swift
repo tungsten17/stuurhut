@@ -58,7 +58,7 @@ struct MenuLayout: Equatable {
 }
 
 @MainActor
-private func badge(_ tab: AppTab, _ store: ServerStore, _ status: HomeStatus) -> Int {
+private func newsCount(_ tab: AppTab, _ store: ServerStore, _ status: HomeStatus) -> Int {
     switch tab {
     case .docker: return store.updatable.count
     case .parcels: return status.parcels.filter { !$0.isDelivered }.count
@@ -98,7 +98,7 @@ struct FloatingBar: View {
     }
 
     @ViewBuilder private func button(_ tab: AppTab, _ isActive: Bool) -> some View {
-        let count = badge(tab, store, status)
+        let count = newsCount(tab, store, status)
         let label = Button { router.press(tab) } label: {
             HStack(spacing: 8) {
                 Image(systemName: tab.icon).symbolVariant(isActive ? .fill : .none).font(.system(size: 20, weight: .medium))
@@ -169,7 +169,7 @@ struct SideMenu: View {
     }
 
     private func row(_ tab: AppTab) -> some View {
-        let isActive = tab == router.tab, count = badge(tab, store, status)
+        let isActive = tab == router.tab, count = newsCount(tab, store, status)
         return Button { router.press(tab); close() } label: {
             HStack(spacing: 15) {
                 Image(systemName: tab.icon).font(.system(size: 18, weight: .medium)).frame(width: 26)
