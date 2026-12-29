@@ -102,6 +102,8 @@ actor UnraidClient {
     nonisolated let addresses: [URL]
     nonisolated let apiKey: String
     private var active: URL?
+    /// Telt op zodra er een werkend adres is gevonden.
+    private var stamp = 0
 
     init(addresses: [URL], apiKey: String) {
         self.addresses = addresses
@@ -116,16 +118,25 @@ actor UnraidClient {
         if !force, let active { return active }
         guard !addresses.isEmpty else { throw APIError.notConfigured }
         // Het eerste adres (thuis) krijgt voorrang als beide werken.
-        let found = await HTTP.firstReachable(addresses) { await Self.probe($0) }
-        active = found
-        guard let found else { throw APIError.unreachable }
-        return found
+        let before = stamp
+        if let found = await HTTP.firstReachable(addresses, { await Self.probe($0, Net.session, 6) }) {
+            active = found
+            stamp += 1
+            return found
+        }
+        // Een ander verzoek vond intussen wel een adres: gooi dat niet weg.
+        if stamp != before, let active { return active }
+        active = nil
+        throw APIError.unreachable
     }
 
-    private static func probe(_ base: URL) async -> Bool {
-        var request = makeRequest(base, timeout: 4)
+    /// Is de server bereikbaar zonder de ingebouwde Tailscale?
+    func isReachableDirectly() async -> Bool { await HTTP.firstReachable(addresses) { await Self.probe($0, Net.direct, 3) } != nil }
+
+    private static func probe(_ base: URL, _ session: URLSession, _ timeout: TimeInterval) async -> Bool {
+        var request = makeRequest(base, timeout: timeout)
         request.httpBody = Data(#"{"query":"{ online }"}"#.utf8)
-        guard let (data, _) = try? await Net.session.data(for: request) else { return false }
+        guard let (data, _) = try? await session.data(for: request) else { return false }
         // Zonder sleutel antwoordt Unraid met een GraphQL-fout. Dat is genoeg als herkenning.
         guard let reply = try? JSONDecoder().decode(JSONValue.self, from: data) else { return false }
         return reply["errors"] != nil || reply["data"] != nil
@@ -141,10 +152,11 @@ actor UnraidClient {
     }
 
     func run<T: Decodable>(_ operation: Operation, as type: T.Type = T.self) async throws -> T {
+        let base = try await resolve()
         do {
-            return try await send(operation, to: try await resolve())
+            return try await send(operation, to: base)
         } catch let error as URLError where error.code != .cancelled {
-            active = nil
+            if active == base { active = nil }
             // Een actie nooit blind herhalen: hij kan al zijn uitgevoerd.
             if operation.isMutation {
                 if error.code == .timedOut { throw APIError.stillRunning }

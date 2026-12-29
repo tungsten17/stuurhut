@@ -53,6 +53,34 @@ struct HALogEntry: Decodable, Identifiable, Sendable {
     let count: Int
     var id: String { "\(name)\(timestamp)\(message.first ?? "")" }
 }
+struct HADashboard: Decodable, Identifiable, Equatable, Sendable {
+    let url_path: String
+    let title: String?
+    var id: String { url_path }
+
+    /// Kiest zelf een dashboard zolang jij dat niet doet: liefst een dat voor de telefoon is gemaakt.
+    static func preferred(_ list: [HADashboard]) -> String {
+        let own = list.filter { $0.url_path != "map" }
+        let phone = own.first { d in ["ios", "iphone", "mobiel", "mobile", "telefoon", "phone"].contains { (d.url_path + " " + (d.title ?? "")).lowercased().contains($0) } }
+        return (phone ?? own.first)?.url_path ?? "lovelace"
+    }
+    /// Haalt de kopbalk van Home Assistant weg. Die zit diep in de pagina en verschijnt soms opnieuw, dus blijft dit controleren.
+    static let fullScreen = """
+    (function(){
+      function inside(e, name){ return e && e.shadowRoot ? e.shadowRoot.querySelector(name) : null; }
+      function apply(){
+        var main = inside(document.querySelector('home-assistant'), 'home-assistant-main');
+        var panel = main && main.shadowRoot && main.shadowRoot.querySelector('ha-panel-lovelace');
+        var root = inside(panel, 'hui-root');
+        if (!root || !root.shadowRoot || root.shadowRoot.getElementById('homehub-stijl')) return;
+        var s = document.createElement('style'); s.id = 'homehub-stijl';
+        s.textContent = '.header{display:none!important}hui-view-container,#view{padding-top:var(--safe-area-inset-top,env(safe-area-inset-top,0px))!important}';
+        root.shadowRoot.appendChild(s);
+      }
+      apply(); setInterval(apply, 250);
+    })();
+    """
+}
 struct HAAddon: Decodable, Identifiable, Sendable {
     let slug, name: String
     let state: String?
@@ -90,6 +118,7 @@ struct HomeAssistant: Sendable {
     }
 
     func entries() async throws -> [HAEntry] { try await socket(["type": .string("config_entries/get")]) }
+    func dashboards() async throws -> [HADashboard] { try await socket(["type": .string("lovelace/dashboards/list")]) }
     func issues() async throws -> [HAIssue] {
         struct Reply: Decodable { let issues: [HAIssue] }
         let reply: Reply = try await socket(["type": .string("repairs/list_issues")])

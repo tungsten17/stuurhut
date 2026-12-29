@@ -4,17 +4,34 @@ struct RootView: View {
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services
     @Environment(Router.self) private var router
+    @State private var dashboard = DashboardModel()
+    @State private var hasDashboard = false
+    @State private var hasKeyboard = false
+    private var shown: AppTab { router.tab == .dashboard ? router.behind : router.tab }
 
     var body: some View {
         @Bindable var store = store
-        @Bindable var router = router
-        TabView(selection: $router.tab) {
-            StartView().tabItem { Label("Start", systemImage: "gauge.with.dots.needle.50percent") }.tag(AppTab.start)
-            DockerView().tabItem { Label("Docker", systemImage: "shippingbox") }.badge(store.updatable.count).tag(AppTab.docker)
-            MediaView().tabItem { Label("Media", systemImage: "play.rectangle.on.rectangle") }.tag(AppTab.media)
-            HomeAssistantView().tabItem { Label("Thuis", systemImage: "house") }.tag(AppTab.home)
-            MoreView().tabItem { Label("Beheer", systemImage: "slider.horizontal.3") }.badge(store.unread?.total ?? 0).tag(AppTab.manage)
+        VStack(spacing: 0) {
+            ZStack {
+                TabView(selection: Binding(get: { shown }, set: { router.tab = $0 })) {
+                    StartView().part(.start, router)
+                    DockerView().part(.docker, router)
+                    MediaView().part(.media, router)
+                    HomeAssistantView().part(.home, router)
+                    MoreView().part(.manage, router)
+                }
+                .accessibilityHidden(router.tab == .dashboard)
+                if hasDashboard {
+                    DashboardView(model: dashboard).opacity(router.tab == .dashboard ? 1 : 0).allowsHitTesting(router.tab == .dashboard).accessibilityHidden(router.tab != .dashboard)
+                }
+            }
+            if !hasKeyboard && !router.hidesBar { TabStrip(dashboard: dashboard) }
         }
+        .preferredColorScheme(router.tab == .dashboard ? dashboard.isDark.map { $0 ? .dark : .light } : nil)
+        .onChange(of: router.tab, initial: true) { _, tab in if tab == .dashboard { hasDashboard = true } }
+        .onChange(of: router.restarts[.dashboard]) { dashboard.open() }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in hasKeyboard = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in hasKeyboard = false }
         .alert(item: $store.alert) { item in
             Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
         }
@@ -24,6 +41,13 @@ struct RootView: View {
             await store.loadContainerExtras()
         }
         .task { await poll(every: 60) { await store.loadUnread() } }
+    }
+}
+
+private extension View {
+    /// Een onderdeel van de app. De balk van iOS is verborgen, omdat die niet kan schuiven.
+    func part(_ tab: AppTab, _ router: Router) -> some View {
+        id(router.restarts[tab, default: 0]).toolbar(.hidden, for: .tabBar).tag(tab)
     }
 }
 

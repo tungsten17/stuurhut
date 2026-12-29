@@ -330,7 +330,7 @@ struct GlobalResults: View {
             settings
         }
         .overlay { if isEmpty(states) { if isSearching || index.isLoading { ProgressView() } else { ContentUnavailableView.search(text: text) } } }
-        .task(id: text) { await find() }
+        .task(id: "\(store.containers.isEmpty) \(text)") { await find() }
         .task { await index.load(store, services) }
     }
 
@@ -363,7 +363,7 @@ struct GlobalResults: View {
         ResultSection(title: "Boeken in je bibliotheek", items: books) { b in
             NavigationLink { BookDetailView(book: b) } label: { line(b.title, [b.author]) { BookCover(book: b) } }
         }
-        if hasBindery { Section("Boeken om op te halen") { BookResults(search: text, onlineOnly: true) } }
+        if hasBindery { Section("Boeken om op te halen") { BookResults(search: text, onlineOnly: true).id(store.containers.isEmpty) } }
     }
 
     private var downloads: some View {

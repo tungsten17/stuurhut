@@ -54,19 +54,27 @@ struct HomeHubApp: App {
             }
             .task { await services.resolveHomeAssistant() }
             .task { await followNetwork() }
-            .onChange(of: store.connectionError) { _, error in if error != nil { Task { await connector.recover() } } }
+            .onChange(of: store.trouble) { Task { await connector.recover() } }
         }
     }
 
     /// Kom je thuis of ga je weg, dan zoekt de app direct het juiste adres.
     private func followNetwork() async {
-        let changes = AsyncStream<Void> { continuation in
+        let changes = AsyncStream<String>(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let monitor = NWPathMonitor()
-            monitor.pathUpdateHandler = { path in if path.status == .satisfied { continuation.yield() } }
+            monitor.pathUpdateHandler = { path in
+                guard path.status == .satisfied else { continuation.yield(""); return }
+                let gateways = path.usesInterfaceType(.wifi) ? path.gateways.map { "\($0)" }.sorted().joined() : ""
+                continuation.yield("\(path.usesInterfaceType(.wifi)) \(path.usesInterfaceType(.cellular)) \(path.usesInterfaceType(.other)) \(gateways)")
+            }
             continuation.onTermination = { _ in monitor.cancel() }
             monitor.start(queue: DispatchQueue(label: "netwerk"))
         }
-        for await _ in changes {
+        // iOS meldt mobiel netwerk vaak opnieuw zonder dat er iets verandert. Alleen een echte wissel telt.
+        var last = ""
+        for await network in changes {
+            defer { last = network }
+            if network.isEmpty || network == last { continue }
             // Wifi en VPN hebben even nodig om op te starten.
             try? await Task.sleep(for: .milliseconds(800))
             await connector.reconnect()
@@ -130,8 +138,10 @@ private struct PreviewScreen: View {
         case "editdocument": NavigationStack { EditDocumentView(document: try! JSONDecoder().decode(PaperlessDocument.self, from: Data(#"{"id":1,"title":"Energierekening december","created":"2026-12-18","correspondent":1,"tags":[2]}"#.utf8)), catalog: .constant(PaperlessCatalog(correspondents: [PaperlessItem(id: 1, name: "Vattenfall", color: nil, document_count: 2)], tags: [PaperlessItem(id: 2, name: "Betaald", color: "#33a02c", document_count: 1), PaperlessItem(id: 3, name: "Huis", color: "#e31a1c", document_count: 1)]))) {} }
         case "cleanup": NavigationStack { CleanupView() }.task { await store.loadContainers() }
         case "layout": NavigationStack { LayoutEditor(layout: .constant(StartLayout.load(#"{"favorites":["jellyfin","sonarr"],"hiddenApps":["bazarr"]}"#))) }.task { await store.loadContainers() }
-        case "cameras": NavigationStack { CamerasView() }
-        case "zoekoveral": NavigationStack { GlobalResults(search: "da") }.task { await store.loadContainers() }
+        case "dashboard": RootView().onAppear { router.tab = .dashboard }.task { await services.resolveHomeAssistant() }
+        case "camera": NavigationStack { CameraScreen(camera: HAState(entity_id: "camera.fiets", state: "idle", attributes: ["friendly_name": .string("Fietscamera")])) }.task { await services.resolveHomeAssistant() }
+        case "cameras": NavigationStack { CamerasView() }.task { await services.resolveHomeAssistant() }
+        case "zoekoveral", "zoeklamp": NavigationStack { GlobalResults(search: name == "zoeklamp" ? "li" : "da") }.task { await store.loadContainers() }.task { await services.resolveHomeAssistant() }
         case "panels": NavigationStack { ScrollView { VStack(spacing: 24) { ParcelsPanel(parcels: [Parcel(id: "1", carrier: "DHL", title: "Megekko B.V.", status: "Niet thuis, nieuwe poging", isDelivered: false, needsPickup: false, from: Date().addingTimeInterval(43200), to: Date().addingTimeInterval(64800), deliveredAt: nil), Parcel(id: "2", carrier: "PostNL", title: "AE sending", status: "Aangemeld", isDelivered: false, needsPickup: false, from: nil, to: nil, deliveredAt: nil), Parcel(id: "3", carrier: "Dragonfly", title: "Kabel", status: "Bezorgd", isDelivered: true, needsPickup: false, from: nil, to: nil, deliveredAt: Date())]); BackupsPanel(backups: [Backup(name: "Server", date: Date().addingTimeInterval(-86400), succeeded: true), Backup(name: "Home Assistant", date: Date().addingTimeInterval(-864000), succeeded: true)]) }.padding() }.background(Color(.systemGroupedBackground)) }
         case "indexers": NavigationStack { IndexersView() }
         case "drives": NavigationStack { DriveHealthView() }

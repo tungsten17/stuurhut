@@ -108,7 +108,12 @@ final class ServicesStore {
         guard !urls.isEmpty else { homeAssistantURL = nil; return }
         resolveCount += 1
         let mine = resolveCount
-        let found = await HTTP.firstReachable(urls) { await HomeAssistant.probe($0) }
+        var found = await HTTP.firstReachable(urls) { await HomeAssistant.probe($0) }
+        // Eén gemist antwoord hoeft niet te betekenen dat hij weg is.
+        if found == nil {
+            try? await Task.sleep(for: .seconds(1))
+            found = await HTTP.firstReachable(urls) { await HomeAssistant.probe($0) }
+        }
         guard mine == resolveCount else { return }
         homeAssistantURL = found
         homeAssistantUnreachable = found == nil
@@ -200,12 +205,19 @@ final class ServicesStore {
     }
 }
 
-enum AppTab: Hashable { case start, docker, media, home, manage }
+enum AppTab: Hashable { case start, docker, media, home, dashboard, manage }
 
 /// Laat schermen naar een ander tabblad springen.
 @MainActor @Observable
 final class Router {
-    var tab = AppTab.start
+    var tab = AppTab.start { didSet { if oldValue != .dashboard { behind = oldValue } } }
+    /// Het onderdeel achter het dashboard.
+    private(set) var behind = AppTab.start
+    private(set) var restarts: [AppTab: Int] = [:]
+    /// De terminal gebruikt het hele scherm.
+    var hidesBar = false
+    /// Nog eens tikken op een knop brengt je terug naar het begin van dat onderdeel.
+    func restart(_ tab: AppTab) { restarts[tab, default: 0] += 1 }
     var mediaSection = MediaSection.discover
     /// Zoektekst die vanaf Start naar Ontdek meegaat.
     var discoverSearch: String?

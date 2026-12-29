@@ -236,25 +236,35 @@ final class Connector {
         running = nil
     }
 
-    /// Voor als een verzoek onderweg mislukt; probeert het hooguit eens per 20 seconden.
+    /// Voor als een verzoek onderweg mislukt; probeert het hooguit eens per 10 seconden.
     func recover() async {
-        guard Date().timeIntervalSince(lastTry) > 20 else { return }
+        guard Date().timeIntervalSince(lastTry) > 10 else { return }
         await reconnect()
     }
 
+    /// Verandert de weg pas als vaststaat dat een andere beter is. Lopende verzoeken merken dus niets van het zoeken.
     private func connect() async {
         lastTry = Date()
         guard store.isConfigured else { return }
-        tailscale.goDirect()
-        await store.reconnect()
-        if store.address == nil, await tailscale.activate() {
-            // De eerste verbinding via Tailscale kan even duren.
-            for _ in 0..<4 {
-                await store.reconnect()
-                if store.address != nil { break }
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
+        store.isConnecting = true
+        let isConnected = await findWay()
+        store.isConnecting = false
+        if !isConnected { store.lost() }
         await services.resolveHomeAssistant()
+    }
+
+    private func findWay() async -> Bool {
+        if await store.isReachableDirectly() {
+            tailscale.goDirect()
+            if await store.reconnect() { return true }
+        }
+        if tailscale.isRouting, await store.reconnect() { return true }
+        guard await tailscale.activate() else { return await store.reconnect() }
+        // De eerste verbinding via Tailscale kan even duren.
+        for _ in 0..<4 {
+            if await store.reconnect() { return true }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        return false
     }
 }

@@ -25,7 +25,11 @@ const answers = {
   LogFiles: () => ({ logFiles: [{ name: 'gdrive-backup.log', path: '/var/log/gdrive-backup.log', size: 1000, modifiedAt: '' }, { name: 'syslog', path: '/var/log/syslog', size: 120000, modifiedAt: '' }] }),
 };
 const page = b => `<!doctype html><meta name=viewport content="width=device-width"><body style="font:16px monospace;background:#111;color:#ddd;padding:16px">${b}</body>`;
+let hapert = false, gemist = 0;
 http.createServer((q, r) => {
+  // Bootst een slechte verbinding na: vier op de tien verzoeken vallen weg.
+  if (q.url === '/haper') { hapert = true; return r.end('ok\n'); }
+  if (hapert && Math.random() < 0.4) { if (++gemist % 5 === 0) log('GEMIST ' + gemist); return q.socket.destroy(); }
   let b = ''; q.on('data', d => b += d); q.on('end', () => {
     const html = s => { r.setHeader('content-type', 'text/html'); r.end(page(s)); };
     const path = q.url.split('?')[0];
@@ -179,3 +183,15 @@ serve(8787, (q, path, query, body, json, r) => {
   if (path === '/api/v1/setting/cwa.ingest_path') { ingest = JSON.parse(body).value; return json({}); }
   json({ version: 'v1.58.0' });
 });
+
+// Kleine Home Assistant met camera's en lampen, naast de echte in de schermtest.
+import { existsSync as haBestaat, readFileSync as haLees } from 'node:fs';
+import { createServer as haServer } from 'node:http';
+haServer((q, r) => {
+  const path = q.url.split('?')[0], json = v => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(v)); };
+  if (path === '/manifest.json') return json({ name: 'Home Assistant' });
+  if (path === '/api/states') return json([['camera.fiets', 'idle', 'Fietscamera'], ['camera.woonkamer', 'idle', 'Woonkamer', { last_video_id: 1 }], ['camera.tuin', 'unavailable', 'Tuin'], ['light.keuken', 'on', 'Lichten keuken'], ['light.gang', 'off', 'Licht gang'],
+    ['sensor.licht', '210', 'Lichtsterkte', { unit_of_measurement: 'lx' }], ['automation.licht', 'on', 'Licht aan bij zonsondergang']].map(([entity_id, state, friendly_name, more]) => ({ entity_id, state, attributes: { friendly_name, ...more } })));
+  if (/camera_proxy\/camera(\.|%2E)(fiets|woonkamer)/i.test(path) && haBestaat('shots/beeld.jpg')) { r.setHeader('content-type', 'image/jpeg'); return r.end(haLees('shots/beeld.jpg')); }
+  r.statusCode = 404; r.end();
+}).listen(8124);

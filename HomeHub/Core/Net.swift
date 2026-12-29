@@ -35,6 +35,9 @@ enum Net {
         return new
     }
 
+    /// Altijd rechtstreeks, om te kijken of je thuis bent zonder de lopende verbinding te verstoren.
+    static let direct = URLSession(configuration: configuration(nil))
+
     static func newSession() -> URLSession { URLSession(configuration: configuration(proxy)) }
 
     private static func configuration(_ proxy: Proxy?) -> URLSessionConfiguration {

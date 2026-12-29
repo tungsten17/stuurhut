@@ -49,6 +49,11 @@ final class ServerStore {
     private(set) var address: URL?
     private(set) var connectionError: String?
     var alert: AppAlert?
+    /// Telt mislukte verzoeken, zodat de app op zoek gaat naar een betere weg.
+    private(set) var trouble = 0
+    /// Zolang de app verbinding zoekt, is een mislukt verzoek geen nieuws.
+    var isConnecting = false
+    @ObservationIgnored private var lastContact = Date.distantPast
 
     // Gegevens
     private(set) var system: SystemInfo?
@@ -143,27 +148,31 @@ final class ServerStore {
             let reply: T = try await client.run(Operation(query: query, variables: variables, timeout: timeout))
             address = await client.currentAddress()
             connectionError = nil
+            lastContact = Date()
             return reply
         } catch let error as APIError {
-            if error == .unreachable || error == .unauthorized {
-                connectionError = error.localizedDescription
-                if error == .unreachable { address = nil }
+            if error == .unauthorized { connectionError = error.localizedDescription }
+            if error == .unreachable {
+                trouble += 1
+                // Eén gemist antwoord is geen storing. Pas als het aanhoudt, meldt de app het.
+                if !isConnecting && Date().timeIntervalSince(lastContact) > 12 { lost(error.localizedDescription) }
             }
             throw error
         }
     }
 
-    /// Na terugkeer in de app kan het netwerk anders zijn: zoek opnieuw het juiste adres.
-    func reconnect() async {
-        guard isConfigured else { return }
-        do {
-            address = try await client.resolve(force: true)
-            connectionError = nil
-        } catch is CancellationError {
-        } catch {
-            address = nil
-            connectionError = error.localizedDescription
-        }
+    /// Zoekt het juiste adres via de huidige weg.
+    func reconnect() async -> Bool {
+        guard isConfigured, let found = try? await client.resolve(force: true) else { return false }
+        address = found
+        connectionError = nil
+        lastContact = Date()
+        return true
+    }
+    func isReachableDirectly() async -> Bool { await client.isReachableDirectly() }
+    func lost(_ message: String? = nil) {
+        address = nil
+        connectionError = message ?? APIError.unreachable.localizedDescription
     }
 
     func loadSystem() async {

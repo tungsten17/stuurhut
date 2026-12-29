@@ -371,6 +371,7 @@ struct GUIScreen: View {
     let task: GUITask
     var title: String?
     @Environment(ServerStore.self) private var store
+    @Environment(Router.self) private var router
     @Environment(ServicesStore.self) private var services
     @State private var controller = WebController()
     @State private var started = false
@@ -408,7 +409,8 @@ struct GUIScreen: View {
         }
         .navigationTitle(title ?? task.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(task.isTerminal ? .hidden : .automatic, for: .tabBar)
+        .onAppear { if task.isTerminal { router.hidesBar = true } }
+        .onDisappear { if task.isTerminal { router.hidesBar = false } }
         .toolbar {
             WebToolbar(controller: controller, showsBack: !task.isPower && !task.isTerminal) {
                 // Geen verversknop bij aan/uit: dat zou de opdracht opnieuw versturen.
@@ -442,7 +444,7 @@ struct GUIScreen: View {
     }
 }
 
-private struct WebStatus: View {
+struct WebStatus: View {
     let controller: WebController
     let retry: (() -> Void)?
     var body: some View {
