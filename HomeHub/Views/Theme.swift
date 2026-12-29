@@ -343,6 +343,13 @@ struct SearchField: View {
     }
 }
 
+extension View {
+    /// Zoekveld dat bovenaan blijft staan. Dat van iOS komt onderin en valt dan achter de menubalk.
+    func topSearch(_ text: Binding<String>, _ prompt: String) -> some View {
+        safeAreaInset(edge: .top, spacing: 0) { SearchField(prompt: prompt, text: text).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4) }
+    }
+}
+
 /// Rij keuzes naast elkaar, zoals Alles, Actief en Gestopt.
 struct ChoiceBar<Value: Hashable>: View {
     let choices: [(Value, String)]

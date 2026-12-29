@@ -148,7 +148,7 @@ struct DiscoverView: View {
                 }
             }
             .overlay { if isLoading && search.isEmpty && shelves.isEmpty && error == nil { ProgressView() } }
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: hasBooks ? "Zoek films, series en boeken" : "Zoek een film of serie")
+            .topSearch($search, hasBooks ? "Zoek films, series en boeken" : "Zoek een film of serie")
             .refreshable { await load() }
             .task(id: services.baseURL(.calibre, store)) { books = Array(((try? await services.calibre(store)?.page(CalibreWeb.recent).books) ?? []).prefix(20)) }
             .task(id: services.baseURL(.seerr, store)) { if shelves.isEmpty { await load() } }
