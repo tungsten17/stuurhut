@@ -1,0 +1,29 @@
+name: Controle
+on:
+  push:
+    branches: [controle]
+permissions:
+  contents: write
+concurrency:
+  group: controle
+  cancel-in-progress: true
+jobs:
+  controle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15, macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Controleren
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); [ -n "$X" ] && sudo xcode-select -s "$X"; xcodebuild -version
+          for t in $(seq 20); do
+            if xcodebuild build -project HomeHub.xcodeproj -target HomeHub -configuration Debug -sdk iphonesimulator SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=arm64 > build.log 2>&1; then echo gelukt > uitslag.txt; else grep error: build.log | sort -u | sed "s|$PWD/||" > uitslag.txt; [ -s uitslag.txt ] || tail -20 build.log > uitslag.txt; fi
+            NU=$(git rev-parse HEAD); (rm -rf uit && mkdir uit && cp uitslag.txt uit/ && echo "$NU ${{ matrix.os }}" >> uit/uitslag.txt && cd uit && git init -q -b uitslag && git config user.name ci && git config user.email ci@localhost && git add -A && git commit -qm Uitslag && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" uitslag)
+            for w in $(seq 100); do sleep 6; git fetch -q origin controle; [ "$(git rev-parse FETCH_HEAD)" != "$NU" ] && break; done
+            [ "$(git rev-parse FETCH_HEAD)" = "$NU" ] && exit 0
+            git checkout -qf FETCH_HEAD
+          done
