@@ -1,0 +1,15 @@
+== 00-opwarmen
+== 09-pakketten
+== 10-cameras
+== 10b-camera
+== 11-deurbel
+== 12-meldingen
+== 13-winkel
+== 14-installeren
+== 15-installatie
+UNRAID login goed
+INSTALLEER UptimeKuma louislam/uptime-kuma:1 8989,/app/data,PUID 8989,/mnt/user/appdata/uptimekuma,99 token=tok
+== 16-pluginweg
+UNRAID login goed
+POST /webGui/include/StartCommand.php cmd=plugin+remove+unassigned.devices.plg&start=2&csrf_token=tok
+== 17-verwijderen
