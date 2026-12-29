@@ -128,7 +128,7 @@ check(Backup.log("2026-12-27 03:17:58 klaar MET FOUTEN, zie x")?.succeeded == fa
 let messages = try! JSONDecoder().decode([ServerNotification].self, from: Data(#"[{"id":"1","title":"Google Drive back-up","subject":"Back-up gelukt","description":"","importance":"INFO","timestamp":"2026-12-27T02:18:00Z"},{"id":"2","title":"Google Drive back-up","subject":"Back-up mislukt","description":"","importance":"WARNING","timestamp":"2026-12-20T02:18:00Z"},{"id":"3","title":"Docker","subject":"x","description":"","importance":"INFO","timestamp":"2026-12-28T02:18:00Z"}]"#.utf8))
 check(Backup.server(messages)?.succeeded == true && Backup.server([messages[1]])?.succeeded == false && Backup.server([messages[2]]) == nil, "back-up uit meldingen")
 var layout = StartLayout.load(#"{"parts":["apps","weg","actions"],"hidden":["downloads"],"favorites":["sonarr"],"hiddenApps":["bazarr"]}"#)
-check(Array(layout.parts.prefix(2)) == [.apps, .actions] && layout.parts.count == StartLayout.Part.allCases.count && !layout.visible.contains(.downloads), "indeling: nieuwe onderdelen komen erbij")
+check(Array(layout.parts.prefix(4)) == [.quick, .today, .apps, .actions] && layout.parts.count == StartLayout.Part.allCases.count && !layout.visible.contains(.downloads), "indeling: nieuwe onderdelen komen erbij")
 check(layout.arrange(["bazarr", "jellyfin", "sonarr"], name: { $0 }) == ["sonarr", "jellyfin"], "indeling: favorieten en verborgen apps")
 layout.toggleHidden("sonarr"); layout.toggleFavorite("bazarr")
 check(StartLayout.load(layout.text) == layout && layout.favorites == ["bazarr"] && layout.hiddenApps == ["sonarr"], "indeling bewaren")
