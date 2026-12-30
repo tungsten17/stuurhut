@@ -32,12 +32,19 @@ const kaart = (titel, ...k) => h('section.kaart', {}, titel && h('h2', {}, titel
 const getal = n => n.toLocaleString('nl-NL')
 
 // Vandaag
+/** Kookstand: groot, stap voor stap, te lezen vanaf het fornuis. */
+function kookkaart() {
+  const k = d.koken, naar = n => doe('kookstap', { stap: n })
+  return h('section.kaart.koken', {}, h('div', { style: { display: 'flex', gap: '12px', alignItems: 'baseline' } }, h('h2', { style: { flex: '1' } }, k.naam), h('span.stil', {}, `Stap ${k.stap + 1} van ${k.stappen.length}`)),
+    h('p.stap', {}, k.stappen[k.stap]), h('div.knoppen', {}, h('button.knop.licht', { onclick: () => naar(k.stap - 1), disabled: k.stap === 0 ? '' : null }, 'Terug'), k.stap < k.stappen.length - 1 ? h('button.knop', { onclick: () => naar(k.stap + 1) }, 'Volgende') : h('button.knop', { onclick: () => doe('kookklaar', {}, 'Eet smakelijk. Afwassen is ook een klusje.') }, 'Klaar')),
+    k.nodig.length > 0 && h('details', { open: tablet ? '' : null }, h('summary', {}, 'Dit heb je nodig'), h('ul', {}, k.nodig.map(n => h('li', {}, n)))), k.stap < k.stappen.length - 1 && h('button.knop.klein.licht', { onclick: () => doe('kookklaar') }, 'Stop met koken'))
+}
 function vandaag() {
   const nu = d.klusjes.filter(k => k.nu), straks = d.klusjes.filter(k => !k.nu)
   const klus = k => h('div.rij', {}, h('span.icoon', { 'aria-hidden': 'true' }, k.icoon), h('div.tekst', {}, h('b', {}, k.naam), k.nu ? h('span', { class: k.telaat ? 'laat' : 'stil' }, k.telaat ? `Stond ${k.telaat === 1 ? 'gisteren' : `${k.telaat} dagen geleden`} al op de planning` : 'Vandaag aan de beurt') : h('span.stil', {}, wanneer(k.op), k.laatst ? `, laatst gedaan door ${naam(k.laatst.wie)}` : '')),
     k.nu ? h('button.knop.klein', { onclick: () => tablet ? wieDeed(k) : doe('klaar', { klus: k.id }, dank()) }, 'Gedaan') : h('button.knop.klein.licht', { onclick: () => tablet ? wieDeed(k) : doe('klaar', { klus: k.id }, 'Vooruit gewerkt. Dat zie ik niet vaak.'), 'aria-label': `${k.naam} nu al gedaan` }, 'Nu al'))
   const w = d.wedstrijd, tm = w.deze.m.punten, ta = w.deze.a.punten, som = tm + ta || 1
-  const uit = [kaart(nu.length ? 'Te doen' : 'Niets te doen', !nu.length && h('p.stil', {}, 'Het huis is tevreden. Geniet ervan, het duurt nooit lang.'), nu.map(klus), nu.length > 0 && h('div.knoppen', {}, h('button.knop.licht.klein', { onclick: async () => { for (const k of nu) await doe('morgen', { klus: k.id }); meld('Uitgesteld tot morgen. De katten zijn ingelicht.') } }, 'Morgen dan maar')))]
+  const uit = [d.koken && kookkaart(), kaart(nu.length ? 'Te doen' : 'Niets te doen', !nu.length && h('p.stil', {}, 'Het huis is tevreden. Geniet ervan, het duurt nooit lang.'), nu.map(klus), nu.length > 0 && h('div.knoppen', {}, h('button.knop.licht.klein', { onclick: async () => { for (const k of nu) await doe('morgen', { klus: k.id }); meld('Uitgesteld tot morgen. De katten zijn ingelicht.') } }, 'Morgen dan maar')))]
   uit.push(kaart(`${naam('m')} tegen ${naam('a')}`, h('div.stand', {}, h('div', {}, h('div.n.m', {}, tm), naam('m')), h('span.stil', {}, 'deze week'), h('div', {}, h('div.n.a', {}, ta), naam('a'))),
     h('div.balk', { role: 'img', 'aria-label': `${tm} tegen ${ta}` }, h('i.bm', { style: { width: `${tm / som * 100}%` } }), h('i.ba', { style: { width: `${ta / som * 100}%` } })),
     h('p.stil', {}, w.kiezer ? `${naam(w.kiezer)} won vorige week en kiest de film.` : 'Vorige week was het gelijk. Niemand kiest de film, dus gebruik het rad.'), h('p.stil', {}, 'Klusjes tellen mee, en elke 2.000 stappen is een punt.')))
@@ -155,7 +162,7 @@ function groet() { const u = new Date().getHours(), t = u < 6 ? 'Nog wakker' : u
 function teken() {
   if (!d) return
   const y = scrollY, n = d.klusjes.filter(k => k.nu).length
-  const inhoud = tablet ? vandaag() : { vandaag, films, uitjes, spelen: () => [spelkaart(), radkaart()] }[plek]()
+  const inhoud = tablet ? (d.koken ? [kookkaart()] : vandaag()) : { vandaag, films, uitjes, spelen: () => [spelkaart(), radkaart()] }[plek]()
   app.replaceChildren(h('header.top', {}, h('div', { style: { maxWidth: tablet ? 'none' : '588px', margin: '0 auto' } }, h('h1', {}, d.titel), h('p', {}, groet()))), h('main', {}, inhoud), h('nav.onder', { 'aria-label': 'Menu' }, tabs.map(([k, i, t]) => h('button', { 'aria-current': plek === k ? 'page' : null, onclick: () => { plek = k; onthoud('plek', k); teken(); scrollTo(0, 0); if (k === 'spelen') haalSpel() } }, h('span', { 'aria-hidden': 'true' }, i), t, k === 'vandaag' && n > 0 && h('i.stip', { style: { fontStyle: 'normal' }, 'aria-label': `${n} klusjes` }, n)))))
   scrollTo(0, y)
 }
@@ -183,6 +190,7 @@ async function begin() {
     app.replaceChildren(h('div.in', {}, h('h1', {}, 'Even geen verbinding'), h('p', {}, 'Ben je thuis op de wifi, of staat Tailscale aan?'), h('button.knop', { style: { background: '#ffc861', color: '#1c2340' }, onclick: begin }, 'Probeer opnieuw'))); return
   }
   if (location.pathname === '/spel') plek = 'spelen'
+  const wil = new URLSearchParams(location.search).get('plek'); if (wil && ['vandaag', 'films', 'uitjes', 'spelen'].includes(wil)) { plek = wil; history.replaceState(null, '', '/') }
   if (plek === 'spelen') spel = await vraag('/api/spel').catch(() => null)
   teken(); live()
 }

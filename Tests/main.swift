@@ -405,5 +405,45 @@ do {
     check(same > 0.8 && same < 1 && diff.onlyFirst == ["120"] && diff.onlySecond == ["135"], "documenten: lijkt op elkaar")
     check(Duplicates.score(Duplicates.words(a), Duplicates.words("Handleiding voor het schoonmaken van een vaatwasser met een filter en twee sproeiarmen onderin de machine")) < 0.3, "documenten: lijkt niet")
 }
+do {
+    let r = RecipeDraft.parse("Hier: {\"naam\":\"Rijst\",\"personen\":4,\"tijd\":\"30 minuten\",\"ingredienten\":[\"200 gram rijst\",\"\"],\"stappen\":[\"Kook.\"]} klaar")
+    check(r?.name == "Rijst" && r?.servings == "4" && r?.ingredients.count == 1 && RecipeDraft.parse("{\"naam\":\"\"}") == nil, "recept uit AI-antwoord")
+    check(CookTimer.seconds("Laat 20 minuten sudderen") == 1200 && CookTimer.seconds("Bak 1 uur in de oven") == 3600 && CookTimer.seconds("3 tot 5 min bakken") == 180 && CookTimer.seconds("Snijd 2 uien") == nil, "kookwekker uit de stap")
+    let ideas = FridgeIdea.parse("{\"zie\":[\"ei\"],\"gerechten\":[{\"naam\":\"Omelet\",\"waarom\":\"snel\",\"mist\":[]}]}")
+    check(ideas?.ideas.first?.name == "Omelet" && ideas?.seen == ["ei"], "koelkastfoto")
+    let shop = Steam.featured(Data("{\"specials\":{\"items\":[{\"id\":10,\"name\":\"Spel\",\"discount_percent\":50,\"original_price\":2000,\"final_price\":1000},{\"id\":11,\"discount_percent\":0}]}}".utf8))
+    check(shop.count == 1 && SteamGame.money(shop[0].now) == "€ 10,00", "Steam aanbiedingen")
+    let html = "{\"results_html\":\"<a data-ds-appid=\\\"42\\\"><span class=\\\"title\\\">Ho &amp; Ha</span><div data-price-final=\\\"499\\\" data-discount=\\\"75\\\"></div></a>\"}"
+    let found = Steam.search(Data(html.utf8)); check(found.first?.name == "Ho & Ha" && found.first?.old == 1996 && found.first?.percent == 75, "Steam zoeken")
+    check(Steam.profile("https://steamcommunity.com/id/jan_1/").name == "jan_1" && Steam.profile("76561198000000000").id != nil && Steam.profile("a b").name == nil, "Steam profiel")
+    let taste = Steam.taste([.init(id: 1, name: "", minutes: 900), .init(id: 2, name: "", minutes: 1)], [1: ["Actie"], 2: ["Puzzel"]])
+    var g1 = SteamGame(id: 5, name: "A", old: 10, now: 5, percent: 50); g1.genres = ["Actie"]; var g2 = g1; g2 = SteamGame(id: 6, name: "B", old: 10, now: 5, percent: 50); g2.genres = ["Puzzel"]
+    check(Steam.fitting([g2, g1], taste, owned: []).map(\.id) == [5] && Steam.fitting([g1], taste, owned: [5]).isEmpty, "Steam past bij jou")
+    let news = Feed.parse("<rss><item><title><![CDATA[Brug dicht - DUIC]]></title><link>https://a.nl/1</link><source url=\"x\">DUIC</source><pubDate>Wed, 30 Dec 2026 08:00:00 GMT</pubDate></item><item><title>Kwaad</title><link>javascript:1</link></item></rss>", source: "x")
+    check(news.count == 1 && news[0].title == "Brug dicht" && news[0].source == "DUIC" && news[0].date != nil, "nieuws lezen")
+    check(Feed.parse("<feed><entry><title>Hoi</title><link href=\"https://b.nl\"/><updated>2026-12-30T08:00:00Z</updated></entry></feed>", source: "B").first?.source == "B", "nieuws atom")
+    check(Saved.amount("1.299,95") == 1299.95 && Saved.amount("12.50") == 12.5 && Saved.amount("1.299") == 1299 && Saved.amount("€ 20") == 20 && Saved.amount("x") == nil, "bedragen")
+    var s = Saved(); s.snooze(); s.resist(99); check(s.total == 100 && Box.read(Box.text(s), Saved()) == s, "bespaard")
+    let cal = Calendar.current, now = cal.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: 20))!
+    check(Wanted(name: "x", price: 1, added: now.addingTimeInterval(-3 * 86400)).daysLeft(now) == 4 && Wanted(name: "x", price: 1, added: now.addingTimeInterval(-30 * 86400)).daysLeft(now) == 0, "afkoelen")
+    let m = Remember.parse("Onthoud dat het paspoort in de la ligt"), m2 = Remember.parse("Het paspoort ligt in de bovenste la.")
+    check(m == nil && m2?.thing == "paspoort" && m2?.place == "in de bovenste la", "geheugen lezen")
+    let list = [Remember(thing: "paspoort", place: "in de la"), Remember(thing: "schroevendraaiers", place: "gangkast")]
+    check(Remember.find(list, "Waar ligt mijn paspoort?").first?.thing == "paspoort" && Remember.find(list, "waar is de schroevendraaier").first?.place == "gangkast" && Remember.find(list, "waar is het").isEmpty, "geheugen zoeken")
+    let tasks = HouseTask2.parse("{\"taken\":[{\"wat\":\"licht\",\"kamer\":\"Woonkamer\",\"aan\":false},{\"wat\":\"boodschappen\",\"producten\":[\"melk\"]},{\"wat\":\"herinnering\",\"tekst\":\"was\",\"tijd\":\"2027-01-01T18:00\"},{\"wat\":\"deur\"},{\"wat\":\"stand\",\"stand\":\"Sloop\"}]}")
+    check(tasks.count == 3 && tasks[1] == .groceries(["melk"]), "assistent doet alleen wat mag")
+    var events: [(entity: String, name: String, on: Bool, date: Date)] = []
+    for d in 0..<14 { events.append(("light.a", "Lamp", true, cal.date(bySettingHour: 18, minute: 10 + d, second: 0, of: now.addingTimeInterval(Double(-d) * 86400))!)); events.append(("light.b", "Bank", true, cal.date(bySettingHour: (d * 5) % 24, minute: 0, second: 0, of: now.addingTimeInterval(Double(-d) * 86400))!)) }
+    let habits = Habit.find(events, days: 14); check(habits.count == 1 && habits[0].entity == "light.a" && habits[0].time == "18:15", "gewoontes: \(habits.map(\.time))")
+    var pet = Pet(); pet.name = "Mies"; pet.weights = [.init(date: now.addingTimeInterval(-60 * 86400), kilo: 5), .init(date: now, kilo: 4.2)]
+    check(pet.weightAlarm()?.contains("16% lichter") == true && Pet.Care(name: "x", last: now, months: 1).daysLeft(now) == 31, "kattenpaspoort")
+    var f = Tycoon.Facts(); f.kwhWeek = 28; f.kwhBefore = 35; f.running = 24; f.containers = 24; f.backupDays = 1; f.choresOnTime = 21; f.saved = 120; let t = Tycoon(f)
+    check(t.buildings.count == 4 && t.medals.filter(\.isWon).map(\.id) == ["zuinig", "uptime", "bak", "sterk"] && t.level >= 3 && t.income > 200, "tycoon niveau \(t.level)")
+    let wake = WakePlan.moments([cal.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 8))!, cal.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 13))!, now.addingTimeInterval(-86400)], before: 90, now: now)
+    check(wake.count == 1 && cal.component(.hour, from: wake[0]) == 6 && cal.component(.minute, from: wake[0]) == 30, "wekker uit rooster")
+    let prof = InstallProfile.parse(Data("rommel<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>Name</key><string>P</string><key>Entitlements</key><dict><key>application-identifier</key><string>ABC.nl.x.*</string></dict></dict></plist>meer".utf8))
+    check(prof?.isWild == true && prof?.push == false && prof?.app == "nl.x.*", "installatieprofiel")
+    check(Samen.Chore(id: "k", naam: "", icoon: "", soort: "dagen", op: "", dagen: [6, 2], elke: nil, uur: nil, punten: nil, nu: true, telaat: 0, laatst: nil).rhythm == "Elke dinsdag en zaterdag", "klusjes ritme")
+}
 print(failed == 0 ? "Alles goed" : "\(failed) fouten")
 exit(failed == 0 ? 0 : 1)

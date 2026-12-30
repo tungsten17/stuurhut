@@ -39,6 +39,9 @@ enum JSONValue: Codable, Hashable, Sendable {
         if case .string(let s) = self { return s }
         return nil
     }
+    var double: Double? { if case .number(let d) = self { return d }; return text.flatMap { Double($0) } }
+    /// Een getal of tekst, als tekst.
+    var label: String? { if case .number(let d) = self { return d == d.rounded() ? "\(Int(d))" : "\(d)" }; return text }
 }
 
 /// De API stuurt grote getallen soms als tekst en soms als getal.

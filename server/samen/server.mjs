@@ -33,7 +33,7 @@ const leeg = () => ({
   ],
   gedaan: [], uitstel: {}, gemeld: {}, uitjes: [], aftellen: [], swipes: {}, matches: [], stappen: { m: {}, a: {} }, reis: null, vrij: [], bezet: [],
   raden: [{ id: 'afwas', naam: 'Wie doet de afwas?', opties: [inst.namen?.m || 'M', inst.namen?.a || 'A'] }, { id: 'eten', naam: 'Wat eten we?', opties: ['Pasta', 'Rijst', 'Soep', 'Ovenschotel', 'Wraps', 'Restjes'] }, { id: 'film', naam: 'Welke film?', soort: 'films', opties: [] }],
-  gedraaid: {}, daden: [], prijs: {}, spel: null, uitslagen: [], briefjes: [], maaltijden: [], voorraad: [], producten: {},
+  gedraaid: {}, daden: [], prijs: {}, spel: null, uitslagen: [], briefjes: [], maaltijden: [], voorraad: [], producten: {}, koken: null, steam: { wens: [], prijs: {}, op: '' },
 })
 let stand
 try { stand = { ...leeg(), ...JSON.parse(fs.readFileSync(BESTAND, 'utf8')) } } catch { stand = leeg() }
@@ -194,6 +194,8 @@ export async function tik() {
     stand.gemeld.voorraad = vandaag; bewaar()
     await meld({ soort: 'huis', titel: over.length === 1 ? 'Dit moet op' : 'Deze moeten op', bericht: `${over.slice(0, 4).map(v => v.naam).join(', ')}. ${kies(['Vanavond eten we dus dat.', 'Het kijkt je al een week aan.', 'Morgen is het een wetenschappelijk experiment.'])}`, link: 'homehub://voorraad' })
   }
+  if (stand.steam.wens.length && m >= 19 * 60 + 15 && m < 22 * 60 && stand.steam.op !== vandaag) await steamKijk(vandaag)
+  if (stand.koken && nu() - stand.koken.op > 6 * 36e5) { stand.koken = null; bewaar() }
   if (weekdag(vandaag) === 7 && m >= 17 * 60 && m < 22 * 60 && stand.gemeld.week !== vandaag) {
     stand.gemeld.week = vandaag; bewaar()
     await meld({ soort: 'week', titel: 'Je week in het kort', bericht: weekbericht(vandaag), link: 'homehub://week' })
@@ -224,6 +226,23 @@ async function product(code) {
   } catch { return { code, naam: '', merk: '' } }
 }
 const bijnaOver = (vandaag, n = 3) => stand.voorraad.filter(v => v.houdbaar && v.houdbaar <= plus(vandaag, n)).sort((a, b) => a.houdbaar.localeCompare(b.houdbaar))
+
+// MARK: Steam
+
+/// Kijkt één keer per dag of iets van de verlanglijst goedkoper is geworden. Alleen nummers en prijzen, geen account.
+async function steamKijk(vandaag) {
+  const s = stand.steam, lager = []
+  for (let i = 0; i < s.wens.length; i += 40) {
+    try {
+      const r = await fetch(`https://store.steampowered.com/api/appdetails?appids=${s.wens.slice(i, i + 40).map(w => w.id).join(',')}&cc=nl&filters=price_overview`, { signal: AbortSignal.timeout(15000) }), j = await r.json()
+      for (const w of s.wens.slice(i, i + 40)) { const p = j[w.id]?.data?.price_overview; if (!p) continue; if (s.prijs[w.id] !== undefined && p.final < s.prijs[w.id]) lager.push({ ...w, nu: p.final, korting: p.discount_percent }); s.prijs[w.id] = p.final }
+    } catch (e) { console.log('Steam:', e.message) }
+  }
+  s.op = vandaag; bewaar()
+  if (!lager.length) return
+  const e = c => '€ ' + (c / 100).toFixed(2).replace('.', ',')
+  await meld({ soort: 'huis', titel: lager.length === 1 ? `${lager[0].naam || 'Een spel'} is goedkoper` : `${lager.length} spellen van je lijst zijn goedkoper`, bericht: lager.slice(0, 4).map(l => `${l.naam || l.id}: ${e(l.nu)}`).join(', ') + '. Zet het eerst op je afkoellijst. Ik zeg het maar.', link: 'homehub://steam' })
+}
 
 // MARK: Reisdagboek
 
@@ -313,7 +332,7 @@ function alles(w) {
     uitjes: stand.uitjes, aftellen: stand.aftellen.filter(a => a.op >= plus(vandaag, -1)).map(a => ({ ...a, nog: verschil(vandaag, a.op) })).sort((a, b) => a.op.localeCompare(b.op)),
     raden: stand.raden.map(r => r.soort === 'films' ? { ...r, opties: (stand.matches.length ? stand.matches.map(m => m.film.titel) : films.filter(f => f.thuis).map(f => f.titel)).slice(0, 12) } : r.id === 'eten' && stand.maaltijden.length ? { ...r, opties: stand.maaltijden.slice(0, 14) } : r),
     gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, reis: reis(w),
-    voorraad: w === 'tablet' ? [] : [...stand.voorraad].sort((a, b) => (a.houdbaar || '9').localeCompare(b.houdbaar || '9') || a.naam.localeCompare(b.naam)), verslagtekst: verslag(vandaag), uitslagen: stand.uitslagen.slice(0, 10),
+    voorraad: w === 'tablet' ? [] : [...stand.voorraad].sort((a, b) => (a.houdbaar || '9').localeCompare(b.houdbaar || '9') || a.naam.localeCompare(b.naam)), verslagtekst: verslag(vandaag), koken: stand.koken, uitslagen: stand.uitslagen.slice(0, 10),
   }
 }
 
@@ -379,6 +398,10 @@ const acties = {
     stand.voorraad = stand.voorraad.slice(-1000)
   },
   voorraadaf: b => { const v = stand.voorraad.find(v => v.id === b.id); if (!v) return false; v.aantal -= b.alles ? v.aantal : 1; if (v.aantal <= 0) stand.voorraad = stand.voorraad.filter(x => x !== v) },
+  steam: (b, w) => { if (w !== 'm' || !Array.isArray(b.wens)) return false; stand.steam.wens = b.wens.slice(0, 200).filter(x => Number.isInteger(x?.id) && x.id > 0).map(x => ({ id: x.id, naam: tekst(x.naam, 80) })) },
+  koken: b => { const l = v => Array.isArray(v) ? v.slice(0, 60).map(x => tekst(x, 1200)).filter(Boolean) : []; const k = { naam: tekst(b.naam, 120), stappen: l(b.stappen), nodig: l(b.nodig), stap: 0, op: nu() }; if (!k.naam || !k.stappen.length) return false; stand.koken = k },
+  kookstap: b => { if (!stand.koken) return false; stand.koken.stap = Math.min(Math.max(Math.round(Number(b.stap)) || 0, 0), stand.koken.stappen.length - 1); stand.koken.op = nu() },
+  kookklaar: () => { stand.koken = null },
   briefje: (b, w) => { const t = tekst(b.tekst, 300); if (!t) return false; stand.briefjes.unshift({ id: id(), tekst: t, wie: w, op: nu() }); stand.briefjes = stand.briefjes.slice(0, 20) },
   briefjeweg: b => { stand.briefjes = stand.briefjes.filter(x => x.id !== b.id) },
   spel: (b, w) => { if (w === 'tablet') return false; spelActie(b, w) },
@@ -407,7 +430,7 @@ export const server = http.createServer(async (req, res) => {
     // Vanuit HomeHub en op de tablet: een link die maar kort werkt.
     if (p === '/open') {
       const [rol, tot, t] = (u.searchParams.get('k') || '').split('.')
-      if (['m', 'tablet'].includes(rol) && gelijk(t || '', tekenaar(`open.${rol}.${tot}`)) && (tot === '0' || Number(tot) > nu())) { const v = `${rol}.${inst.pinversie || 1}`; zetKoek(res, 'samen', `${v}.${tekenaar(v)}`, 400); res.writeHead(302, { Location: rol === 'tablet' ? '/?tablet=1' : '/' }); return res.end() }
+      if (['m', 'tablet'].includes(rol) && gelijk(t || '', tekenaar(`open.${rol}.${tot}`)) && (tot === '0' || Number(tot) > nu())) { const v = `${rol}.${inst.pinversie || 1}`; zetKoek(res, 'samen', `${v}.${tekenaar(v)}`, 400); res.writeHead(302, { Location: rol === 'tablet' ? '/?tablet=1' : /^[a-z]+$/.test(u.searchParams.get('plek') || '') ? '/?plek=' + u.searchParams.get('plek') : '/' }); return res.end() }
       return stuur(res, 403, 'Deze link werkt niet meer.', 'text/plain; charset=utf-8')
     }
     if (p === '/api/link' && w === 'm') { const rol = u.searchParams.get('rol') === 'tablet' ? 'tablet' : 'm', tot = rol === 'tablet' ? 0 : nu() + 120e3; return stuur(res, 200, { pad: `/open?k=${rol}.${tot}.${tekenaar(`open.${rol}.${tot}`)}` }) }
