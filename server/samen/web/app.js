@@ -1,5 +1,6 @@
 const $ = s => document.querySelector(s), app = $('#app'), laag = $('#laag')
 const tablet = new URLSearchParams(location.search).has('tablet'); if (tablet) document.body.classList.add('tablet')
+const s = new URLSearchParams(location.search).get('s'), met = p => s ? p + (p.includes('?') ? '&' : '?') + 's=' + encodeURIComponent(s) : p
 let d = null, spel = null, plek = lees('plek') || 'vandaag', rad = lees('rad') || 'afwas', verras = null, bezig = false
 function lees(k) { try { return localStorage.getItem(k) } catch { return null } }
 function onthoud(k, v) { try { localStorage.setItem(k, v) } catch { /* mag */ } }
@@ -13,7 +14,7 @@ function h(soort, eig = {}, ...kind) {
   return e
 }
 async function vraag(pad, body) {
-  const r = await fetch(pad, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {})
+  const r = await fetch(met(pad), body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {})
   const j = await r.json().catch(() => ({}))
   if (!r.ok) { const e = new Error(j.fout || 'Er ging iets mis.'); e.code = r.status; throw e }
   return j
@@ -75,7 +76,7 @@ function films() {
   uit.push(kaart(d.matches.length ? `Jullie willen allebei (${d.matches.length})` : 'Nog geen match', d.matches.length ? h('div.posters', {}, d.matches.map(m => h('button', { onclick: () => filmBlad(m.film, true) }, h('img', { src: poster(m.film), alt: '', loading: 'lazy' }), m.film.titel))) : h('p.stil', {}, 'Zodra jullie dezelfde film naar rechts vegen, staat hij hier. Relatietherapie, maar dan gratis.')))
   return uit
 }
-const poster = f => `/api/poster?id=${encodeURIComponent(f.id)}`
+const poster = f => met(`/api/poster?id=${encodeURIComponent(f.id)}`)
 function filmkaart(f, boven) {
   const k = h('article.film', { 'data-boven': boven ? '1' : null }, h('img', { src: poster(f), alt: '', draggable: 'false' }), h('div.stempel.ja', {}, 'JA'), h('div.stempel.nee', {}, 'NEE'),
     h('div.onder', {}, h('h3', {}, f.titel), h('p', { style: { marginTop: '4px' } }, [f.jaar, f.duur ? `${f.duur} min` : null, f.cijfer ? `★ ${f.cijfer}` : null, ...(f.soort || []).slice(0, 2), f.thuis ? 'staat klaar' : 'nog niet in huis'].filter(Boolean).join(' · ')), h('p', {}, f.tekst)))
@@ -180,7 +181,7 @@ function gastscherm(fout) {
 let bron, peil
 function live(gast) {
   if (gast) { clearInterval(peil); peil = setInterval(async () => { try { const oud = JSON.stringify(spel); spel = await vraag('/api/spel'); if (JSON.stringify(spel) !== oud) { const y = scrollY; gastscherm(); scrollTo(0, y) } } catch { /* zo weer */ } }, 2500); return }
-  bron?.close(); bron = new EventSource('/api/live'); bron.onmessage = ververs
+  bron?.close(); bron = new EventSource(met('/api/live')); bron.onmessage = ververs
 }
 let rust; const ververs = () => { clearTimeout(rust); rust = setTimeout(async () => { if (!laag.hidden || bezig) return; try { d = await vraag('/api/alles'); if (plek === 'spelen' || spel) spel = await vraag('/api/spel').catch(() => null); if (!document.querySelector('.film[style*="none"]')) teken() } catch (e) { if (e.code === 401) inloggen() } }, 350) }
 async function begin() {

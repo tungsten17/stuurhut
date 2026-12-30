@@ -58,6 +58,8 @@ await doe('/api/dagboek', { wis: 'alles' }, app); assert.equal((await (await doe
 assert.equal((await doe('/api/doe', { actie: 'koken', naam: 'Rijst', stappen: ['Kook', 'Eet'], nodig: ['rijst'] }, app)).status, 200); await doe('/api/doe', { actie: 'kookstap', stap: 9 }, app); assert.equal(toets.stand().koken.stap, 1); await doe('/api/doe', { actie: 'kookklaar' }, app); assert.equal(toets.stand().koken, null)
 assert.notEqual((await doe('/api/doe', { actie: 'steam', wens: [{ id: 1 }] }, anne)).status, 200)
 assert.equal((await fetch(basis + '/api/kopie?id=1798640000', { method: 'POST', body: 'abc', headers: app })).status, 200)
+{ const l = await (await doe('/api/link?rol=tablet', null, app)).json(), r = await doe(l.pad), naar = r.headers.get('location'), sl = new URL(naar, basis).searchParams.get('s')
+  assert.equal((await (await doe('/api/alles?s=' + sl)).json()).wie, 'tablet'); assert.equal((await doe('/api/alles?s=' + sl.replace('tablet.', 'm.'))).status, 401); assert.equal((await doe('/api/dagboek?s=' + sl)).status, 404) }
 // Moordspel met een gast
 await doe('/api/doe', { actie: 'spel', wat: 'nieuw', zaak: 'vuurtoren' }, app); const code = toets.stand().spel.code
 assert.equal((await doe('/api/spel/meedoen', { code: '0', naam: 'Gast' })).status, 404)

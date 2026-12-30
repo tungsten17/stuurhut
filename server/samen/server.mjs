@@ -318,11 +318,13 @@ const geheim = inst.geheim, fouten = new Map()
 const tekenaar = t => crypto.createHmac('sha256', geheim).update(t).digest('hex').slice(0, 32)
 const gelijk = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y) }
 const koek = (req, n) => (req.headers.cookie || '').split(/; */).map(c => c.split('=')).find(c => c[0] === n)?.[1]
+const versieVan = w => w === 'a' ? String(inst.pinversie || 1) : '1'
 function wie(req) {
   const h = req.headers.authorization
   if (h && gelijk(h, 'Bearer ' + inst.appsleutel)) return 'm'
-  const k = koek(req, 'samen')
-  if (k) { const [w, versie, t] = k.split('.'); if (['m', 'a', 'tablet'].includes(w) && versie === String(inst.pinversie || 1) && gelijk(t || '', tekenaar(`${w}.${versie}`))) return w }
+  // De tablet toont de pagina in een kader van Home Assistant. Daar mogen geen koekjes, dus staat de sleutel in het adres.
+  const los = new URL(req.url, 'http://x').searchParams.get('s'), k = los?.startsWith('tablet.') ? los : koek(req, 'samen')
+  if (k) { const [w, versie, t] = k.split('.'); if (['m', 'a', 'tablet'].includes(w) && versie === versieVan(w) && gelijk(t || '', tekenaar(`${w}.${versie}`))) return w }
   return null
 }
 const zetKoek = (res, n, v, dagen) => res.appendHeader('Set-Cookie', `${n}=${v}; Path=/; Max-Age=${dagen * 86400}; HttpOnly; SameSite=Lax`)
@@ -435,7 +437,7 @@ export const server = http.createServer(async (req, res) => {
     // Vanuit HomeHub en op de tablet: een link die maar kort werkt.
     if (p === '/open') {
       const [rol, tot, t] = (u.searchParams.get('k') || '').split('.')
-      if (['m', 'tablet'].includes(rol) && gelijk(t || '', tekenaar(`open.${rol}.${tot}`)) && (tot === '0' || Number(tot) > nu())) { const v = `${rol}.${inst.pinversie || 1}`; zetKoek(res, 'samen', `${v}.${tekenaar(v)}`, 400); res.writeHead(302, { Location: rol === 'tablet' ? '/?tablet=1' : /^[a-z]+$/.test(u.searchParams.get('plek') || '') ? '/?plek=' + u.searchParams.get('plek') : '/' }); return res.end() }
+      if (['m', 'tablet'].includes(rol) && gelijk(t || '', tekenaar(`open.${rol}.${tot}`)) && (tot === '0' || Number(tot) > nu())) { const v = `${rol}.${versieVan(rol)}`; zetKoek(res, 'samen', `${v}.${tekenaar(v)}`, 400); res.writeHead(302, { Location: rol === 'tablet' ? `/?tablet=1&s=${v}.${tekenaar(v)}` : /^[a-z]+$/.test(u.searchParams.get('plek') || '') ? '/?plek=' + u.searchParams.get('plek') : '/' }); return res.end() }
       return stuur(res, 403, 'Deze link werkt niet meer.', 'text/plain; charset=utf-8')
     }
     if (p === '/api/link' && w === 'm') { const rol = u.searchParams.get('rol') === 'tablet' ? 'tablet' : 'm', tot = rol === 'tablet' ? 0 : nu() + 120e3; return stuur(res, 200, { pad: `/open?k=${rol}.${tot}.${tekenaar(`open.${rol}.${tot}`)}` }) }
