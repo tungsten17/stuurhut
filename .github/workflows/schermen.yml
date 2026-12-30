@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        deel: [p]
+        deel: [ta, tb, tc]
     runs-on: macos-26-intel
     timeout-minutes: 70
     steps:
@@ -55,6 +55,9 @@ jobs:
           D=${{ matrix.deel }}; SAVE=$SIMCTL_CHILD_HOMEHUB_HA; sips -s format jpeg -z 540 960 HomeHub/Assets.xcassets/AppIcon.appiconset/icon.png --out shots/beeld.jpg >/dev/null; export SIMCTL_CHILD_HOMEHUB_HA=http://127.0.0.1:8124 SIMCTL_CHILD_HOMEHUB_HA_TOKEN=x
           export SIMCTL_CHILD_HOMEHUB_HOUR=8
           if [ $D = p ]; then shot root 00-opwarmen 100; shot startapps 02-start-onder 45; shot kopie 04-kopie 35; shot extra-rooster 05-rooster 45; shot extra-herinner 07-herinner 45; shot extra-muziek 11-muziek 45; shot extra-winkel 13-winkel 45; fi
+          if [ $D = ta ]; then shot root 00-opwarmen 100; shot root 01-start 38 ; shot x-samen 02-samen 38 ; shot x-chores 03-klusjes 38 ; shot x-stock 04-voorraad 38 ; shot x-counting 05-aftellen 38 ; shot x-journey 06-japan 38 ; shot x-report 07-verslag 38 ; shot x-week 08-week 38 ; shot x-modes 09-standen 38 ; shot x-goodnight 10-welterusten 38 ; shot x-selfRun 11-zelf 38 ; shot x-habits 12-gewoontes 38; fi
+          if [ $D = tb ]; then shot root 00-opwarmen 100; shot x-paper 13-blad 38 ; shot x-steam 14-steam 38 ; shot x-chill 15-afkoel 38 ; shot x-subscriptions 16-abonnementen 38 ; shot x-memory 17-geheugen 38 ; shot x-pets 18-katten 38 ; shot x-wake 19-wekker 38 ; shot x-tycoon 20-tycoon 38 ; shot x-diary 21-dagboek 38 ; shot x-box 22-kastje 38 ; shot x-install 23-installatie 38 ; shot x-fridge 24-koelkast 38; fi
+          if [ $D = tc ]; then shot root 00-opwarmen 100; shot recept 25-recept 38 ; shot koken 26-koken 38 ; shot receptlink 27-receptlink 38 ; shot x-ask 28-vraag 38 ; shot x-kitchen 29-eten 38 ; shot dubbel 30-dubbel 38 ; shot rootparcels 31-pakketten 38 ; shot stroom 32-stroom 38 ; shot extra-deur 33-deur 38 ; shot roothome 34-huis 38 ; shot share 35-delen 38 ; shot x-roster 36-rooster 38; fi
           if [ $D = q ]; then shot root 00-opwarmen 100; shot extra-tv 10-tv 24; shot extra-muziek 11-muziek 22; shot extra-sfeer 12-sfeer 24; shot extra-winkel 13-winkel 24; shot extra-aanbod 14-aanbod 30; shot extra-eten 15-eten 30; shot recept 16-recept 26; fi
           if [ $D = r ]; then shot root 00-opwarmen 100; shot extra-kijk 20-kijk 35; shot extra-sets 21-sets 18; shot filmset 22-set 30; shot extra-jaar 23-jaar 45; shot rootmedia 24-media 35; shot roothome 25-huis 22; shot rootmanage 26-beheer 16; fi
           if [ $D = s ]; then shot root 00-opwarmen 100; shot rootparcels 09-pakketten 20; shot pakketbij 70-pakketbij 30; shot afhalen 71-afhalen 14; shot rootdocuments 05-documenten 40; shot dubbel 72-dubbel 30; shot belasting 73-belasting 30; shot extra-docs 74-docs 18; shot mediadetail 75-film 35; shot downloads 76-downloads 35; shot zoeken 24-zoeken 18; shot roothome 19-thuis 20; shot rootmanage 18-beheer 16; fi

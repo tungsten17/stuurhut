@@ -130,6 +130,7 @@ enum Extra: String, Identifiable, CaseIterable {
     static let food: [Extra] = [.kitchen, .fridge, .stock, .shopping, .offers]
     static let together: [Extra] = [.samen, .chores, .counting, .journey]
     static let mine: [Extra] = [.memory, .pets, .chill, .subscriptions, .steam, .tycoon, .diary]
+    static var all: [Extra] { day + food + together + mine + home + watch + server }
     static let watch: [Extra] = [.pick, .sets, .year]
     static let server: [Extra] = [.charts, .folders, .speed, .nightly, .status, .install]
 }

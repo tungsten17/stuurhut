@@ -539,7 +539,7 @@ struct SearchScreen: View {
                             ForEach(recent, id: \.self) { r in Button { search = r } label: { RowLabel(r, systemImage: "clock") }.tint(.primary) }.onDelete { gone in var l = recent; l.remove(atOffsets: gone); recentText = l.joined(separator: "\n") }
                             Button("Wis de lijst") { recentText = "" }
                         } header: { Text("Laatst gezocht") }
-                        Section("Snel naar") { ForEach(Extra.day + Extra.food + Extra.together + Extra.mine + Extra.home + Extra.watch + Extra.server) { e in ExtraRow(extra: e) } }
+                        Section("Snel naar") { ForEach(Extra.all) { e in ExtraRow(extra: e) } }
                     }
                 } else {
                 ContentUnavailableView("Zoek overal", systemImage: "magnifyingglass", description: Text("Documenten, films, series, boeken, apps, lampen, instellingen en meer.")).frame(maxWidth: .infinity, maxHeight: .infinity)

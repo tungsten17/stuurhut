@@ -128,7 +128,7 @@ check(Backup.log("2026-12-27 03:17:58 klaar MET FOUTEN, zie x")?.succeeded == fa
 let messages = try! JSONDecoder().decode([ServerNotification].self, from: Data(#"[{"id":"1","title":"Google Drive back-up","subject":"Back-up gelukt","description":"","importance":"INFO","timestamp":"2026-12-27T02:18:00Z"},{"id":"2","title":"Google Drive back-up","subject":"Back-up mislukt","description":"","importance":"WARNING","timestamp":"2026-12-20T02:18:00Z"},{"id":"3","title":"Docker","subject":"x","description":"","importance":"INFO","timestamp":"2026-12-28T02:18:00Z"}]"#.utf8))
 check(Backup.server(messages)?.succeeded == true && Backup.server([messages[1]])?.succeeded == false && Backup.server([messages[2]]) == nil, "back-up uit meldingen")
 var layout = StartLayout.load(#"{"parts":["apps","weg","actions"],"hidden":["downloads"],"favorites":["sonarr"],"hiddenApps":["bazarr"]}"#)
-check(Array(layout.parts.prefix(6)) == [.quick, .travel, .today, .reminders, .apps, .actions] && layout.parts.count == StartLayout.Part.allCases.count && !layout.visible.contains(.downloads), "indeling: nieuwe onderdelen komen erbij")
+check(Array(layout.parts.prefix(7)) == [.quick, .travel, .samen, .today, .reminders, .apps, .actions] && layout.parts.count == StartLayout.Part.allCases.count && !layout.visible.contains(.downloads), "indeling: nieuwe onderdelen komen erbij")
 check(layout.arrange(["bazarr", "jellyfin", "sonarr"], name: { $0 }) == ["sonarr", "jellyfin"], "indeling: favorieten en verborgen apps")
 layout.toggleHidden("sonarr"); layout.toggleFavorite("bazarr")
 check(StartLayout.load(layout.text) == layout && layout.favorites == ["bazarr"] && layout.hiddenApps == ["sonarr"], "indeling bewaren")
@@ -342,7 +342,7 @@ let deal = st("sensor.aanbiedingen_vaste_zoektermen", "1", ["deals": .array([.ob
 let soon = st("sensor.picnic_begin_van_het_tijdslot_van_de_volgende_bestelling", isoF.string(from: wed.addingTimeInterval(7200))); check(PicnicDelivery.next([soon], now: wed)?.isExact == false && PicnicDelivery.next([soon], now: wed.addingTimeInterval(20000)) == nil, "Picnic")
 let film52 = try! JSONDecoder().decode([Jellyfin.Pick].self, from: Data(#"[{"Id":"1","Name":"A","Type":"Movie","Genres":["Comedy"],"RunTimeTicks":54000000000},{"Id":"2","Name":"B","Type":"Series","Genres":["Drama"]},{"Id":"3","Name":"C","Type":"Movie","Genres":["Komedie"],"RunTimeTicks":90000000000}]"#.utf8))
 check(WatchPick.choose(film52, mood: .laugh, short: true, kind: "Alles").map(\.Id) == ["1"] && WatchPick.choose(film52, mood: .any, short: false, kind: "Series").map(\.Id) == ["2"], "filmkeuze")
-check(StartLayout.load(#"{"parts":["apps","parcels"]}"#).parts.prefix(5) == [.quick, .travel, .today, .reminders, .apps], "startindeling met nieuwe onderdelen")
+check(StartLayout.load(#"{"parts":["apps","parcels"]}"#).parts.prefix(6) == [.quick, .travel, .samen, .today, .reminders, .apps], "startindeling met nieuwe onderdelen")
 if let u = URL(string: "http://127.0.0.1:9925"), ProcessInfo.processInfo.environment["DEMO_HOST"] != nil {
     let huis = HomeAssistant(base: URL(string: "http://127.0.0.1:\(ProcessInfo.processInfo.environment["DEMO_HA"] ?? "8124")")!, token: "x")
     do { let todo = try await huis.reminders("todo.homehub_herinneringen"); check(todo.count == 3 && todo[0].hasTime, "herinneringen ophalen") } catch { check(false, "herinneringen: \(error)") }
@@ -445,5 +445,14 @@ do {
     check(prof?.isWild == true && prof?.push == false && prof?.app == "nl.x.*", "installatieprofiel")
     check(Samen.Chore(id: "k", naam: "", icoon: "", soort: "dagen", op: "", dagen: [6, 2], elke: nil, uur: nil, punten: nil, nu: true, telaat: 0, laatst: nil).rhythm == "Elke dinsdag en zaterdag", "klusjes ritme")
 }
+do {
+    let host = ProcessInfo.processInfo.environment["DEMO_HOST"] ?? "127.0.0.1", client = Samen(base: URL(string: "http://\(host):8377")!, key: "app")
+    let s = try await client.state()
+    check(s.klusjes.contains { $0.naam == "Planten water geven" } && s.voorraad.count == 3 && s.aftellen.first?.titel == "Weekend weg" && s.reis.route.count > 5, "Samen: stand lezen")
+    let after = try await client.act("klaar", ["klus": .string("kattenbak")]); check(after.gedaan.first?.klus == "kattenbak", "Samen: klusje afvinken")
+    let spots = try await client.diary(from: Date(timeIntervalSinceNow: -40 * 86400), to: Date()); check(spots.count == 3, "Samen: reisdagboek")
+    let page = try await client.page(); check(page.path == "/open" && page.query?.hasPrefix("k=m.") == true, "Samen: webapp openen")
+    do { _ = try await Samen(base: client.base, key: "fout").state(); check(false, "Samen: foute sleutel") } catch { check(true, "Samen: foute sleutel") }
+} catch { check(false, "Samen: \(error)") }
 print(failed == 0 ? "Alles goed" : "\(failed) fouten")
 exit(failed == 0 ? 0 : 1)

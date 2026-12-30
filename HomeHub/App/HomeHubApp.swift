@@ -240,6 +240,9 @@ private struct PreviewScreen: View {
         #endif
         case "reboot": NavigationStack { GUIScreen(task: .reboot) }
         case "web": NavigationStack { WebScreen(target: WebTarget(title: "sonarr", url: store.config.urls[0])) }
+        case let x where x.hasPrefix("x-"): RootView().onAppear { router.extra = Extra(rawValue: String(x.dropFirst(2))) }
+        case "koken": CookView(recipe: RecipeDraft(name: "Pasta pesto", servings: "2", time: "25 minuten", ingredients: ["200 gram pasta", "Potje pesto"], steps: ["Breng een grote pan water met zout aan de kook.", "Kook de pasta 10 minuten."])).task { await store.loadExtra() }
+        case "receptlink": RootView().onAppear { router.handle(URL(string: "homehub://recept?url=https%3A%2F%2Fvoorbeeld.nl%2Fpasta")!) }
         default: RootView()
         }
     }
