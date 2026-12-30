@@ -43,6 +43,7 @@ struct HomeHubApp: App {
             }
             .onOpenURL { url in if url.scheme == "homehub" { router.handle(url) } else { router.receive(url, store) } }
             .onChange(of: shortcuts.pending, initial: true) { _, url in if let url { shortcuts.pending = nil; router.handle(url) } }
+            .sheet(item: $router.recipe) { RecipeImportView(incoming: $0).lockable() }
             .sheet(item: $router.shared) { SharedPDFView(pdf: $0).lockable() }
             .environment(store)
             .environment(services)
@@ -57,7 +58,7 @@ struct HomeHubApp: App {
             .onChange(of: phase) { _, new in
                 switch new {
                 case .background: lock.lockIfEnabled(); Task { await backup.push() }
-                case .active: Task { await connector.reconnect(); await backup.pull() }
+                case .active: Task { await connector.reconnect(); await backup.pull(); await tidy() }
                 default: break
                 }
             }
@@ -74,6 +75,16 @@ struct HomeHubApp: App {
             .onChange(of: store.trouble) { Task { await connector.recover() } }
         }
     }
+
+    /// Kleine dingen die de app bij het openen bijwerkt, hooguit eens per kwartier.
+    private func tidy() async {
+        guard ProcessInfo.processInfo.environment["HOMEHUB_DEMO"] == nil, Date().timeIntervalSince(Self.lastTidy) > 900 else { return }
+        Self.lastTidy = Date()
+        if store.extra?.samen == nil { await store.loadExtra() }
+        await Diary.shared.send(services.samen(store))
+        if WakeStore.plan.isOn { _ = await Wake.plan(services) }
+    }
+    @MainActor private static var lastTidy = Date.distantPast
 
     /// Kom je thuis of ga je weg, dan zoekt de app direct het juiste adres.
     private func followNetwork() async {
@@ -106,6 +117,7 @@ final class Shortcuts { static let shared = Shortcuts(); var pending: URL? }
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        Diary.shared.resume()
         return true
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .sound] }

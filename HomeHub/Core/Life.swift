@@ -251,7 +251,7 @@ struct Pet: Codable, Equatable, Identifiable, Sendable {
         func next(_ calendar: Calendar = .current) -> Date { calendar.date(byAdding: .month, value: months, to: last) ?? last }
         func daysLeft(_ now: Date = Date(), _ calendar: Calendar = .current) -> Int { calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: next(calendar))).day ?? 0 }
     }
-    static let key = "pets", vetKey = "vetPhone"
+    static let key = "pets", vetKey = "vetPhone", photosKey = "petPhotos"
     var id = UUID().uuidString
     var name = "", chip = "", notes = "", born: Date?
     var weights: [Weight] = [], care: [Care] = []

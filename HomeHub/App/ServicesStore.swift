@@ -278,6 +278,18 @@ final class Router {
         case "112": tab = .start; extra = .alarms
         case "rooster": tab = .start; extra = .roster
         case "boodschappen": tab = .start; extra = .shopping
+        case "klusjes": tab = .start; extra = .chores
+        case "dagverslag": tab = .start; extra = .report
+        case "week": tab = .start; extra = .week
+        case "stand": tab = .start; extra = .modes
+        case "allesuit": tab = .start; extra = .allOff
+        case "welterusten": tab = .start; extra = .goodnight
+        case "voorraad": tab = .start; extra = .stock
+        case "samen": tab = .start; extra = .samen
+        case "steam": tab = .start; extra = .steam
+        case "ochtendblad": tab = .start; extra = .paper
+        case "wekker": tab = .start; extra = .wake
+        case "recept": if let link = RecipeLink.read(url) { recipe = IncomingRecipe(link: link) } else { tab = .start; extra = .kitchen }
         case "media": tab = .media
         case "documenten": tab = .documents
         case "thuis": tab = .home
@@ -295,6 +307,8 @@ final class Router {
     var discoverSearch: String?
     /// Een pdf die via het deelmenu van de iPhone binnenkwam.
     var shared: SharedPDF?
+    /// Een recept dat via Opdrachten of het deelmenu binnenkwam.
+    var recipe: IncomingRecipe?
     @ObservationIgnored var arriving: [SharedPDF] = []
     @ObservationIgnored var collecting: Task<Void, Never>?
 }

@@ -19,12 +19,12 @@ enum Keychain {
     }
 
     @discardableResult
-    static func write(_ value: String?, account: String) -> Bool {
+    static func write(_ value: String?, account: String, whileLocked: Bool = false) -> Bool {
         SecItemDelete(query(account) as CFDictionary)
         guard let value, !value.isEmpty else { return true }
         var q = query(account)
         q[kSecValueData as String] = Data(value.utf8)
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        q[kSecAttrAccessible as String] = whileLocked ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly : kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
 }

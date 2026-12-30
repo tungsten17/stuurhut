@@ -1,0 +1,374 @@
+import AppIntents
+import PDFKit
+import PhotosUI
+import SwiftUI
+import UserNotifications
+import Vision
+
+// MARK: Delen
+
+/// Verschijnt vanzelf in de app Opdrachten. Daarmee komt HomeHub in het deelmenu van Safari en andere apps.
+struct SaveRecipeIntent: AppIntent {
+    static let title: LocalizedStringResource = "Bewaar recept in HomeHub"
+    static let description = IntentDescription("Haalt een recept van een website en laat het je eerst nakijken.")
+    static let openAppWhenRun = true
+    @Parameter(title: "Link") var link: URL
+    static var parameterSummary: some ParameterSummary { Summary("Bewaar recept van \(\.$link)") }
+    @MainActor func perform() async throws -> some IntentResult { Shortcuts.shared.pending = RecipeLink.url(link.absoluteString); return .result() }
+}
+struct GoodnightIntent: AppIntent {
+    static let title: LocalizedStringResource = "Welterusten"
+    static let description = IntentDescription("Opent het scherm Welterusten in HomeHub.")
+    static let openAppWhenRun = true
+    @MainActor func perform() async throws -> some IntentResult { Shortcuts.shared.pending = URL(string: "homehub://welterusten"); return .result() }
+}
+struct HomeHubShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] { AppShortcut(intent: GoodnightIntent(), phrases: ["Welterusten met \(.applicationName)"], shortTitle: "Welterusten", systemImageName: "moon.stars") }
+}
+enum RecipeLink {
+    static func url(_ link: String) -> URL? { URL(string: "homehub://recept?url=" + HTTP.encode(link)) }
+    /// Haalt de link uit `homehub://recept?url=…`. Alleen gewone webadressen.
+    static func read(_ url: URL) -> String? {
+        guard let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" })?.value, let web = URL(string: text), ["http", "https"].contains(web.scheme?.lowercased() ?? ""), web.host != nil else { return nil }
+        return web.absoluteString
+    }
+}
+/// Een recept dat binnenkomt: een link, of een foto of pdf.
+struct IncomingRecipe: Identifiable, Equatable { let id = UUID(); var link: String?; var pdf: Data? }
+
+/// Haalt het recept op, laat je het nakijken en bewaart het in Mealie.
+struct RecipeImportView: View {
+    let incoming: IncomingRecipe
+    @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    @Environment(HomeStatus.self) private var status
+    @Environment(\.dismiss) private var dismiss
+    @State private var step = "Recept ophalen…"
+    @State private var error: String?
+    @State private var slug: String?
+    @State private var before: RecipeDraft?
+    @State private var draft: RecipeDraft?
+    @State private var picture: Data?
+    @State private var recipeID: String?
+    @State private var known: Mealie.Recipe?
+    @State private var isSaving = false
+    @State private var pasted = ""
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let known {
+                    ContentUnavailableView { Label("Dit recept heb je al", systemImage: "book") } description: { Text(known.name) } actions: { Button("Toch nog eens ophalen") { self.known = nil; Task { await fetch(again: true) } } }
+                } else if draft != nil {
+                    RecipeForm(draft: Binding(get: { draft ?? RecipeDraft() }, set: { draft = $0 }), picture: $picture, recipeID: recipeID)
+                } else if let error {
+                    Form {
+                        Section { Label(error, systemImage: "exclamationmark.triangle") }
+                        Section { TextField("Plak hier de tekst van het recept", text: $pasted, axis: .vertical).lineLimit(5...14); Button("Maak hier een recept van") { Task { await read(pasted, link: incoming.link ?? "") } }.disabled(pasted.count < 30) } footer: { Text("Werkt ook met de tekst onder een video of bericht.") }
+                    }
+                } else { VStack(spacing: 14) { ProgressView(); Text(step).foregroundStyle(Theme.muted) }.frame(maxWidth: .infinity, maxHeight: .infinity) }
+            }
+            .pageTitle(draft == nil ? "Recept" : "Klopt dit?").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(slug == nil ? "Annuleer" : "Gooi weg") { cancel() }.disabled(isSaving) }
+                ToolbarItem(placement: .confirmationAction) { if draft != nil { if isSaving { ProgressView() } else { Button("Bewaar") { save() }.disabled(draft?.name.trimmingCharacters(in: .whitespaces).isEmpty ?? true) } } }
+            }
+        }
+        .interactiveDismissDisabled(draft != nil)
+        .task { if store.containers.isEmpty { await store.loadContainers() }; if services.homeAssistant == nil { await services.resolveHomeAssistant() }; if status.states.isEmpty { await status.loadHome(services) }; await fetch() }
+    }
+    private func fetch(again: Bool = false) async {
+        guard let mealie = services.mealie(store) else { error = "Koppel eerst Mealie bij Beheer, Gekoppelde apps."; return }
+        if let pdf = incoming.pdf {
+            step = "Foto lezen…"
+            let (text, image) = await PageReader.read(pdf)
+            picture = image
+            guard text.count > 30 else { error = "Ik kan op deze foto geen recept lezen."; return }
+            await read(text, link: ""); return
+        }
+        guard let link = incoming.link else { return }
+        if !again, let hit = await mealie.known(link) { known = hit; return }
+        do {
+            let made = try await mealie.add(link), full = try await mealie.recipe(made)
+            slug = full.slug; recipeID = full.id
+            let d = RecipeDraft(full); before = d; draft = d
+        } catch is CancellationError {} catch {
+            // Mealie kan de pagina niet lezen. Dan proberen we het met de tekst van de pagina.
+            step = "Mealie kan het niet lezen, ik probeer het zelf…"
+            if let url = URL(string: link), let (data, _) = try? await Net.session.data(from: url) {
+                let html = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "(?is)<(script|style|noscript|svg)[^>]*>.*?</\\1>", with: " ", options: .regularExpression)
+                let text = Feed.plain(html.replacingOccurrences(of: "<(br|/p|/li|/div|/h[1-6])[^>]*>", with: "\n", options: [.regularExpression, .caseInsensitive])).replacingOccurrences(of: "[ \\t]*\\n\\s*", with: "\n", options: .regularExpression)
+                if text.count > 200 { await read(text, link: link); return }
+            }
+            self.error = "Op deze pagina staat geen recept dat ik kan lezen."
+        }
+    }
+    private func read(_ text: String, link: String) async {
+        guard let home = services.homeAssistant, let brain = HomePick.thinker(status.states) else { error = "Er is geen AI-dienst gevonden in Home Assistant."; return }
+        error = nil; step = "Het recept uitzoeken…"
+        do {
+            guard var d = RecipeDraft.parse(try await home.generate(RecipeDraft.question(text), entity: brain.id)) else { error = "Hier staat geen recept in."; return }
+            d.link = link; draft = d
+        } catch { self.error = error.localizedDescription }
+    }
+    private func save() {
+        guard let mealie = services.mealie(store), let draft else { return }
+        isSaving = true
+        Task {
+            defer { isSaving = false }
+            do {
+                let clean = RecipeDraft(name: draft.name, servings: draft.servings, time: draft.time, link: draft.link, ingredients: draft.ingredients.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }, steps: draft.steps.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
+                if let slug { if clean != before { let new = try await mealie.save(slug, clean, before: before); if let picture { try? await mealie.setPicture(new, picture) } } else if let picture { try? await mealie.setPicture(slug, picture) } }
+                else { _ = try await mealie.create(clean, picture: picture) }
+                Together.shared.pushSoon(); dismiss()
+            } catch { store.show("Recept", error) }
+        }
+    }
+    private func cancel() {
+        // Mealie had het al opgeslagen om het te kunnen tonen.
+        if let slug, let mealie = services.mealie(store) { Task { try? await mealie.remove(slug) } }
+        dismiss()
+    }
+}
+/// Naam, foto, ingrediënten en stappen aanpassen.
+struct RecipeForm: View {
+    @Binding var draft: RecipeDraft
+    @Binding var picture: Data?
+    var recipeID: String?
+    @State private var item: PhotosPickerItem?
+    var body: some View {
+        Form {
+            Section {
+                Group { if let picture, let image = UIImage(data: picture) { Image(uiImage: image).resizable().scaledToFill() } else if let recipeID { RecipePicture(id: recipeID) } else { ZStack { Theme.accent.opacity(0.16); Image(systemName: "fork.knife").font(.title).foregroundStyle(Theme.muted) } } }
+                    .frame(height: 180).frame(maxWidth: .infinity).clipped().listRowInsets(EdgeInsets())
+                PhotosPicker(selection: $item, matching: .images) { Label("Andere foto", systemImage: "photo") }
+                TextField("Naam", text: $draft.name, axis: .vertical).font(.headline)
+                HStack { Text("Personen"); Spacer(); TextField("4", text: $draft.servings).keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 80) }
+                HStack { Text("Tijd"); Spacer(); TextField("30 minuten", text: $draft.time).multilineTextAlignment(.trailing) }
+            }
+            Section("Ingrediënten") { rows(\.ingredients); Button("Voeg toe", systemImage: "plus") { draft.ingredients.append("") } }
+            Section("Zo maak je het") { rows(\.steps); Button("Voeg een stap toe", systemImage: "plus") { draft.steps.append("") } }
+        }
+        .onChange(of: item) { _, new in Task { if let data = try? await new?.loadTransferable(type: Data.self), let image = UIImage(data: data)?.fitted(1400) { picture = image.jpegData(compressionQuality: 0.85) } } }
+    }
+    private func rows(_ path: WritableKeyPath<RecipeDraft, [String]>) -> some View {
+        ForEach(draft[keyPath: path].indices, id: \.self) { i in TextField("", text: Binding(get: { draft[keyPath: path].indices.contains(i) ? draft[keyPath: path][i] : "" }, set: { if draft[keyPath: path].indices.contains(i) { draft[keyPath: path][i] = $0 } }), axis: .vertical) }
+            .onDelete { draft[keyPath: path].remove(atOffsets: $0) }
+    }
+}
+/// Een bestaand recept aanpassen.
+struct RecipeEditView: View {
+    let recipe: Mealie.Full
+    let done: (String) -> Void
+    @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: RecipeDraft
+    @State private var picture: Data?
+    @State private var isBusy = false
+    init(recipe: Mealie.Full, done: @escaping (String) -> Void) { self.recipe = recipe; self.done = done; _draft = State(initialValue: RecipeDraft(recipe)) }
+    var body: some View {
+        RecipeForm(draft: $draft, picture: $picture, recipeID: recipe.id)
+            .pageTitle("Recept aanpassen").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Annuleer") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { if isBusy { ProgressView() } else { Button("Bewaar") { isBusy = true; Task { defer { isBusy = false }; do { guard let mealie = services.mealie(store) else { throw ServiceError.unreachable("Mealie") }; let slug = try await mealie.save(recipe.slug, draft, before: RecipeDraft(recipe)); if let picture { try await mealie.setPicture(slug, picture) }; done(slug); dismiss() } catch { store.show("Recept", error) } } } } }
+            }
+    }
+}
+/// Leest de tekst uit een pdf of foto, op de iPhone zelf.
+enum PageReader {
+    static func read(_ pdf: Data) async -> (String, Data?) {
+        await Task.detached(priority: .userInitiated) {
+            guard let doc = PDFDocument(data: pdf) else { return ("", nil) }
+            var text = doc.string ?? "", first: Data?
+            for n in 0..<min(doc.pageCount, 4) {
+                guard let page = doc.page(at: n) else { continue }
+                let box = page.bounds(for: .mediaBox), scale = 1800 / max(box.width, box.height, 1), image = page.thumbnail(of: CGSize(width: box.width * scale, height: box.height * scale), for: .mediaBox)
+                if n == 0 { first = image.jpegData(compressionQuality: 0.85) }
+                if text.count < 60, let cg = image.cgImage {
+                    let request = VNRecognizeTextRequest(); request.recognitionLevel = .accurate; request.recognitionLanguages = ["nl-NL", "en-US"]
+                    try? VNImageRequestHandler(cgImage: cg).perform([request])
+                    text += "\n" + (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+                }
+            }
+            return (text, first)
+        }.value
+    }
+}
+
+/// Uitleg om HomeHub in het deelmenu te krijgen.
+struct ShareHelpView: View {
+    @Environment(\.openURL) private var openURL
+    private let steps = ["Open de app Opdrachten en tik op het plusje.", "Zoek bij acties naar HomeHub en kies Bewaar recept in HomeHub.", "Tik op Link en kies Invoer van opdracht.", "Tik op het pijltje naast de naam, kies Naam wijzigen en noem hem Recept naar HomeHub.", "Tik onderaan op het rondje met de i en zet Toon in deelpaneel aan.", "Klaar. In Safari: Deel, Recept naar HomeHub."]
+    var body: some View {
+        List {
+            Section { ForEach(Array(steps.enumerated()), id: \.offset) { i, s in HStack(alignment: .top, spacing: 13) { Text("\(i + 1)").font(.headline).foregroundStyle(.white).frame(width: 30, height: 30).background(Theme.accent, in: Circle()); Text(s) } }; Button("Open Opdrachten", systemImage: "arrow.up.forward.app") { openURL(URL(string: "shortcuts://create-shortcut")!) } } header: { Text("Eén keer instellen") } footer: { Text("Een foto of pdf van een recept kun je nu al delen: kies HomeHub en daarna Recept.") }
+        }
+        .pageTitle("Recepten delen")
+    }
+}
+
+// MARK: Koelkastfoto
+
+struct FridgeView: View {
+    @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    @Environment(HomeStatus.self) private var status
+    @State private var item: PhotosPickerItem?
+    @State private var camera = false
+    @State private var image: UIImage?
+    @State private var step: String?
+    @State private var error: String?
+    @State private var seen: [String] = []
+    @State private var ideas: [FridgeIdea] = []
+    @State private var draft: RecipeDraft?
+    @State private var orders: Order?
+    private struct Order: Identifiable { let id = UUID(); let items: [String] }
+    var body: some View {
+        List {
+            Section {
+                if let image { Image(uiImage: image).resizable().scaledToFill().frame(height: 200).frame(maxWidth: .infinity).clipped().listRowInsets(EdgeInsets()) }
+                if UIImagePickerController.isSourceTypeAvailable(.camera) { Button { camera = true } label: { Label("Maak een foto", systemImage: "camera").fontWeight(.semibold) } }
+                PhotosPicker(selection: $item, matching: .images) { Label("Kies een foto", systemImage: "photo") }
+                if let step { HStack { Text(step); Spacer(); ProgressView() } }
+                if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warm) }
+            } footer: { if image == nil { Text("Doe de koelkast open, maak een foto en je krijgt drie ideeën. De foto gaat naar je AI-dienst in Home Assistant en wordt daarna gewist.") } }
+            if !ideas.isEmpty {
+                Section("Dit kan") {
+                    ForEach(ideas) { i in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(i.name).font(.body.weight(.semibold)); Text(i.why).foregroundStyle(Theme.muted)
+                            if !i.missing.isEmpty { Text("Nog nodig: \(i.missing.joined(separator: ", "))").font(.system(size: 14)) }
+                            HStack { Button("Maak het recept") { write(i) }.fontWeight(.semibold).disabled(step != nil); Spacer(); if !i.missing.isEmpty, HomePick.shoppingList(status.states) != nil { Button("In Picnic") { orders = Order(items: i.missing) } } }.buttonStyle(.borderless)
+                        }
+                    }
+                }
+                Section("Ik zie") { Text(seen.joined(separator: ", ")).foregroundStyle(Theme.muted) }
+            }
+        }
+        .pageTitle("Wat ligt er nog?")
+        .task(id: services.homeAssistantURL) { if store.containers.isEmpty { await store.loadContainers() }; if status.states.isEmpty { await status.loadHome(services) } }
+        .onChange(of: item) { _, new in Task { if let data = try? await new?.loadTransferable(type: Data.self), let picked = UIImage(data: data) { look(picked) } } }
+        .fullScreenCover(isPresented: $camera) { CameraPicker { new in camera = false; if let new { look(new) } }.ignoresSafeArea() }
+        .sheet(item: $orders) { o in NavigationStack { OrderView(items: o.items) }.lockable() }
+        .sheet(isPresented: Binding(get: { draft != nil }, set: { if !$0 { draft = nil } })) { if let draft { NavigationStack { NewRecipeView(draft: draft) }.lockable() } }
+    }
+    private func look(_ new: UIImage) {
+        image = new; ideas = []; error = nil
+        guard let home = services.homeAssistant, let brain = HomePick.thinker(status.states), let data = new.fitted(1280).jpegData(compressionQuality: 0.8) else { error = "Er is geen AI-dienst gevonden in Home Assistant."; return }
+        step = "Even in je koelkast kijken…"
+        Task { defer { step = nil }; do { let answer = try await home.look(data, FridgeIdea.question, entity: brain.id); if let hit = FridgeIdea.parse(answer) { seen = hit.seen; ideas = hit.ideas } else { error = "Ik zie hier geen eten in. Probeer een foto van dichterbij." } } catch { self.error = error.localizedDescription } }
+    }
+    private func write(_ idea: FridgeIdea) {
+        guard let home = services.homeAssistant, let brain = HomePick.thinker(status.states) else { return }
+        step = "Recept schrijven…"
+        Task { defer { step = nil }; do { draft = RecipeDraft.parse(try await home.generate(FridgeIdea.recipe(idea.name, seen), entity: brain.id)); if draft == nil { error = "Dat werd geen recept. Probeer het nog eens." } } catch { self.error = error.localizedDescription } }
+    }
+}
+private struct NewRecipeView: View {
+    @State var draft: RecipeDraft
+    @State private var picture: Data?
+    @State private var isBusy = false
+    @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        RecipeForm(draft: $draft, picture: $picture)
+            .pageTitle("Klopt dit?").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Annuleer") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { if isBusy { ProgressView() } else { Button("Bewaar") { isBusy = true; Task { defer { isBusy = false }; do { guard let mealie = services.mealie(store) else { throw ServiceError.unreachable("Mealie") }; _ = try await mealie.create(draft, picture: picture); dismiss() } catch { store.show("Recept", error) } } } } }
+            }
+    }
+}
+struct CameraPicker: UIViewControllerRepresentable {
+    let done: (UIImage?) -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(done) }
+    func makeUIViewController(context: Context) -> UIImagePickerController { let c = UIImagePickerController(); c.sourceType = .camera; c.delegate = context.coordinator; return c }
+    func updateUIViewController(_ c: UIImagePickerController, context: Context) {}
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let done: (UIImage?) -> Void
+        init(_ done: @escaping (UIImage?) -> Void) { self.done = done }
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) { done(info[.originalImage] as? UIImage) }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil) }
+    }
+}
+
+// MARK: Kookstand
+
+/// Groot en stap voor stap. Het scherm blijft aan, en de tablet loopt mee.
+struct CookView: View {
+    let recipe: RecipeDraft
+    @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    @Environment(HomeStatus.self) private var status
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("announceSpeaker") private var speaker = ""
+    @AppStorage("cookOnTablet") private var tablet = true
+    @State private var step = 0
+    @State private var timers: [CookClock] = []
+    @State private var shows = false
+    struct CookClock: Identifiable, Equatable { let id = UUID(); let name: String; let end: Date; var isDone = false }
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack { Button("Stop") { stop() }.font(.headline); Spacer(); Text("Stap \(step + 1) van \(recipe.steps.count)").foregroundStyle(Theme.muted).monospacedDigit(); Spacer(); Button("Nodig") { shows = true }.font(.headline) }.padding(18)
+            ThinBar(fraction: Double(step + 1) / Double(max(recipe.steps.count, 1)), color: Theme.accent).padding(.horizontal, 18)
+            ScrollView { Text(recipe.steps.indices.contains(step) ? recipe.steps[step] : "").font(.system(size: 30, weight: .medium)).lineSpacing(6).frame(maxWidth: .infinity, alignment: .leading).padding(22) }.id(step)
+            VStack(spacing: 12) {
+                ForEach(timers) { t in
+                    TimelineView(.periodic(from: .now, by: 1)) { now in
+                        let left = max(0, Int(t.end.timeIntervalSince(now.date).rounded(.up)))
+                        HStack { Image(systemName: left == 0 ? "bell.fill" : "timer"); Text(t.name).lineLimit(1); Spacer(); Text(left == 0 ? "Klaar!" : String(format: "%d:%02d", left / 60, left % 60)).font(.title3.weight(.bold)).monospacedDigit(); Button { remove(t) } label: { Image(systemName: "xmark.circle.fill").font(.title2) }.accessibilityLabel("Stop wekker") }
+                            .padding(13).background(left == 0 ? AnyShapeStyle(Theme.warm.opacity(0.35)) : AnyShapeStyle(Theme.card), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                }
+                if recipe.steps.indices.contains(step), let s = CookTimer.seconds(recipe.steps[step]), !timers.contains(where: { $0.name == name(s) }) { Button { start(s) } label: { Label("Zet wekker: \(s % 3600 == 0 ? "\(s / 3600) uur" : "\(s / 60) minuten")", systemImage: "timer").frame(maxWidth: .infinity) }.buttonStyle(PillButton()) }
+                HStack(spacing: 12) {
+                    Button { move(-1) } label: { Image(systemName: "chevron.left").font(.title2.weight(.bold)).frame(width: 74, height: 64).background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 22, style: .continuous)) }.disabled(step == 0).opacity(step == 0 ? 0.4 : 1).accessibilityLabel("Vorige stap")
+                    Button { step + 1 < recipe.steps.count ? move(1) : stop() } label: { Text(step + 1 < recipe.steps.count ? "Volgende" : "Eet smakelijk").font(.title3.weight(.bold)).foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 64).background(Theme.accent, in: RoundedRectangle(cornerRadius: 22, style: .continuous)) }
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(18)
+        }
+        .background { PageBackground() }
+        .sensoryFeedback(.impact, trigger: step)
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true; share() }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .task { if status.states.isEmpty { await status.loadHome(services) }; await poll(every: 1) { await ring() } }
+        .sheet(isPresented: $shows) {
+            NavigationStack {
+                List {
+                    Section("Dit heb je nodig") { ForEach(recipe.ingredients, id: \.self) { Text($0) } }
+                    Section { Toggle("Ook op de tablet", isOn: $tablet).onChange(of: tablet) { _, _ in share() }; Picker("Wekker op Echo", selection: $speaker) { Text("Niet").tag(""); ForEach(HomePick.speaker(status.states)) { Text($0.shortName).tag($0.id) } } } footer: { Text("De Echo zegt het als de tijd om is, zolang deze kookstand open staat. Je iPhone geeft altijd een melding.") }
+                }
+                .pageTitle(recipe.name).navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Gereed") { shows = false } } }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+    private func name(_ s: Int) -> String { "Stap \(step + 1), \(s % 3600 == 0 ? "\(s / 3600) uur" : "\(s / 60) min")" }
+    private func move(_ n: Int) { step = min(max(step + n, 0), recipe.steps.count - 1); if tablet { Task { _ = try? await services.samen(store)?.act("kookstap", ["stap": .number(Double(step))]) } } }
+    private func share() {
+        guard let client = services.samen(store) else { return }
+        Task { if tablet { _ = try? await client.act("koken", ["naam": .string(recipe.name), "stappen": .array(recipe.steps.map { .string($0) }), "nodig": .array(recipe.ingredients.map { .string($0) })]); if step > 0 { _ = try? await client.act("kookstap", ["stap": .number(Double(step))]) } } else { _ = try? await client.act("kookklaar") } }
+    }
+    private func stop() { if tablet { Task { _ = try? await services.samen(store)?.act("kookklaar") } }; timers.forEach(remove); dismiss() }
+    private func start(_ seconds: Int) {
+        let t = CookClock(name: name(seconds), end: Date().addingTimeInterval(Double(seconds)))
+        withAnimation { timers.append(t) }
+        Task {
+            let center = UNUserNotificationCenter.current()
+            guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
+            let c = UNMutableNotificationContent(); c.title = "De tijd is om"; c.body = "\(recipe.name), \(t.name.lowercased())"; c.sound = .default; c.interruptionLevel = .timeSensitive
+            try? await center.add(UNNotificationRequest(identifier: "koken-\(t.id)", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: Double(seconds), repeats: false)))
+        }
+    }
+    private func remove(_ t: CookClock) { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["koken-\(t.id)"]); withAnimation { timers.removeAll { $0.id == t.id } } }
+    private func ring() async {
+        for i in timers.indices where !timers[i].isDone && timers[i].end <= Date() {
+            timers[i].isDone = true
+            if !speaker.isEmpty { try? await services.homeAssistant?.service("notify", "send_message", data: ["entity_id": .string(speaker), "message": .string("De tijd is om. \(recipe.name), \(timers[i].name).")]) }
+        }
+    }
+}

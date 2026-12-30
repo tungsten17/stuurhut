@@ -73,6 +73,9 @@ struct HomeAssistantView: View {
         }
         if states.first(where: { $0.id == "input_boolean.homehub_vakantie" })?.isOn == true { Text("De vakantiestand staat aan: 's avonds gaan er af en toe lampen aan en uit, tot 23:25.").font(.footnote).foregroundStyle(Theme.muted).padding(.horizontal, 6) }
         CardSection("Je dag") { ForEach(Extra.day) { ExtraRow(extra: $0) } }
+        CardSection("Eten") { ForEach(Extra.food) { ExtraRow(extra: $0) } }
+        CardSection("Samen") { ForEach(Extra.together) { ExtraRow(extra: $0) } }
+        CardSection("Voor jezelf") { ForEach(Extra.mine) { ExtraRow(extra: $0) } }
         CardSection("Bedienen") {
             Button { router.tab = .cameras } label: { RowLabel("Camera's", systemImage: "video") }
             NavigationLink { HAEntitiesView(kind: .automations) } label: { RowLabel("Automatiseringen", systemImage: "wand.and.stars") }

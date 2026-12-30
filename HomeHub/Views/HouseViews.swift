@@ -275,7 +275,7 @@ struct MessagesView: View {
     }
 
     private var settings: some View {
-        CardSection("Wat wil je ontvangen?", footer: "Een deurbel komt altijd door, ook 's nachts.") {
+        CardSection("Wat wil je ontvangen?", footer: "In de stille uren krijg je niets, behalve de deurbel, een te warme server en herinneringen die je zelf op die tijd hebt gezet. De rest hoor je daarna in één overzicht.") {
             ForEach(Self.kinds, id: \.key) { kind in toggle(kind.key, kind.title, kind.icon) }
             toggle("nachtstilte", "Stil in de nacht", "moon")
             if isOn("nachtstilte") {

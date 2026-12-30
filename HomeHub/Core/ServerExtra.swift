@@ -35,6 +35,11 @@ struct ServerExtra: Decodable, Equatable, Sendable {
     /// Nummer van de laatste reservekopie van de app die binnenkwam, en wanneer die naar Google Drive ging.
     var kopie: Double? = nil
     var kopieDrive: Double? = nil
+    /// Waar de webapp voor jullie samen draait. De sleutel is alleen te lezen met je Unraid-sleutel.
+    struct Shared: Decodable, Equatable, Sendable { let poort: Int; let sleutel: String; let titel: String? }
+    var samen: Shared? = nil
+    /// Het zelfherstel van apps staat uit.
+    var herstelUit: Bool? = nil
 
     var date: Date { Date(timeIntervalSince1970: op) }
     static func parse(_ text: String) -> ServerExtra? { try? JSONDecoder().decode(ServerExtra.self, from: Data(text.utf8)) }
@@ -160,5 +165,6 @@ extension Jellyfin {
 
 /// Een opdracht voor het hulpscript. Alleen vaste woorden, de rest negeert de server.
 enum ServerOrder: String, Sendable { case backup, snelheid, mappen, versies
+    case heal = "herstel-aan", noHeal = "herstel-uit"
     func send(_ ntfy: URL) async throws { _ = try await HTTP.send("De server", ntfy, "/" + ServerExtra.topic, method: "POST", body: Data(rawValue.utf8), type: "text/plain", timeout: 15) }
 }

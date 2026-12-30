@@ -281,7 +281,13 @@ final class ServerStore {
         guard let app = containers.first(where: { $0.name.lowercased() == "ntfy" || $0.image.contains("/ntfy") }), let url = webURL(for: app) else { throw APIError.server("De server is niet bereikbaar, of de berichtendienst ntfy draait niet.") }
         return url
     }
-    func sendCopy(_ data: Data, _ id: Int) async throws { try await ServerCopy.send(data, id: id, to: try await ntfy()) }
+    func sendCopy(_ data: Data, _ id: Int) async throws {
+        if ServerCopy.parts(data, id: id) != nil { return try await ServerCopy.send(data, id: id, to: try await ntfy()) }
+        // Te groot voor de berichtendienst, bijvoorbeeld door foto's in het kattenpaspoort.
+        if extra?.samen == nil { await loadExtra() }
+        guard let client = ServicesStore.samen(self) else { throw APIError.server("De server is niet bereikbaar.") }
+        try await client.copy(data, id)
+    }
     /// Leest de reservekopie die op de server staat. Alleen je wachtwoord maakt hem leesbaar.
     func readCopy() async throws -> Data {
         guard let reply: LogFileReply = try? await fetch(Q.logFile, ["path": .string(ServerCopy.path), "lines": .number(5)]), reply.logFile.content.contains("salt") else { throw SettingsBackup.Problem.nothingThere }

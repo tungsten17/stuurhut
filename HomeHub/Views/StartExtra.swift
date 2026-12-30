@@ -28,6 +28,7 @@ struct MorningPanel: View {
     @Environment(HomeStatus.self) private var status
     @Environment(Router.self) private var router
     @AppStorage("ownerName") private var owner = ""
+    @AppStorage("startLayout") private var layoutText = ""
     private struct Row: Identifiable { let icon, title, detail: String; var id: String { title } }
     private static var hour: Int {
         #if DEBUG
@@ -49,7 +50,9 @@ struct MorningPanel: View {
         }
         let shift = status.agenda.first { i in ["dienst", "werk", "kantoor", "shift", "vroeg", "laat", "thuiswerk"].contains(where: i.title.lowercased().contains) }
         if let shift { all.append(Row(icon: "briefcase", title: shift.title, detail: shift.start.map { s in s.clock + (shift.end.map { " tot \($0.clock)" } ?? "") } ?? "Hele dag")) }
-        if find("binary_sensor.kantoordienst_vanochtend")?.isOn == true || shift?.title.lowercased().contains("kantoor") == true, let train = states.first(where: { $0.entity_id.hasSuffix("woon_werk_vertrek") }), let time = train.attributes["departure_time_actual"]?.text ?? train.attributes["departure_time_planned"]?.text {
+        // Tot tien uur staat de trein al bij Vertrekken, tenzij je dat hebt verborgen.
+        let hasTravel = Self.hour < 10 && !StartLayout.load(layoutText).hidden.contains(.travel)
+        if !hasTravel, find("binary_sensor.kantoordienst_vanochtend")?.isOn == true || shift?.title.lowercased().contains("kantoor") == true, let train = states.first(where: { $0.entity_id.hasSuffix("woon_werk_vertrek") }), let time = train.attributes["departure_time_actual"]?.text ?? train.attributes["departure_time_planned"]?.text {
             let late = train.attributes["departure_time_planned"]?.text.map { $0 != time } ?? false
             all.append(Row(icon: "tram", title: "Trein om \(time)", detail: [late ? "vertraagd" : "op tijd", train.attributes["departure_platform_actual"]?.text.map { "spoor \($0)" }, train.attributes["next"]?.text.map { "daarna \($0)" }].compactMap { $0 }.joined(separator: ", ").capitalizedFirst))
         }
@@ -62,6 +65,7 @@ struct MorningPanel: View {
         let hour = Self.hour, rows = rows
         if (5..<12).contains(hour) && !rows.isEmpty {
             CardSection("Je ochtend") {
+                Button { router.extra = .paper } label: { HStack(spacing: 13) { TileIcon(icon: "newspaper"); VStack(alignment: .leading, spacing: 2) { Text("Ochtendblad").font(.body.weight(.semibold)); Text("Nieuws, en dan mag de telefoon weg").font(.system(size: 14)).foregroundStyle(Theme.muted) } } }
                 ForEach(rows) { r in HStack(spacing: 13) { TileIcon(icon: r.icon); VStack(alignment: .leading, spacing: 2) { Text(r.title).font(.body.weight(.semibold)).lineLimit(2); Text(r.detail).font(.system(size: 14)).foregroundStyle(Theme.muted) } }.accessibilityElement(children: .combine) }
             }
         }

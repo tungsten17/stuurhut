@@ -144,7 +144,7 @@ final class SettingsBackup {
         let d = UserDefaults.standard
         var content = Content(settings: [:], secrets: [:], known: settings)
         for key in settings { if let value = d.object(forKey: key), let data = try? PropertyListSerialization.data(fromPropertyList: [value], format: .binary, options: 0) { content.settings[key] = data } }
-        var accounts = ["apiKey"] + Service.allCases.map { "service.\($0.rawValue)" }
+        var accounts = ["apiKey", SteamStore.account] + Service.allCases.map { "service.\($0.rawValue)" }
         accounts += (d.stringArray(forKey: "sitesWithLogin") ?? []).map { "login.\($0)" }
         for account in accounts { if let value = Keychain.read(account) { content.secrets[account] = value } }
         return content

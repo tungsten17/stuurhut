@@ -15,6 +15,7 @@ extension PicnicDelivery {
 enum Extra: String, Identifiable, CaseIterable {
     case rooms, allOff, shopping, announce, ask, broken, power, door, folders, charts, speed, nightly, status, askPapers, subtitles
     case remote, music, moods, roster, travel, reminders, kitchen, offers, alarms, pick, sets, year
+    case samen, chores, counting, stock, journey, report, week, modes, goodnight, selfRun, habits, box, steam, paper, chill, subscriptions, memory, pets, wake, tycoon, diary, fridge, install
     var id: Self { self }
     var title: String {
         switch self {
@@ -44,6 +45,29 @@ enum Extra: String, Identifiable, CaseIterable {
         case .alarms: return "112-meldingen"
         case .pick: return "Wat zullen we kijken?"
         case .sets: return "Filmverzamelingen"
+        case .samen: return "Samen"
+        case .chores: return "Klusjes"
+        case .counting: return "Aftellen"
+        case .stock: return "Voorraadkast"
+        case .journey: return "Wandelen naar Japan"
+        case .report: return "Dagverslag"
+        case .week: return "Je week"
+        case .modes: return "Standen"
+        case .goodnight: return "Welterusten"
+        case .selfRun: return "Wat het huis zelf doet"
+        case .habits: return "Gewoontes"
+        case .box: return "Zelfbouwkastje"
+        case .steam: return "Steam"
+        case .paper: return "Ochtendblad"
+        case .chill: return "Afkoellijst"
+        case .subscriptions: return "Abonnementen"
+        case .memory: return "Waar ligt het?"
+        case .pets: return "Kattenpaspoort"
+        case .wake: return "Wekker"
+        case .tycoon: return "HomeHub Tycoon"
+        case .diary: return "Reisdagboek"
+        case .fridge: return "Wat ligt er nog?"
+        case .install: return "Deze installatie"
         case .year: return "Je jaar in cijfers"
         }
     }
@@ -75,13 +99,39 @@ enum Extra: String, Identifiable, CaseIterable {
         case .alarms: return "light.beacon.max"
         case .pick: return "dice"
         case .sets: return "rectangle.stack"
+        case .samen: return "person.2"
+        case .chores: return "sparkles"
+        case .counting: return "calendar.badge.clock"
+        case .stock: return "cabinet"
+        case .journey: return "figure.walk"
+        case .report: return "text.book.closed"
+        case .week: return "calendar.day.timeline.left"
+        case .modes: return "scope"
+        case .goodnight: return "moon.stars"
+        case .selfRun: return "wand.and.stars"
+        case .habits: return "repeat"
+        case .box: return "hammer"
+        case .steam: return "gamecontroller"
+        case .paper: return "newspaper"
+        case .chill: return "snowflake"
+        case .subscriptions: return "creditcard"
+        case .memory: return "questionmark.folder"
+        case .pets: return "cat"
+        case .wake: return "alarm"
+        case .tycoon: return "building.2"
+        case .diary: return "map"
+        case .fridge: return "refrigerator"
+        case .install: return "checkmark.shield"
         case .year: return "chart.bar"
         }
     }
-    static let home: [Extra] = [.rooms, .moods, .allOff, .remote, .music, .ask, .announce, .power, .door, .broken]
-    static let day: [Extra] = [.roster, .travel, .reminders, .shopping, .offers, .kitchen, .alarms]
+    static let home: [Extra] = [.rooms, .moods, .modes, .goodnight, .allOff, .remote, .music, .ask, .announce, .power, .door, .selfRun, .habits, .report, .broken, .box]
+    static let day: [Extra] = [.paper, .week, .roster, .wake, .travel, .reminders, .alarms]
+    static let food: [Extra] = [.kitchen, .fridge, .stock, .shopping, .offers]
+    static let together: [Extra] = [.samen, .chores, .counting, .journey]
+    static let mine: [Extra] = [.memory, .pets, .chill, .subscriptions, .steam, .tycoon, .diary]
     static let watch: [Extra] = [.pick, .sets, .year]
-    static let server: [Extra] = [.charts, .folders, .speed, .nightly, .status]
+    static let server: [Extra] = [.charts, .folders, .speed, .nightly, .status, .install]
 }
 
 struct ExtraSheet: View {
@@ -125,6 +175,29 @@ struct ExtraScreen: View {
         case .alarms: AlarmsView()
         case .pick: WatchPickView()
         case .sets: SetsView()
+        case .samen: SamenView()
+        case .chores: ChoresView()
+        case .counting: CountdownView()
+        case .stock: StockView()
+        case .journey: JourneyView()
+        case .report: ReportView()
+        case .week: WeekView()
+        case .modes: ModeView()
+        case .goodnight: GoodnightView()
+        case .selfRun: SelfRunView()
+        case .habits: HabitsView()
+        case .box: BoxView()
+        case .steam: SteamView()
+        case .paper: PaperView()
+        case .chill: ChillView()
+        case .subscriptions: SubscriptionsView()
+        case .memory: MemoryView()
+        case .pets: PetsView()
+        case .wake: WakeView()
+        case .tycoon: TycoonView()
+        case .diary: DiaryView()
+        case .fridge: FridgeView()
+        case .install: InstallView()
         case .year: YearView()
         }
     }

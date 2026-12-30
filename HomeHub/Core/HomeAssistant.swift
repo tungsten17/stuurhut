@@ -126,9 +126,9 @@ struct HomeAssistant: Sendable {
         let start, end: Moment?
     }
     /// Alles wat vandaag in je agenda's staat. Bezorgagenda's en schema's van apparaten blijven weg.
-    func agenda(now: Date = Date(), calendar: Calendar = .current) async throws -> [AgendaItem] {
+    func agenda(now: Date = Date(), days: Int = 1, calendar: Calendar = .current) async throws -> [AgendaItem] {
         let rows: [CalendarRow] = try HTTP.decode(name, try await call("/calendars"))
-        let from = calendar.startOfDay(for: now), to = calendar.date(byAdding: .day, value: 1, to: from) ?? now, iso = ISO8601DateFormatter()
+        let from = calendar.startOfDay(for: now), to = calendar.date(byAdding: .day, value: days, to: from) ?? now, iso = ISO8601DateFormatter()
         let range = "?start=\(HTTP.encode(iso.string(from: from)))&end=\(HTTP.encode(iso.string(from: to)))"
         var found: [AgendaItem] = []
         for row in rows where !["bezorging", "deliver", "schedule"].contains(where: row.entity_id.contains) {

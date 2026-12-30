@@ -38,6 +38,9 @@ struct StartView: View {
                     Menu {
                         Menu("Je dag", systemImage: "sun.max") { ForEach(Extra.day) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
                         Menu("Je huis", systemImage: "house") { ForEach(Extra.home) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
+                        Menu("Eten", systemImage: "fork.knife") { ForEach(Extra.food) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
+                        Menu("Samen", systemImage: "person.2") { ForEach(Extra.together) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
+                        Menu("Voor jezelf", systemImage: "person") { ForEach(Extra.mine) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
                         Menu("Films en series", systemImage: "popcorn") { ForEach(Extra.watch) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
                         Divider()
                         Button("Start aanpassen", systemImage: "slider.horizontal.3") { editsLayout = true }
@@ -100,6 +103,7 @@ struct StartView: View {
         case .quick: QuickPanel()
         case .today: TodayPanel()
         case .travel: TravelPanel()
+        case .samen: SamenPanel()
         case .reminders: RemindersPanel()
         case .actions: actions
         case .attention: attention
@@ -535,7 +539,7 @@ struct SearchScreen: View {
                             ForEach(recent, id: \.self) { r in Button { search = r } label: { RowLabel(r, systemImage: "clock") }.tint(.primary) }.onDelete { gone in var l = recent; l.remove(atOffsets: gone); recentText = l.joined(separator: "\n") }
                             Button("Wis de lijst") { recentText = "" }
                         } header: { Text("Laatst gezocht") }
-                        Section("Snel naar") { ForEach(Extra.day + Extra.home + Extra.watch + Extra.server) { e in ExtraRow(extra: e) } }
+                        Section("Snel naar") { ForEach(Extra.day + Extra.food + Extra.together + Extra.mine + Extra.home + Extra.watch + Extra.server) { e in ExtraRow(extra: e) } }
                     }
                 } else {
                 ContentUnavailableView("Zoek overal", systemImage: "magnifyingglass", description: Text("Documenten, films, series, boeken, apps, lampen, instellingen en meer.")).frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -113,5 +113,6 @@ struct Samen: Sendable {
             return .object(row)
         })])
     }
+    func copy(_ data: Data, _ id: Int) async throws { _ = try await HTTP.send(name, base, "/api/kopie", query: [("id", "\(id)")], method: "POST", headers: ["Authorization": "Bearer \(key)"], body: data, type: "application/octet-stream", timeout: 60) }
     func eraseDiary() async throws { _ = try await call("/api/dagboek", body: ["wis": .string("alles")]) }
 }

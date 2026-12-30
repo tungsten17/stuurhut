@@ -63,6 +63,8 @@ extension Router {
 struct SharedPDFView: View {
     let pdf: SharedPDF
     @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -80,6 +82,9 @@ struct SharedPDFView: View {
                         }
                     } label: { choice("Toevoegen aan Paperless", "doc.badge.plus") }
                         .buttonStyle(.bordered)
+                    if services.secrets[.mealie] != nil {
+                        Button { let data = pdf.data; dismiss(); Task { try? await Task.sleep(for: .milliseconds(600)); router.recipe = IncomingRecipe(pdf: data) } } label: { choice("Recept", "fork.knife") }.buttonStyle(.bordered)
+                    }
                 }
                 .controlSize(.large)
                 .padding()

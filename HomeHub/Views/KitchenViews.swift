@@ -88,6 +88,7 @@ struct RegularsView: View {
 struct KitchenView: View {
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services
+    @Environment(Router.self) private var router
     @State private var shows = "menu"
     @State private var meals: [Mealie.Meal] = []
     @State private var recipes: [Mealie.Recipe] = []
@@ -115,7 +116,8 @@ struct KitchenView: View {
         }
         .pageTitle("Eten")
         .toolbar { if services.secrets[.mealie] != nil { ToolbarItem(placement: .primaryAction) { Button("Recept toevoegen", systemImage: "plus") { link = UIPasteboard.general.hasURLs ? UIPasteboard.general.url?.absoluteString ?? "" : ""; isAdding = true } } } }
-        .alert("Recept van een website", isPresented: $isAdding) { TextField("https://…", text: $link).textInputAutocapitalization(.never).keyboardType(.URL); Button("Voeg toe") { add() }; Button("Annuleer", role: .cancel) {} } message: { Text("Plak het adres van de pagina. Mealie haalt het recept op.") }
+        .alert("Recept van een website", isPresented: $isAdding) { TextField("https://…", text: $link).textInputAutocapitalization(.never).keyboardType(.URL); Button("Haal op") { add() }; Button("Annuleer", role: .cancel) {} } message: { Text("Plak het adres van de pagina. Mealie haalt het recept op.") }
+        .onChange(of: router.recipe) { old, new in if old != nil && new == nil { Task { await load() } } }
         .sheet(item: $planning) { d in NavigationStack { MealPicker(date: d.date, recipes: recipes) { await load() } }.lockable() }
         .task(id: services.baseURL(.mealie, store)) { if store.containers.isEmpty { await store.loadContainers() }; await load() }
     }
@@ -134,6 +136,7 @@ struct KitchenView: View {
     @ViewBuilder private var book: some View {
         let shown = recipes.filter { search.isEmpty || Match.hit(search, [$0.name, $0.description ?? ""]) }
         Section { TextField("Zoek een recept", text: $search) }
+        if search.isEmpty { Section { ExtraRow(extra: .fridge); NavigationLink { ShareHelpView() } label: { RowLabel("Delen vanuit Safari", systemImage: "square.and.arrow.up") } } }
         Section { ForEach(shown) { r in NavigationLink { RecipeView(slug: r.slug, title: r.name) } label: { row(r) } }; if isBusy { HStack { Text("Recept ophalen…"); Spacer(); ProgressView() } } } footer: { if hasLoaded && recipes.isEmpty { Text("Nog geen recepten. Tik op het plusje en plak het adres van een recept, bijvoorbeeld van Allerhande of Leuke Recepten.") } }
     }
     private func row(_ r: Mealie.Recipe) -> some View {
@@ -153,9 +156,8 @@ struct KitchenView: View {
     }
     private func add() {
         let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.hasPrefix("http"), let client = services.mealie(store) else { return }
-        isBusy = true; shows = "alles"
-        Task { defer { isBusy = false }; do { _ = try await client.add(text); await load() } catch { store.alert = AppAlert(title: "Recept", message: "Mealie kan deze pagina niet lezen. Controleer het adres, of probeer dezelfde soort gerecht van een andere site.") } }
+        guard text.hasPrefix("http") else { return }
+        shows = "alles"; router.recipe = IncomingRecipe(link: text)
     }
 }
 struct RecipePicture: View {
@@ -197,6 +199,11 @@ struct RecipeView: View {
     @State private var recipe: Mealie.Full?
     @State private var error: String?
     @State private var orders = false
+    @State private var cooks = false
+    @State private var edits = false
+    @State private var asks = false
+    @State private var newSlug: String?
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         ScrollView {
             if let r = recipe {
@@ -207,6 +214,7 @@ struct RecipeView: View {
                         Text([r.totalTime, r.recipeServings.flatMap { $0 > 0 ? "\(Int($0)) personen" : nil }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Theme.muted)
                         if let text = r.description, !text.isEmpty { Text(text) }
                     }
+                    if !(r.recipeInstructions ?? []).isEmpty { Button { cooks = true } label: { Label("Begin met koken", systemImage: "frying.pan") }.buttonStyle(PillButton()) }
                     let list = (r.recipeIngredient ?? []).filter { !$0.text.isEmpty }
                     if !list.isEmpty {
                         CardSection("Ingrediënten") { ForEach(Array(list.enumerated()), id: \.offset) { Text($0.element.text) } }
@@ -219,11 +227,16 @@ struct RecipeView: View {
                 }
                 .padding(18)
                 .sheet(isPresented: $orders) { NavigationStack { OrderView(items: list(r)) }.lockable() }
+                .sheet(isPresented: $edits) { NavigationStack { RecipeEditView(recipe: r) { slug in newSlug = slug; Task { await load() } } }.lockable() }
+                .fullScreenCover(isPresented: $cooks) { CookView(recipe: RecipeDraft(r)) }
+                .toolbar { ToolbarItem(placement: .primaryAction) { Menu { Button("Pas aan", systemImage: "pencil") { edits = true }; Button("Verwijder", systemImage: "trash", role: .destructive) { asks = true } } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Meer") } }
+                .confirmationDialog("\(r.name) verwijderen?", isPresented: $asks, titleVisibility: .visible) { Button("Verwijder", role: .destructive) { Task { do { try await services.mealie(store)?.remove(r.slug); dismiss() } catch { store.show(r.name, error) } } } } message: { Text("Het recept gaat uit Mealie. Dit kan niet terug.") }
             } else if let error { ContentUnavailableView("Laden lukt niet", systemImage: "exclamationmark.triangle", description: Text(error)) } else { ProgressView().padding(.top, 100) }
         }
         .pageTitle(title).navigationBarTitleDisplayMode(.inline)
-        .task { do { recipe = try await services.mealie(store)?.recipe(slug) } catch is CancellationError {} catch { self.error = error.localizedDescription } }
+        .task { await load() }
     }
+    private func load() async { do { recipe = try await services.mealie(store)?.recipe(newSlug ?? slug) } catch is CancellationError {} catch { self.error = error.localizedDescription } }
     private func list(_ r: Mealie.Full) -> [String] { var seen: Set<String> = []; return (r.recipeIngredient ?? []).map(\.product).filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted } }
 }
 /// Zet de ingrediënten één voor één in de winkelwagen. Wat je al in huis hebt vink je uit.

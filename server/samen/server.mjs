@@ -250,8 +250,13 @@ async function steamKijk(vandaag) {
 const DAGBOEK = path.join(MAP, 'reisdagboek.json')
 let boek = []; try { boek = JSON.parse(fs.readFileSync(DAGBOEK, 'utf8')) } catch { /* nog leeg */ }
 function boekBij(lijst) {
-  const bekend = new Set(boek.map(b => b.op))
-  for (const b of lijst.slice(0, 500)) { const op = Number(b.op), lat = Number(b.lat), lon = Number(b.lon); if (op > 1.6e12 && op < nu() + 864e5 && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !bekend.has(op)) { boek.push({ op, tot: Number(b.tot) > op ? Number(b.tot) : null, lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, naam: tekst(b.naam, 80) }); bekend.add(op) } }
+  const bekend = new Map(boek.map((b, i) => [b.op, i]))
+  for (const b of lijst.slice(0, 500)) {
+    const op = Number(b.op), lat = Number(b.lat), lon = Number(b.lon)
+    if (!(op > 1.6e12 && op < nu() + 864e5 && Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) continue
+    const rij = { op, tot: Number(b.tot) > op ? Number(b.tot) : null, lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, naam: tekst(b.naam, 80) }
+    if (bekend.has(op)) boek[bekend.get(op)] = rij; else { bekend.set(op, boek.length); boek.push(rij) }
+  }
   boek = boek.sort((a, b) => a.op - b.op).slice(-60000); boekSchrijf()
 }
 const boekSchrijf = () => { fs.writeFileSync(DAGBOEK + '.nieuw', JSON.stringify(boek), { mode: 0o600 }); fs.renameSync(DAGBOEK + '.nieuw', DAGBOEK) }
@@ -457,6 +462,15 @@ export const server = http.createServer(async (req, res) => {
       if (p === '/api/alles') { await laadFilms(); return stuur(res, 200, alles(w)) }
       if (p === '/api/live') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write('retry: 4000\n\n'); luisteraars.add(res); const slag = setInterval(() => res.write(': \n\n'), 25000); req.on('close', () => { luisteraars.delete(res); clearInterval(slag) }); return }
       if (p === '/api/product') { const c = u.searchParams.get('code') || ''; return /^\d{6,14}$/.test(c) ? stuur(res, 200, await product(c)) : stuur(res, 400, { fout: 'Dit is geen streepjescode van een product.' }) }
+      if (p === '/api/kopie' && req.method === 'POST') {
+        // De versleutelde reservekopie van de app als hij te groot is voor de berichtendienst. Hier is hij niet te lezen.
+        if (!gelijk(req.headers.authorization || '', 'Bearer ' + inst.appsleutel)) return stuur(res, 404, { fout: 'Onbekend.' })
+        const nr = Number(u.searchParams.get('id')), stukken = []; let n = 0
+        if (!(nr > 1.6e9 && nr < nu() / 1000 + 86400)) return stuur(res, 400, { fout: 'Onbekend tijdstip.' })
+        for await (const c of req) { n += c.length; if (n > 4e6) { req.destroy(); return } stukken.push(c) }
+        const f = path.join(MAP, 'app-kopie.json'); fs.writeFileSync(f + '.nieuw', JSON.stringify({ id: nr, d: Buffer.concat(stukken).toString('base64') }), { mode: 0o600 }); fs.renameSync(f + '.nieuw', f)
+        return stuur(res, 200, { ok: true })
+      }
       if (p === '/api/dagboek') {
         // Alleen met de sleutel van de app, niet met een browserkoekje.
         if (!gelijk(req.headers.authorization || '', 'Bearer ' + inst.appsleutel)) return stuur(res, 404, { fout: 'Onbekend.' })

@@ -10,6 +10,7 @@ struct Mealie: Sendable {
     struct Recipe: Decodable, Identifiable, Equatable, Hashable, Sendable {
         let id, slug, name: String
         let image, totalTime, description: String?
+        var orgURL: String? = nil
         let recipeServings: Double?
         var detail: String { [totalTime, recipeServings.flatMap { $0 > 0 ? "\(Int($0)) personen" : nil }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") }
     }
@@ -52,6 +53,39 @@ struct Mealie: Sendable {
     func recipe(_ slug: String) async throws -> Full { try HTTP.decode(name, try await call("/recipes/\(HTTP.encode(slug))")) }
     /// Haalt een recept van een website. Geeft de naam in het adres terug.
     func add(_ link: String) async throws -> String { try HTTP.decode(name, try await call("/recipes/create/url", method: "POST", body: ["url": .string(link)], timeout: 90)) }
+    /// Bewaart wat je in het controlescherm aanpaste. Ingrediënten gaan alleen mee als ze veranderd zijn. Geeft het nieuwe adres terug, want dat volgt de naam.
+    @discardableResult func save(_ slug: String, _ draft: RecipeDraft, before: RecipeDraft? = nil) async throws -> String {
+        var body: [String: JSONValue] = ["name": .string(draft.name)]
+        if draft.time != before?.time { body["totalTime"] = .string(draft.time) }
+        if draft.servings != before?.servings, let n = Double(draft.servings.filter(\.isNumber)) { body["recipeServings"] = .number(n) }
+        if !draft.link.isEmpty, draft.link != before?.link { body["orgURL"] = .string(draft.link) }
+        if draft.ingredients != before?.ingredients { body["recipeIngredient"] = .array(draft.ingredients.map { .object(["note": .string($0), "quantity": .number(0)]) }) }
+        if draft.steps != before?.steps { body["recipeInstructions"] = .array(draft.steps.map { .object(["text": .string($0)]) }) }
+        let full: Full = try HTTP.decode(name, try await call("/recipes/\(HTTP.encode(slug))", method: "PATCH", body: body))
+        return full.slug
+    }
+    /// Maakt een nieuw recept uit tekst of een foto.
+    func create(_ draft: RecipeDraft, picture: Data? = nil) async throws -> String {
+        let made: String = try HTTP.decode(name, try await call("/recipes", method: "POST", body: ["name": .string(draft.name)]))
+        do {
+            let slug = try await save(made, draft)
+            if let picture { try? await setPicture(slug, picture) }
+            return slug
+        } catch { try? await remove(made); throw error }
+    }
+    func remove(_ slug: String) async throws { _ = try await call("/recipes/\(HTTP.encode(slug))", method: "DELETE") }
+    func setPicture(_ slug: String, _ jpeg: Data) async throws {
+        let mark = "homehub-\(UUID().uuidString)"
+        var body = Data("--\(mark)\r\nContent-Disposition: form-data; name=\"extension\"\r\n\r\njpg\r\n--\(mark)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"recept.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".utf8)
+        body.append(jpeg); body.append(Data("\r\n--\(mark)--\r\n".utf8))
+        _ = try await HTTP.send(name, base, "/api/recipes/\(HTTP.encode(slug))/image", method: "PUT", headers: ["Authorization": "Bearer \(key)"], body: body, type: "multipart/form-data; boundary=\(mark)", timeout: 60)
+    }
+    /// Staat dit adres al in je recepten?
+    func known(_ link: String) async -> Recipe? {
+        func plain(_ t: String) -> String { t.lowercased().replacingOccurrences(of: "^https?://(www\\.)?|[?#].*$|/$", with: "", options: .regularExpression) }
+        let list = (try? await recipes()) ?? []
+        return list.first { ($0.orgURL.map(plain) ?? "") == plain(link) }
+    }
     func menu(from: Date, days: Int, calendar: Calendar = .current) async throws -> [Meal] {
         let to = calendar.date(byAdding: .day, value: days - 1, to: from) ?? from
         let page: Page<Meal> = try HTTP.decode(name, try await call("/households/mealplans", query: [("start_date", Self.day(from)), ("end_date", Self.day(to)), ("page", "1"), ("perPage", "100")]))
