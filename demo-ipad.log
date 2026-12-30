@@ -1,0 +1,24 @@
+== 40-ipad-opwarmen
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 41-ipad-start
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 42-ipad-docker
+== 43-ipad-documenten
+== 44-ipad-deurbel
+== 45-ipad-media
+== 46-ipad-rooster
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 47-ipad-kijk
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
