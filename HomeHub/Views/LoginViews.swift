@@ -16,6 +16,30 @@ extension View {
     }
 }
 
+/// Vraagt na zelf inloggen of de app het voortaan mag doen.
+private struct OffersLogin: ViewModifier {
+    @Bindable var controller: WebController
+    let site, title: String
+    @Environment(ServicesStore.self) private var services
+    @Environment(ServerStore.self) private var store
+    private static let neverKey = "neverSaveLogin"
+    private var never: [String] { UserDefaults.standard.stringArray(forKey: Self.neverKey) ?? [] }
+    /// Alleen voor je eigen apps en Unraid.
+    private var isOwn: Bool { site == SiteLogin.unraid || store.webApps.contains { $0.name == site } }
+    private var isOpen: Bool { controller.offer.map { $0 != services.logins[site] && isOwn && !never.contains(site) } ?? false }
+    func body(content: Content) -> some View {
+        content.alert(services.logins[site] == nil ? "Gebruikersnaam en wachtwoord bewaren?" : "Wachtwoord bijwerken?", isPresented: Binding(get: { isOpen }, set: { if !$0 { controller.offer = nil } }), presenting: controller.offer) { login in
+            Button(services.logins[site] == nil ? "Bewaar" : "Werk bij") {
+                if services.saveLogin(login, for: site) { controller.login = login } else { store.show("Bewaren", SaveFailed()) }
+            }
+            Button("Niet nu", role: .cancel) {}
+            Button("Nooit voor \(title)") { UserDefaults.standard.set(never + [site], forKey: Self.neverKey) }
+        } message: { _ in Text("HomeHub logt dan voortaan vanzelf in bij \(title). Het wachtwoord staat veilig in de sleutelhanger van je iPhone.") }
+    }
+    private struct SaveFailed: LocalizedError { var errorDescription: String? { "Bewaren in de sleutelhanger lukte niet." } }
+}
+extension View { func offersLogin(_ controller: WebController, site: String, title: String) -> some View { modifier(OffersLogin(controller: controller, site: site, title: title)) } }
+
 /// Verschijnt boven een webpagina die om een login vraagt.
 struct LoginBanner: View {
     let controller: WebController

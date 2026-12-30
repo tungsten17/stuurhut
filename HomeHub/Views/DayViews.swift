@@ -374,11 +374,14 @@ struct LetterView: View {
     }
 }
 struct SentSection: View {
+    @AppStorage(ParcelNotes.key) private var notesText = ""
+    @State private var renaming: ParcelName?
+    @Environment(ServicesStore.self) private var services
     @Environment(HomeStatus.self) private var status
     @Environment(\.openURL) private var openURL
     @State private var showsDone = false
     var body: some View {
-        let all = Sent.all(status.states), open = all.filter { !$0.isDelivered }, done = all.filter(\.isDelivered)
+        let all = ParcelNotes.read(notesText).apply(Sent.all(status.states)), open = all.filter { !$0.isDelivered }, done = all.filter(\.isDelivered)
         if !all.isEmpty {
             CardSection("Verstuurd en retour") {
                 ForEach(showsDone ? all : open) { p in
@@ -391,7 +394,11 @@ struct SentSection: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .contextMenu { Button("Kopieer code", systemImage: "doc.on.doc") { UIPasteboard.general.string = p.id } }
+                    .contextMenu {
+                        Button("Wijzig naam", systemImage: "pencil") { renaming = ParcelName(id: p.id, name: p.receiver) }
+                        Button("Kopieer code", systemImage: "doc.on.doc") { UIPasteboard.general.string = p.id }
+                        Button("Niet meer volgen", systemImage: "eye.slash", role: .destructive) { var n = ParcelNotes.read(notesText); n.hide(p.id, p.receiver, p.carrier); withAnimation { status.change(n, services) } }
+                    }
                 }
                 if !done.isEmpty { Button(showsDone ? "Verberg wat is aangekomen" : done.count == 1 ? "Toon 1 dat is aangekomen" : "Toon \(done.count) die zijn aangekomen") { withAnimation { showsDone.toggle() } }.foregroundStyle(Theme.tint) }
             }

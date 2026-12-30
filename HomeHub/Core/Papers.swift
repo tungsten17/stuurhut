@@ -170,3 +170,95 @@ enum ExplainLog {
         """
     }
 }
+
+// MARK: Eigen namen en verborgen pakketten
+
+/// Wat jij over een pakket hebt ingesteld: een eigen naam, of dat je het niet meer wilt zien.
+struct ParcelNotes: Codable, Equatable, Sendable {
+    struct Hidden: Codable, Equatable, Identifiable, Sendable { let id, title, carrier: String; let date: Date }
+    static let key = "parcelNotes"
+    var names: [String: String] = [:]
+    var hidden: [Hidden] = []
+
+    static func read(_ text: String) -> ParcelNotes { (try? JSONDecoder().decode(ParcelNotes.self, from: Data(text.utf8))) ?? ParcelNotes() }
+    var text: String {
+        let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+    func isHidden(_ id: String) -> Bool { hidden.contains { $0.id == id } }
+    mutating func rename(_ id: String, _ name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        names[id] = clean.isEmpty ? nil : clean
+        // Oude namen opruimen is niet nodig, maar honderden bewaren ook niet.
+        if names.count > 300, let old = names.keys.filter({ $0 != id }).sorted().first { names[old] = nil }
+    }
+    mutating func hide(_ id: String, _ title: String, _ carrier: String, now: Date = Date()) {
+        guard !isHidden(id) else { return }
+        hidden.insert(Hidden(id: id, title: title, carrier: carrier, date: now), at: 0)
+        hidden = Array(hidden.prefix(100))
+    }
+    mutating func show(_ id: String) { hidden.removeAll { $0.id == id } }
+
+    /// De pakketten zoals jij ze wilt zien.
+    func apply(_ all: [Parcel]) -> [Parcel] {
+        all.filter { !isHidden($0.id) }.map { p in
+            guard let name = names[p.id], name != p.title else { return p }
+            var p = p; p.original = p.title; p.title = name; return p
+        }
+    }
+    func apply(_ all: [Sent]) -> [Sent] {
+        all.filter { !isHidden($0.id) }.map { p in names[p.id].map { name in Sent(id: p.id, carrier: p.carrier, receiver: name, status: p.status, isReturn: p.isReturn, isDelivered: p.isDelivered, deliveredAt: p.deliveredAt, link: p.link) } ?? p }
+    }
+    /// Voor Home Assistant: de nieuwste verborgen codes, zolang ze in 250 tekens passen.
+    var codes: String {
+        var text = ""
+        for h in hidden { let next = text.isEmpty ? h.id : text + "," + h.id; if next.count > 250 { break }; text = next }
+        return text
+    }
+}
+
+// MARK: Lijkende documenten
+
+struct LookAlike: Identifiable, Equatable, Sendable {
+    let first, second: PaperlessDocument
+    /// Van 0 tot 1: hoeveel woorden hetzelfde zijn.
+    let score: Double
+    var id: String { "\(first.id)-\(second.id)" }
+    static let keptKey = "keptLookAlikes"
+}
+extension Duplicates {
+    static func words(_ text: String) -> Set<String> { Set(text.lowercased().split { !($0.isLetter || $0.isNumber) }.filter { $0.count > 1 }.map(String.init)) }
+    static func score(_ a: Set<String>, _ b: Set<String>) -> Double {
+        guard a.count >= 12, b.count >= 12 else { return 0 }
+        // Scheelt het aantal woorden al te veel, dan hoeft de vergelijking niet.
+        guard Double(min(a.count, b.count)) / Double(max(a.count, b.count)) > 0.6 else { return 0 }
+        let same = Double(a.intersection(b).count)
+        return same / (Double(a.count + b.count) - same)
+    }
+    /// Documenten die sterk op elkaar lijken, maar niet precies gelijk zijn. Wat je al hebt goedgekeurd, blijft weg.
+    static func alike(_ documents: [PaperlessDocument], _ texts: [Int: String], kept: Set<String> = []) -> [LookAlike] {
+        let all = documents.sorted { ($0.added ?? "", $0.id) < ($1.added ?? "", $1.id) }.compactMap { d in texts[d.id].map { (d, normal($0), words($0)) } }
+        var found: [LookAlike] = []
+        for i in all.indices {
+            for j in all.indices where j > i && all[i].1 != all[j].1 {
+                let value = score(all[i].2, all[j].2), titles = !all[i].0.title.isEmpty && all[i].0.title.lowercased() == all[j].0.title.lowercased() && all[i].0.day == all[j].0.day
+                guard value >= 0.8 || (titles && value >= 0.45) else { continue }
+                let pair = LookAlike(first: all[i].0, second: all[j].0, score: value)
+                if !kept.contains(pair.id) { found.append(pair) }
+            }
+        }
+        return found.sorted { ($0.score, $1.id) > ($1.score, $0.id) }
+    }
+    /// De woorden die maar in één van de twee staan, in leesvolgorde.
+    static func differences(_ a: String, _ b: String) -> (onlyFirst: [String], onlySecond: [String]) {
+        func list(_ text: String, without other: Set<String>) -> [String] {
+            var seen = Set<String>()
+            return text.split(whereSeparator: \.isWhitespace).map(String.init).filter { w in
+                let key = w.lowercased().filter { $0.isLetter || $0.isNumber }
+                return key.count > 1 && !other.contains(key) && seen.insert(key).inserted
+            }
+        }
+        func keys(_ text: String) -> Set<String> { Set(text.split(whereSeparator: \.isWhitespace).map { $0.lowercased().filter { $0.isLetter || $0.isNumber } }) }
+        return (list(a, without: keys(b)), list(b, without: keys(a)))
+    }
+}

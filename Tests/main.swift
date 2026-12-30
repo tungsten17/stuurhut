@@ -389,5 +389,21 @@ if let url = env["QBT_URL"].flatMap(URL.init(string:)), let secret = env["QBT_SE
     _ = try await q.categories(); check(true, "qBittorrent categorieën")
     do { _ = try await QBittorrent(base: url, user: "admin", secret: "fout").torrents(); check(false, "qBittorrent fout wachtwoord") } catch let e as ServiceError { check(e == .unauthorized("qBittorrent"), "qBittorrent fout wachtwoord") }
 }
+do {
+    var n = ParcelNotes()
+    n.rename("3S1", " Lamp "); n.hide("3S2", "Boeken", "PostNL"); n.hide("3S2", "Boeken", "PostNL")
+    func parcel(_ id: String) -> Parcel { Parcel(id: id, carrier: "PostNL", title: "Winkel", status: "Onderweg", isDelivered: false, needsPickup: false, from: nil, to: nil, deliveredAt: nil) }
+    let list = n.apply([parcel("3S1"), parcel("3S2"), parcel("3S3")])
+    check(list.map(\.title) == ["Lamp", "Winkel"] && list[0].original == "Winkel", "pakketten: eigen naam en verborgen")
+    check(ParcelNotes.read(n.text) == n && n.codes == "3S2" && ParcelNotes.read("onzin") == ParcelNotes(), "pakketten: bewaren")
+    n.rename("3S1", ""); n.show("3S2")
+    check(n == ParcelNotes(), "pakketten: terugzetten")
+    for i in 0..<60 { n.hide("CODE\(1000 + i)", "x", "y") }
+    check(n.codes.count <= 250 && n.codes.hasPrefix("CODE1059"), "pakketten: codes passen in Home Assistant")
+    let a = "Factuur van de winkel voor een nieuwe lamp met snoer en stekker, bedrag 120 euro, betaald op maandag in januari", b = a.replacingOccurrences(of: "120", with: "135")
+    let same = Duplicates.score(Duplicates.words(a), Duplicates.words(b)), diff = Duplicates.differences(a, b)
+    check(same > 0.8 && same < 1 && diff.onlyFirst == ["120"] && diff.onlySecond == ["135"], "documenten: lijkt op elkaar")
+    check(Duplicates.score(Duplicates.words(a), Duplicates.words("Handleiding voor het schoonmaken van een vaatwasser met een filter en twee sproeiarmen onderin de machine")) < 0.3, "documenten: lijkt niet")
+}
 print(failed == 0 ? "Alles goed" : "\(failed) fouten")
 exit(failed == 0 ? 0 : 1)

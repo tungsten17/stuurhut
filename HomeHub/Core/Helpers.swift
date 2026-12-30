@@ -217,6 +217,26 @@ enum LoginScript {
         })(\(login.map { "[\(GUIScript.literal($0.user)), \(GUIScript.literal($0.password))]" } ?? "null"), \(GUIScript.literal(origin(site))))
         """
     }
+    /// Kijkt mee als je zelf inlogt, zodat de app daarna kan vragen of hij het moet bewaren.
+    static let watch = """
+    (function(){
+      if (window.homehubWatch) return; window.homehubWatch = true;
+      var seen = function(e){ return !e.disabled && e.getClientRects().length > 0; };
+      var read = function(){
+        var pw = Array.prototype.slice.call(document.querySelectorAll('input[type=password]')).filter(seen);
+        if (pw.length !== 1 || !pw[0].value || pw[0].autocomplete === 'new-password') return;
+        var box = pw[0].form || document.body;
+        var names = Array.prototype.slice.call(box.querySelectorAll('input[type=text],input[type=email],input:not([type])')).filter(seen);
+        if (names.length > 1) return;
+        window.webkit.messageHandlers.homehubLogin.postMessage({user: names[0] ? names[0].value : '', password: pw[0].value});
+      };
+      document.addEventListener('submit', read, true);
+      document.addEventListener('keydown', function(e){ if (e.key === 'Enter') read(); }, true);
+      document.addEventListener('click', function(e){ if (e.target.closest && e.target.closest('button,input[type=submit],[role=button]')) read(); }, true);
+    })();
+    """
+    /// Staat er nog een wachtwoordveld in beeld? Dan is het inloggen niet gelukt.
+    static let asksPassword = "Array.prototype.slice.call(document.querySelectorAll('input[type=password]')).some(function(e){ return e.getClientRects().length > 0; })"
     /// Zoals de browser het adres van een site schrijft: zonder pad en zonder standaardpoort.
     static func origin(_ url: URL) -> String {
         let scheme = url.scheme?.lowercased() ?? "http", host = url.host?.lowercased() ?? ""

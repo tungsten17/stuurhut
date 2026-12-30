@@ -21,7 +21,7 @@ final class SettingsBackup {
         }
     }
     private struct File: Codable { let version, rounds: Int; let salt, box: Data; let updated: Date; let device: String }
-    private struct Content: Codable { var settings: [String: Data]; var secrets: [String: String] }
+    private struct Content: Codable { var settings: [String: Data]; var secrets: [String: String]; var known: [String]? }
 
     nonisolated static let filename = "HomeHub reservekopie.homehub"
     private static let passwordAccount = "backupPassword", oldKey = "backupBookmark", onKey = "backupServer", sentKey = "backupSent", stampKey = "backupStamp", hashKey = "backupHash"
@@ -29,6 +29,9 @@ final class SettingsBackup {
     private static let settings = ["server", "customLinks", "qbittorrentUser", "calibreUser", "homeAssistant", "sitesWithLogin", "haDashboard", "startLayout", "documentGrouping", "documentGrid", "hiddenCameras",
                                    "showUnraidMenu", "unraidPages", Theme.presetKey, Theme.ownKey, Theme.modeKey, MenuLayout.key, QuickControls.key, "ownerName", "bellCamera", AppLock.extraKey,
                                    "energyPrice", "allOffKeep", "announceSpeaker", OwnParcels.key, OwnParcels.postcodeKey, PinnedPapers.favoritesKey, Wish.key, "dockerGroups", "letterName", "letterAddress", "letterPlace", "parcelArchive", "expiryDismissed", Regular.key, "ahList", "tvApps"]
+        + added
+    /// Wat er sinds 5.3 bij kwam. Een oudere kopie kent deze niet; dan blijft staan wat je nu hebt.
+    private static let added = ["faceIDLock", "alarmsOnlyUrgent", "reminderPlace", "remoteTarget", "recentSearches", "doorSeen", "movieNight", ParcelNotes.key, LookAlike.keptKey, PinnedPapers.offlineKey, "neverSaveLogin"] + NewSettings.keys
     private static let rounds = 400_000
 
     private(set) var lastSaved = UserDefaults.standard.object(forKey: stampKey) as? Date
@@ -139,7 +142,7 @@ final class SettingsBackup {
 
     private static func collect() -> Content {
         let d = UserDefaults.standard
-        var content = Content(settings: [:], secrets: [:])
+        var content = Content(settings: [:], secrets: [:], known: settings)
         for key in settings { if let value = d.object(forKey: key), let data = try? PropertyListSerialization.data(fromPropertyList: [value], format: .binary, options: 0) { content.settings[key] = data } }
         var accounts = ["apiKey"] + Service.allCases.map { "service.\($0.rawValue)" }
         accounts += (d.stringArray(forKey: "sitesWithLogin") ?? []).map { "login.\($0)" }
@@ -156,7 +159,7 @@ final class SettingsBackup {
         let d = UserDefaults.standard
         for site in d.stringArray(forKey: "sitesWithLogin") ?? [] where content.secrets["login.\(site)"] == nil { Keychain.write(nil, account: "login.\(site)") }
         for key in Self.settings {
-            if let data = content.settings[key], let value = (try? PropertyListSerialization.propertyList(from: data, format: nil) as? [Any])?.first { d.set(value, forKey: key) } else { d.removeObject(forKey: key) }
+            if let data = content.settings[key], let value = (try? PropertyListSerialization.propertyList(from: data, format: nil) as? [Any])?.first { d.set(value, forKey: key) } else if content.known?.contains(key) ?? !Self.added.contains(key) { d.removeObject(forKey: key) }
         }
         for account in ["apiKey"] + Service.allCases.map({ "service.\($0.rawValue)" }) where content.secrets[account] == nil { Keychain.write(nil, account: account) }
         for (account, value) in content.secrets { Keychain.write(value, account: account) }

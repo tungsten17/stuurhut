@@ -10,7 +10,11 @@ struct ParcelsView: View {
     @State private var isAdding = false
     @State private var pickup: Parcel?
     @State private var showsArchive = false
+    @State private var showsHidden = false
+    @State private var renaming: ParcelName?
     @AppStorage(OwnParcels.key) private var ownText = ""
+    @AppStorage(ParcelNotes.key) private var notesText = ""
+    private var notes: ParcelNotes { .read(notesText) }
     private var own: [OwnParcel] { OwnParcel.load(ownText) }
     private var open: Int { own.count + status.parcelGroups.filter { $0.title != "Bezorgd" }.reduce(0) { $0 + $1.parcels.count } }
 
@@ -28,22 +32,20 @@ struct ParcelsView: View {
                 ForEach(status.parcelGroups) { group in
                     CardSection(group.title) {
                         ForEach(group.parcels) { p in
-                            if p.needsPickup || p.status == "Klaar om op te halen" {
-                                Button { pickup = p } label: { HStack(spacing: 8) { ParcelRow(parcel: p); Image(systemName: "barcode").font(.title3).foregroundStyle(Theme.tint) } }.accessibilityHint("Toont de barcode groot in beeld")
-                                    .contextMenu { if let link = p.link { Button("Volg op de site", systemImage: "safari") { openURL(link) } } }
-                            } else if let link = p.link {
-                                Button { openURL(link) } label: { HStack(spacing: 8) { ParcelRow(parcel: p); Image(systemName: "arrow.up.forward").font(.footnote.weight(.bold)).foregroundStyle(Theme.tint) } }
-                                    .accessibilityHint("Opent het volgen op de site van \(p.carrier)")
-                                    .contextMenu {
-                                        Button("Volg op de site", systemImage: "safari") { openURL(link) }
-                                        Button("Kopieer barcode", systemImage: "doc.on.doc") { UIPasteboard.general.string = p.id }
-                                    }
-                            } else { ParcelRow(parcel: p) }
+                            Button {
+                                if p.needsPickup || p.status == "Klaar om op te halen" { pickup = p } else if let link = p.link { openURL(link) }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    ParcelRow(parcel: p)
+                                    if p.needsPickup || p.status == "Klaar om op te halen" { Image(systemName: "barcode").font(.title3).foregroundStyle(Theme.tint) } else if p.link != nil { Image(systemName: "arrow.up.forward").font(.footnote.weight(.bold)).foregroundStyle(Theme.tint) }
+                                    ParcelMenu(id: p.id, title: p.title, carrier: p.carrier, link: p.link) { renaming = $0 }
+                                }
+                            }
                         }
                     }
                 }
                 if !own.isEmpty {
-                    CardSection("Zelf toegevoegd", footer: "Tik om te volgen op de site van de bezorger. Houd vast om af te ronden.") {
+                    CardSection("Zelf toegevoegd", footer: "Tik om te volgen op de site van de bezorger. Houd vast om af te ronden, een naam te geven of te verwijderen.") {
                         ForEach(own) { p in
                             Button { if let link = p.link { openURL(link) } } label: {
                                 HStack(spacing: 13) {
@@ -57,6 +59,7 @@ struct ParcelsView: View {
                             }
                             .contextMenu {
                                 Button("Is bezorgd", systemImage: "checkmark") { finish(p, delivered: true) }
+                                Button("Wijzig naam", systemImage: "pencil") { renaming = ParcelName(id: p.code, name: p.name, isOwn: true) }
                                 Button("Kopieer code", systemImage: "doc.on.doc") { UIPasteboard.general.string = p.code }
                                 Button("Verwijder", systemImage: "trash", role: .destructive) { finish(p, delivered: false) }
                             }
@@ -65,9 +68,14 @@ struct ParcelsView: View {
                 }
                 MailSection()
                 SentSection()
-                CardSection { Button { showsArchive = true } label: { RowLabel("Bezorgde pakketten", systemImage: "archivebox") } }
+                CardSection {
+                    Button { showsArchive = true } label: { RowLabel("Bezorgde pakketten", systemImage: "archivebox") }
+                    if !notes.hidden.isEmpty { Button { showsHidden = true } label: { RowLabel("Verborgen pakketten", systemImage: "eye.slash", value: "\(notes.hidden.count)") } }
+                }
             }
             .navigationDestination(isPresented: $showsArchive) { ParcelArchiveView() }
+            .navigationDestination(isPresented: $showsHidden) { HiddenParcelsView() }
+            .renameParcel($renaming)
             .sheet(isPresented: $isAdding) { NavigationStack { AddParcelView() }.lockable() }
             .fullScreenCover(item: $pickup) { PickupView(parcel: $0) }
             .refreshable { await refresh() }

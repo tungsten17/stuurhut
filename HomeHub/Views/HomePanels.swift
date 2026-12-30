@@ -112,11 +112,20 @@ final class HomeStatus {
     }
     private func show(_ fresh: [HAState]) {
         states = fresh
-        let all = Parcel.all(in: fresh, history: true), now = Parcel.all(in: fresh), groups = ParcelGroup.groups(all)
+        let notes = ParcelNotes.read(UserDefaults.standard.string(forKey: ParcelNotes.key) ?? "")
+        let all = notes.apply(Parcel.all(in: fresh, history: true)), now = notes.apply(Parcel.all(in: fresh)), groups = ParcelGroup.groups(all)
         if now != parcels { parcels = now }
         if groups != parcelGroups { parcelGroups = groups }
         let old = ParcelArchive.load(), merged = PastParcel.merge(old, all)
         if merged.count != old.count { ParcelArchive.save(merged) }
+    }
+
+    /// Een eigen naam of verbergen werkt meteen door, ook op de tablet en in de meldingen.
+    func change(_ notes: ParcelNotes, _ services: ServicesStore) {
+        UserDefaults.standard.set(notes.text, forKey: ParcelNotes.key)
+        show(states)
+        guard states.contains(where: { $0.id == "input_text.homehub_verborgen_pakketten" }) else { return }
+        Task { try? await services.homeAssistant?.service("input_text", "set_value", data: ["entity_id": .string("input_text.homehub_verborgen_pakketten"), "value": .string(notes.codes)]) }
     }
 
     // MARK: Voordeur

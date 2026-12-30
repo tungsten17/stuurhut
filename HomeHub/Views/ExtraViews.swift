@@ -493,7 +493,7 @@ struct BellPhotoView: View {
     @State private var image: UIImage?
     var body: some View {
         NavigationStack {
-            ZStack { Color.black.ignoresSafeArea(); if let image { Image(uiImage: image).resizable().scaledToFit() } else { ProgressView().tint(.white) } }
+            ZStack { Color.black.ignoresSafeArea(); if let image { ZoomView(image: image, background: .black).ignoresSafeArea(edges: .bottom) } else { ProgressView().tint(.white) } }
                 .navigationTitle(photo.date.dayAndClock).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Sluit") { dismiss() } }

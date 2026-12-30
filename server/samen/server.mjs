@@ -1,0 +1,449 @@
+// Samen: klusjes, films kiezen, uitjes, aftellen en spelletjes voor twee, op je eigen server.
+// Sleutels staan in instellingen.json op de server en komen nooit in de webpagina of de app terecht.
+import http from 'node:http'
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { zaken } from './moordspel.mjs'
+import { ideeen } from './ideeen.mjs'
+
+const MAP = process.env.DATA || '/data', POORT = Number(process.env.POORT || 8377), HIER = import.meta.dirname
+const inst = JSON.parse(fs.readFileSync(path.join(MAP, 'instellingen.json'), 'utf8'))
+const TEST = process.env.TEST === '1'
+const nu = () => TEST && globalThis.klok ? globalThis.klok : Date.now()
+const TZ = 'Europe/Amsterdam'
+const delen = (t = nu()) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(t)).map(p => [p.type, p.value]))
+export const dag = (t = nu()) => { const d = delen(t); return `${d.year}-${d.month}-${d.day}` }
+const minuut = (t = nu()) => { const d = delen(t); return Number(d.hour) * 60 + Number(d.minute) }
+/// 1 = maandag, 7 = zondag
+const weekdag = d => new Date(d + 'T12:00:00Z').getUTCDay() || 7
+const plus = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10)
+const verschil = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 864e5)
+const maandag = d => plus(d, 1 - weekdag(d))
+const id = () => crypto.randomBytes(6).toString('hex')
+
+// MARK: Bewaren
+
+const BESTAND = path.join(MAP, 'stand.json')
+const leeg = () => ({
+  klusjes: [
+    { id: 'kattenbak', naam: 'Kattenbak verschonen', icoon: '🐈', soort: 'dagen', dagen: [2, 6], uur: 19, punten: 3 },
+    { id: 'fontein', naam: 'Drinkfontein schoonmaken', icoon: '💧', soort: 'weekend', uur: 11, punten: 2 },
+    { id: 'dweilen', naam: 'Dweilen', icoon: '🧽', soort: 'vrij', elke: 7, uur: 11, punten: 4 },
+  ],
+  gedaan: [], uitstel: {}, gemeld: {}, uitjes: [], aftellen: [], swipes: {}, matches: [], stappen: { m: {}, a: {} }, reis: null, vrij: [], bezet: [],
+  raden: [{ id: 'afwas', naam: 'Wie doet de afwas?', opties: [inst.namen?.m || 'M', inst.namen?.a || 'A'] }, { id: 'eten', naam: 'Wat eten we?', opties: ['Pasta', 'Rijst', 'Soep', 'Ovenschotel', 'Wraps', 'Restjes'] }, { id: 'film', naam: 'Welke film?', soort: 'films', opties: [] }],
+  gedraaid: {}, daden: [], prijs: {}, spel: null, uitslagen: [], briefjes: [], maaltijden: [],
+})
+let stand
+try { stand = { ...leeg(), ...JSON.parse(fs.readFileSync(BESTAND, 'utf8')) } } catch { stand = leeg() }
+let wacht
+function bewaar() {
+  clearTimeout(wacht)
+  wacht = setTimeout(schrijf, TEST ? 0 : 400)
+  for (const r of luisteraars) r.write('data: nieuw\n\n')
+}
+function schrijf() {
+  fs.writeFileSync(BESTAND + '.nieuw', JSON.stringify(stand), { mode: 0o600 }); fs.renameSync(BESTAND + '.nieuw', BESTAND)
+  const kopie = path.join(MAP, 'kopie'), vandaag = path.join(kopie, `stand-${dag()}.json`)
+  if (!fs.existsSync(vandaag)) { fs.mkdirSync(kopie, { recursive: true }); fs.copyFileSync(BESTAND, vandaag); for (const oud of fs.readdirSync(kopie).sort().slice(0, -14)) fs.rmSync(path.join(kopie, oud)) }
+}
+const luisteraars = new Set()
+
+// MARK: Klusjes
+
+/// De dag waarop een klusje aan de beurt is, gezien vanaf vandaag. Een gemiste beurt blijft staan tot hij gedaan is.
+export function beurt(k, vandaag, s = stand) {
+  const laatst = s.gedaan.filter(g => g.klus === k.id).map(g => dag(g.op)).sort().at(-1)
+  if (k.soort === 'dagen') {
+    // De laatste vaste dag tot en met vandaag die nog niet is gedaan, en anders de volgende.
+    for (let i = 0; i < 7; i++) { const d = plus(vandaag, -i); if (k.dagen.includes(weekdag(d))) { if (!laatst ? i === 0 : laatst < d) return d; break } }
+    for (let i = 1; i <= 7; i++) { const d = plus(vandaag, i); if (k.dagen.includes(weekdag(d))) return d }
+  }
+  if (k.soort === 'weekend') {
+    const zat = plus(maandag(vandaag), 5)
+    if (vandaag >= zat) return laatst && laatst >= zat ? plus(zat, 7) : zat
+    return zat
+  }
+  const elke = k.elke || 7, vanaf = laatst ? plus(laatst, elke) : vandaag
+  if (k.soort !== 'vrij') return vanaf
+  // Een vrije dag volgens het rooster; weet de app dat niet, dan de zaterdag.
+  const start = vanaf > vandaag ? vanaf : vandaag
+  const vrij = (s.vrij || []).filter(d => d >= start && d <= plus(start, 6)).sort()[0]
+  if (vrij) return vrij
+  if ((s.bezet || []).length && weekdag(start) < 6) { for (let i = 0; i < 7; i++) { const d = plus(start, i); if (!s.bezet.includes(d)) return d } }
+  for (let i = 0; i < 7; i++) { const d = plus(start, i); if (weekdag(d) === 6) return d }
+}
+function klusjes(vandaag = dag()) {
+  return stand.klusjes.map(k => {
+    const op = beurt(k, vandaag), uit = stand.uitstel[k.id], laatst = stand.gedaan.filter(g => g.klus === k.id).sort((a, b) => b.op - a.op)[0]
+    const dan = uit && uit > vandaag && op <= vandaag ? uit : op
+    return { ...k, op: dan, nu: dan <= vandaag, telaat: dan < vandaag ? verschil(dan, vandaag) : 0, laatst: laatst ? { wie: laatst.wie, op: laatst.op } : null }
+  }).sort((a, b) => a.op.localeCompare(b.op))
+}
+function klaar(klus, wie) {
+  const k = stand.klusjes.find(k => k.id === klus)
+  if (!k) return false
+  // Twee keer tikken telt één keer.
+  if (stand.gedaan.some(g => g.klus === klus && nu() - g.op < 60 * 60e3)) return true
+  stand.gedaan.push({ id: id(), klus, naam: k.naam, wie, op: nu(), punten: k.punten || 1 })
+  stand.gedaan = stand.gedaan.slice(-1500)
+  delete stand.uitstel[klus]
+  bewaar(); return true
+}
+
+// MARK: Tegen elkaar
+
+const STAP = 2000 // zoveel stappen is één punt
+function week(van = maandag(dag())) {
+  const tot = plus(van, 7), uit = {}
+  for (const w of ['m', 'a']) {
+    const klus = stand.gedaan.filter(g => g.wie === w && dag(g.op) >= van && dag(g.op) < tot), stappen = Object.entries(stand.stappen[w] || {}).filter(([d]) => d >= van && d < tot).reduce((n, [, v]) => n + v, 0)
+    uit[w] = { klusjes: klus.length, stappen, punten: klus.reduce((n, g) => n + (g.punten || 1), 0) + Math.floor(stappen / STAP) }
+  }
+  return { van, ...uit, winnaar: uit.m.punten === uit.a.punten ? null : uit.m.punten > uit.a.punten ? 'm' : 'a' }
+}
+function wedstrijd() {
+  const deze = week(), vorige = week(plus(deze.van, -7))
+  return { deze, vorige, kiezer: vorige.winnaar }
+}
+
+// MARK: Films
+
+let films = [], filmsOp = 0
+const jelly = p => fetch(inst.jellyfin.adres + p, { headers: { Authorization: `MediaBrowser Token="${inst.jellyfin.sleutel}"` }, signal: AbortSignal.timeout(15000) })
+async function laadFilms() {
+  if (nu() - filmsOp < 30 * 60e3 && films.length) return films
+  const lijst = []
+  try {
+    const gebruiker = (await (await jelly('/Users')).json())[0]?.Id
+    const r = await (await jelly(`/Items?Recursive=true&IncludeItemTypes=Movie&Fields=Genres,Overview&Limit=500${gebruiker ? `&userId=${gebruiker}&IsPlayed=false` : ''}`)).json()
+    for (const f of r.Items || []) lijst.push({ id: 'j' + f.Id, titel: f.Name, jaar: f.ProductionYear, tekst: (f.Overview || '').slice(0, 400), soort: (f.Genres || []).slice(0, 3), duur: Math.round((f.RunTimeTicks || 0) / 6e8), cijfer: f.CommunityRating ? Math.round(f.CommunityRating * 10) / 10 : null, thuis: true })
+  } catch (e) { console.log('Jellyfin:', e.message) }
+  try {
+    for (const n of [1, 2]) {
+      const r = await (await fetch(`${inst.seerr.adres}/api/v1/discover/movies?page=${n}&language=nl`, { headers: { 'X-Api-Key': inst.seerr.sleutel }, signal: AbortSignal.timeout(15000) })).json()
+      for (const f of r.results || []) if (f.posterPath && !f.adult && !lijst.some(l => l.titel === f.title)) lijst.push({ id: 't' + f.id, titel: f.title, jaar: Number((f.releaseDate || '').slice(0, 4)) || null, tekst: (f.overview || '').slice(0, 400), soort: [], cijfer: f.voteAverage ? Math.round(f.voteAverage * 10) / 10 : null, poster: f.posterPath, thuis: false })
+    }
+  } catch (e) { console.log('Seerr:', e.message) }
+  if (lijst.length) { films = lijst; filmsOp = nu() }
+  return films
+}
+function volgende(wie) {
+  const open = films.filter(f => stand.swipes[f.id]?.[wie] === undefined)
+  // Wat de ander al leuk vond komt eerst, zodat een match snel komt. Daarna films die thuis klaarstaan.
+  const ander = wie === 'm' ? 'a' : 'm', gewicht = f => (stand.swipes[f.id]?.[ander] === 1 ? 0 : 2) + (f.thuis ? 0 : 1)
+  return open.map((f, i) => [gewicht(f), i, f]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 20).map(x => x[2])
+}
+
+// MARK: Uitjes
+
+let weer = { op: 0, dagen: {} }
+async function laadWeer() {
+  if (!inst.plek || nu() - weer.op < 3 * 36e5) return weer.dagen
+  try {
+    const r = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${inst.plek.lat}&longitude=${inst.plek.lon}&daily=weather_code,temperature_2m_max,precipitation_probability_max&timezone=Europe%2FAmsterdam&forecast_days=14`, { signal: AbortSignal.timeout(12000) })).json()
+    weer = { op: nu(), dagen: Object.fromEntries(r.daily.time.map((d, i) => [d, { max: Math.round(r.daily.temperature_2m_max[i]), regen: r.daily.precipitation_probability_max[i] ?? 0, code: r.daily.weather_code[i] }])) }
+  } catch (e) { console.log('Weer:', e.message) }
+  return weer.dagen
+}
+export function verras(vandaag, dagen, s, gooi = Math.random) {
+  const kan = []
+  for (let i = 0; i < 14; i++) { const d = plus(vandaag, i); if (s.vrij?.length ? s.vrij.includes(d) : weekdag(d) > 5) kan.push(d) }
+  if (!kan.length) kan.push(plus(vandaag, 6 - Math.min(weekdag(vandaag), 6)))
+  const op = kan[Math.floor(gooi() * Math.min(kan.length, 4))], w = dagen[op], nat = w ? w.regen >= 50 : false, koud = w ? w.max < 6 : false
+  const eigen = s.uitjes.filter(u => !u.geweest).map(u => ({ titel: u.naam, tekst: u.notitie || 'Van jullie eigen lijst.', binnen: u.binnen, uitje: u.id, link: u.link }))
+  const past = l => l.filter(x => x.binnen === undefined || (nat || koud ? x.binnen : true))
+  const lijst = eigen.length && gooi() < 0.6 && past(eigen).length ? past(eigen) : past(ideeen)
+  const k = lijst[Math.floor(gooi() * lijst.length)]
+  return { op, weer: w || null, titel: k.titel, tekst: k.tekst, uitje: k.uitje || null, link: k.link || null, tip: nat ? 'Neem een paraplu mee, of ga vroeg naar binnen.' : koud ? 'Muts op, en onderweg iets warms.' : w && w.max >= 25 ? 'Water mee en smeren.' : 'Gewoon gaan. Wat kan er misgaan.' }
+}
+
+// MARK: Naar Home Assistant
+
+async function meld(bericht) {
+  if (!inst.meldpunt) return
+  if (TEST) { (globalThis.verstuurd ??= []).push(bericht); return }
+  try { await fetch(inst.meldpunt, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bericht), signal: AbortSignal.timeout(10000) }) } catch (e) { console.log('Melding:', e.message) }
+}
+const naam = w => inst.namen?.[w] || (w === 'm' ? 'M' : 'A')
+
+const grap = {
+  kattenbak: ['De katten hebben een klacht ingediend.', 'Je ruikt het of je ruikt het niet. Vandaag is het zaterdag of dinsdag, dus je ruikt het.', 'Vrijwilligers gezocht. Er is er maar één komen opdagen: jij.'],
+  fontein: ['De katten drinken uit een fontein. Jij uit de kraan. Toch moet jij hem schoonmaken.', 'Vers water, schone fontein, tevreden directie.'],
+  dweilen: ['Je bent vrij. Dat dacht de vloer ook.', 'De vloer vraagt nergens om. Hij kijkt alleen maar.'],
+}
+const kies = (lijst, d = dag()) => lijst[[...d].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % lijst.length]
+
+/// Eén keer per minuut: is er iets te melden?
+export async function tik() {
+  const vandaag = dag(), m = minuut()
+  for (const k of klusjes(vandaag)) {
+    // Pas op de afgesproken tijd, één keer per dag, en nooit in de nacht.
+    if (!k.nu || m < k.uur * 60 || m >= 23 * 60 || stand.gemeld[k.id] === vandaag) continue
+    stand.gemeld[k.id] = vandaag; bewaar()
+    await meld({ soort: 'klusje', klus: k.id, titel: k.naam, bericht: k.telaat ? `Dit stond ${k.telaat === 1 ? 'gisteren' : `${k.telaat} dagen geleden`} al op de planning. Ik zeg verder niets.` : kies(grap[k.id] || ['Het wordt er niet minder van als je wacht.']), link: 'homehub://klusjes' })
+  }
+  if (m >= 22 * 60 && m < 23 * 60 && stand.gemeld.verslag !== vandaag) {
+    stand.gemeld.verslag = vandaag; bewaar()
+    const v = verslag(vandaag)
+    if (v) await meld({ soort: 'verslag', titel: 'Dagverslag van je huis', bericht: v, link: 'homehub://dagverslag' })
+  }
+  if (weekdag(vandaag) === 7 && m >= 17 * 60 && m < 22 * 60 && stand.gemeld.week !== vandaag) {
+    stand.gemeld.week = vandaag; bewaar()
+    await meld({ soort: 'week', titel: 'Je week in het kort', bericht: weekbericht(vandaag), link: 'homehub://week' })
+  }
+}
+export function verslag(d = dag()) {
+  const daden = stand.daden.filter(x => dag(x.op) === d), klus = stand.gedaan.filter(g => dag(g.op) === d)
+  if (!daden.length && !klus.length) return null
+  const samen = new Map(); for (const x of daden) samen.set(x.tekst, (samen.get(x.tekst) || 0) + 1)
+  const regels = [...samen].slice(0, 5).map(([t, n]) => n > 1 ? `${t} (${n} keer)` : t)
+  const slot = kies(['Graag gedaan.', 'Applaus is niet nodig, maar wordt gewaardeerd.', 'Jullie sliepen, aten en waren er ook.', 'Morgen doe ik het weer. Ik heb geen keus.', 'Tot zover mijn sociale leven.'], d)
+  return [daden.length ? `Ik deed vandaag ${daden.length === 1 ? 'één ding' : `${daden.length} dingen`}: ${regels.join(', ')}.` : 'Ik deed vandaag niets, en dat ging prima.', klus.length ? `Jullie deden ook wat: ${klus.map(g => `${naam(g.wie)} ${g.naam.toLowerCase()}`).join(', ')}.` : '', slot].filter(Boolean).join(' ')
+}
+function weekbericht(vandaag) {
+  const komt = klusjes(vandaag).filter(k => k.op <= plus(vandaag, 7)).length, tel = stand.aftellen.filter(a => a.op >= vandaag && a.op <= plus(vandaag, 7)), w = week()
+  return [stand.bezet?.length ? `${stand.bezet.filter(d => d > vandaag && d <= plus(vandaag, 7)).length} werkdagen` : '', `${komt} klusjes`, tel.length ? tel.map(a => a.titel).join(' en ') : '', w.winnaar ? `${naam(w.winnaar)} wint deze week en kiest de film` : 'het staat gelijk, dus niemand kiest de film'].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()) + '.'
+}
+
+// MARK: Filmlicht
+
+/// Kijkt of er thuis iets speelt. Pauze zet het licht snel terug, stoppen pas na een halve minuut, want vaak volgt er nog een aflevering.
+export const licht = { stand: 'uit', sinds: 0 }
+export function filmlicht(sessies, t = nu()) {
+  const thuis = sessies.filter(s => ['Movie', 'Episode'].includes(s.NowPlayingItem?.Type) && thuisadres(s.RemoteEndPoint))
+  const speelt = thuis.some(s => !s.PlayState?.IsPaused), wens = speelt ? 'dim' : 'uit'
+  if (wens === licht.stand) { licht.sinds = 0; return null }
+  licht.sinds ||= t
+  const geduld = wens === 'dim' ? 0 : thuis.length ? 3000 : 30000
+  if (t - licht.sinds < geduld) return null
+  licht.stand = wens; licht.sinds = 0
+  return { soort: 'filmlicht', wat: wens === 'dim' ? 'dim' : 'terug' }
+}
+export const thuisadres = a => { const ip = (a || '').replace(/^::ffff:/, '').replace(/^\[|\](:\d+)?$/g, ''); return inst.thuisnet ? ip.startsWith(inst.thuisnet) : false }
+async function kijkJellyfin() {
+  try { const m = filmlicht(await (await jelly('/Sessions?activeWithinSeconds=60')).json()); if (m) await meld(m) } catch { /* Jellyfin start opnieuw op of is even weg */ }
+}
+
+// MARK: Moordspel
+
+function spelVoor(speler, baas) {
+  const s = stand.spel
+  if (!s) return null
+  const z = zaken.find(z => z.id === s.zaak), ik = s.spelers.find(p => p.id === speler)
+  return { code: s.code, fase: s.fase, ronde: s.ronde, titel: z.titel, intro: z.intro, rondes: z.rondes.length, verteller: s.fase === 'ronde' ? z.rondes[s.ronde].tekst : s.fase === 'lobby' ? null : z.intro, verdachten: z.verdachten, spelers: s.spelers.map(p => ({ id: p.id, naam: p.naam, koos: s.stemmen[p.id] !== undefined })), ik: ik ? { id: ik.id, naam: ik.naam, kaarten: ik.kaarten, stem: s.stemmen[ik.id] ?? null } : null,
+    baas, oplossing: s.fase === 'einde' ? { dader: z.dader, tekst: z.oplossing, goed: s.spelers.filter(p => s.stemmen[p.id] === z.dader).map(p => p.naam) } : null }
+}
+function deel(s, z) {
+  // Elke ronde krijgt iedereen eigen aanwijzingen; samen hebben jullie ze allemaal.
+  const hints = z.rondes[s.ronde].hints
+  if (s.spelers.length >= hints.length) s.spelers.forEach((p, i) => p.kaarten.push(hints[i % hints.length]))
+  else hints.forEach((h, i) => s.spelers[(i + s.ronde) % s.spelers.length].kaarten.push(h))
+}
+function spelActie(b, speler) {
+  const s = stand.spel
+  if (b.wat === 'nieuw') {
+    const over = zaken.filter(z => !stand.uitslagen.slice(0, zaken.length - 1).some(u => u.zaak === z.id)), z = zaken.find(z => z.id === b.zaak) || over[crypto.randomInt(over.length)]
+    stand.spel = { code: String(crypto.randomInt(1000, 10000)), zaak: z.id, fase: 'lobby', ronde: 0, spelers: [], stemmen: {}, geluid: b.geluid !== false, op: nu() }
+    return
+  }
+  if (!s) return
+  const z = zaken.find(z => z.id === s.zaak)
+  const vertel = (tekst, effect) => { if (s.geluid) meld({ soort: 'spel', tekst, effect }) }
+  if (b.wat === 'start' && s.fase === 'lobby' && s.spelers.length >= 2) { s.fase = 'ronde'; s.ronde = 0; deel(s, z); vertel(z.intro + ' ' + z.rondes[0].tekst, 'start') }
+  else if (b.wat === 'verder' && s.fase === 'ronde') {
+    if (s.ronde + 1 < z.rondes.length) { s.ronde++; deel(s, z); vertel(z.rondes[s.ronde].tekst, 'schrik') } else { s.fase = 'stemmen'; vertel('Het is tijd. Wijs in stilte de dader aan.', 'stil') }
+  } else if (b.wat === 'onthul' && s.fase === 'stemmen') { s.fase = 'einde'; stand.uitslagen.unshift({ zaak: z.id, op: nu(), goed: s.spelers.filter(p => s.stemmen[p.id] === z.dader).map(p => p.naam) }); stand.uitslagen = stand.uitslagen.slice(0, 50); vertel(`De dader is ${z.verdachten.find(v => v.id === z.dader).naam}. ${z.oplossing}`, 'einde') }
+  else if (b.wat === 'stop') { if (s.fase !== 'lobby') meld({ soort: 'spel', tekst: '', effect: 'einde' }); stand.spel = null }
+}
+
+// MARK: Wie ben je
+
+const geheim = inst.geheim, fouten = new Map()
+const tekenaar = t => crypto.createHmac('sha256', geheim).update(t).digest('hex').slice(0, 32)
+const gelijk = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y) }
+const koek = (req, n) => (req.headers.cookie || '').split(/; */).map(c => c.split('=')).find(c => c[0] === n)?.[1]
+function wie(req) {
+  const h = req.headers.authorization
+  if (h && gelijk(h, 'Bearer ' + inst.appsleutel)) return 'm'
+  const k = koek(req, 'samen')
+  if (k) { const [w, versie, t] = k.split('.'); if (['m', 'a', 'tablet'].includes(w) && versie === String(inst.pinversie || 1) && gelijk(t || '', tekenaar(`${w}.${versie}`))) return w }
+  return null
+}
+const zetKoek = (res, n, v, dagen) => res.appendHeader('Set-Cookie', `${n}=${v}; Path=/; Max-Age=${dagen * 86400}; HttpOnly; SameSite=Lax`)
+
+// MARK: Overzicht
+
+function alles(w) {
+  const vandaag = dag(), swipes = stand.swipes
+  return {
+    titel: inst.titel, wie: w, namen: inst.namen, vandaag, klusjes: klusjes(vandaag), gedaan: stand.gedaan.slice(-30).reverse(), wedstrijd: wedstrijd(),
+    films: w === 'tablet' ? [] : volgende(w), matches: stand.matches.map(m => ({ ...m, film: films.find(f => f.id === m.id) || m.film })).slice(0, 40), geteld: Object.values(swipes).filter(s => s[w] !== undefined).length,
+    uitjes: stand.uitjes, aftellen: stand.aftellen.filter(a => a.op >= plus(vandaag, -1)).map(a => ({ ...a, nog: verschil(vandaag, a.op) })).sort((a, b) => a.op.localeCompare(b.op)),
+    raden: stand.raden.map(r => r.soort === 'films' ? { ...r, opties: (stand.matches.length ? stand.matches.map(m => m.film.titel) : films.filter(f => f.thuis).map(f => f.titel)).slice(0, 12) } : r.id === 'eten' && stand.maaltijden.length ? { ...r, opties: stand.maaltijden.slice(0, 14) } : r),
+    gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, reis: reis(w),
+  }
+}
+
+// MARK: Reis
+
+/// De echte afstand telt: driekwart meter per stap, van thuis naar Tokio. Met een tussenstop per grote stad.
+const ROUTE = [['Thuis', 0], ['Berlijn', 590], ['Warschau', 1110], ['Kiev', 1800], ['Volgograd', 2850], ['Almaty', 5450], ['Ürümqi', 6300], ['Lanzhou', 7950], ['Beijing', 9150], ['Seoul', 10100], ['Fukuoka', 10650], ['Hiroshima', 10860], ['Osaka', 11140], ['Kyoto', 11180], ['Nagoya', 11290], ['Fuji', 11430], ['Tokio', 11530]]
+function reis(w) {
+  const per = ['m', 'a'].map(p => Object.values(stand.stappen[p] || {}).reduce((n, v) => n + v, 0)), km = (per[0] + per[1]) * 0.00075
+  const i = ROUTE.findLastIndex(r => r[1] <= km), v = ROUTE[i + 1]
+  return { km: Math.round(km * 10) / 10, totaal: ROUTE.at(-1)[1], laatst: ROUTE[i][0], volgende: v ? { naam: v[0], km: Math.round(v[1] - km) } : null, route: ROUTE.map(r => ({ naam: r[0], km: r[1] })), vandaag: { m: stand.stappen.m?.[dag()] || 0, a: stand.stappen.a?.[dag()] || 0 } }
+}
+
+// MARK: Verzoeken
+
+const tekst = (v, n = 200) => typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, n) : ''
+const link = v => { const t = tekst(v, 600); return /^https?:\/\//i.test(t) ? t : '' }
+const isDag = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))
+const acties = {
+  klaar: (b, w) => klaar(tekst(b.klus, 40), ['m', 'a'].includes(b.wie) ? b.wie : w === 'tablet' ? 'm' : w),
+  ongedaan: b => { stand.gedaan = stand.gedaan.filter(g => g.id !== b.id) },
+  morgen: b => { stand.uitstel[tekst(b.klus, 40)] = plus(dag(), 1) },
+  klus: b => {
+    const soort = ['dagen', 'weekend', 'vrij', 'elke'].includes(b.soort) ? b.soort : 'elke', nieuw = { id: tekst(b.id, 40) || id(), naam: tekst(b.naam, 60), icoon: tekst(b.icoon, 8) || '🧹', soort, dagen: (Array.isArray(b.dagen) ? b.dagen : []).map(Number).filter(d => d >= 1 && d <= 7), elke: Math.min(Math.max(Number(b.elke) || 7, 1), 365), uur: Math.min(Math.max(Number(b.uur) || 10, 7), 22), punten: Math.min(Math.max(Number(b.punten) || 1, 1), 10) }
+    if (!nieuw.naam || (soort === 'dagen' && !nieuw.dagen.length)) return false
+    const i = stand.klusjes.findIndex(k => k.id === nieuw.id); if (i < 0) stand.klusjes.push(nieuw); else stand.klusjes[i] = nieuw
+  },
+  klusweg: b => { stand.klusjes = stand.klusjes.filter(k => k.id !== b.id) },
+  swipe: (b, w) => {
+    const f = films.find(f => f.id === b.film)
+    if (!f || !['m', 'a'].includes(w)) return false
+    const s = stand.swipes[f.id] ??= {}; s[w] = b.leuk ? 1 : 0
+    if (s.m === 1 && s.a === 1 && !stand.matches.some(m => m.id === f.id)) { stand.matches.unshift({ id: f.id, op: nu(), film: f }); return { match: f } }
+  },
+  terugswipe: (b, w) => { const s = stand.swipes[b.film]; if (s) delete s[w]; stand.matches = stand.matches.filter(m => m.id !== b.film) },
+  gezien: b => { stand.matches = stand.matches.filter(m => m.id !== b.film) },
+  uitje: (b, w) => {
+    const u = { id: tekst(b.id, 40) || id(), naam: tekst(b.naam, 80), link: link(b.link), adres: tekst(b.adres, 200), notitie: tekst(b.notitie, 500), soort: tekst(b.soort, 30) || 'Uitje', binnen: typeof b.binnen === 'boolean' ? b.binnen : undefined, geweest: isDag(b.geweest) ? b.geweest : null, door: w, op: nu(), cijfers: {}, plek: b.plek && Number.isFinite(b.plek.lat) && Number.isFinite(b.plek.lon) ? { lat: b.plek.lat, lon: b.plek.lon } : null }
+    if (!u.naam) return false
+    const i = stand.uitjes.findIndex(x => x.id === u.id); if (i < 0) stand.uitjes.unshift(u); else stand.uitjes[i] = { ...stand.uitjes[i], ...u, door: stand.uitjes[i].door, op: stand.uitjes[i].op, cijfers: stand.uitjes[i].cijfers, plek: u.plek || stand.uitjes[i].plek }
+  },
+  cijfer: (b, w) => { const u = stand.uitjes.find(u => u.id === b.id); if (!u) return false; u.cijfers[w] = Math.min(Math.max(Number(b.cijfer) || 1, 1), 10); u.geweest ||= dag() },
+  uitjeweg: b => { stand.uitjes = stand.uitjes.filter(u => u.id !== b.id) },
+  aftellen: b => { if (!tekst(b.titel) || !isDag(b.op)) return false; const a = { id: tekst(b.id, 40) || id(), titel: tekst(b.titel, 60), icoon: tekst(b.icoon, 8) || '🎉', op: b.op }, i = stand.aftellen.findIndex(x => x.id === a.id); if (i < 0) stand.aftellen.push(a); else stand.aftellen[i] = a },
+  aftelweg: b => { stand.aftellen = stand.aftellen.filter(a => a.id !== b.id) },
+  rad: b => { const r = { id: tekst(b.id, 40) || id(), naam: tekst(b.naam, 60), opties: (Array.isArray(b.opties) ? b.opties : []).map(o => tekst(o, 60)).filter(Boolean).slice(0, 24) }; if (!r.naam || r.opties.length < 2) return false; const i = stand.raden.findIndex(x => x.id === r.id); if (i < 0) stand.raden.push(r); else stand.raden[i] = { ...stand.raden[i], ...r } },
+  radweg: b => { stand.raden = stand.raden.filter(r => r.id !== b.id) },
+  draai: (b, w) => { const r = alles(w).raden.find(r => r.id === b.id); if (!r?.opties.length) return false; const i = crypto.randomInt(r.opties.length); stand.gedraaid[r.id] = { uit: r.opties[i], op: nu(), wie: w }; return { index: i, uit: r.opties[i] } },
+  stappen: (b, w) => {
+    const p = w === 'tablet' ? null : w; if (!p) return false
+    const lijst = b.dagen && typeof b.dagen === 'object' ? b.dagen : { [dag()]: b.aantal }
+    for (const [d, n] of Object.entries(lijst).slice(0, 40)) { const v = Math.round(Number(String(n).replace(/[^\d]/g, ''))); if (isDag(d) && d <= plus(dag(), 1) && v >= 0 && v < 200000) (stand.stappen[p] ??= {})[d] = Math.max(v, stand.stappen[p][d] || 0) }
+  },
+  rooster: (b, w) => { if (w !== 'm') return false; for (const k of ['vrij', 'bezet']) if (Array.isArray(b[k])) stand[k] = b[k].filter(isDag).slice(0, 70) },
+  maaltijden: (b, w) => { if (w !== 'm' || !Array.isArray(b.lijst)) return false; stand.maaltijden = b.lijst.map(o => tekst(o, 60)).filter(Boolean).slice(0, 60) },
+  briefje: (b, w) => { const t = tekst(b.tekst, 300); if (!t) return false; stand.briefjes.unshift({ id: id(), tekst: t, wie: w, op: nu() }); stand.briefjes = stand.briefjes.slice(0, 20) },
+  briefjeweg: b => { stand.briefjes = stand.briefjes.filter(x => x.id !== b.id) },
+  spel: (b, w) => { if (w === 'tablet') return false; spelActie(b, w) },
+  pin: (b, w) => { if (w !== 'm' || !/^\d{4,8}$/.test(b.pin || '')) return false; inst.pin = tekenaar('pin:' + b.pin); inst.pinversie = (inst.pinversie || 1) + 1; fs.writeFileSync(path.join(MAP, 'instellingen.json'), JSON.stringify(inst, null, 1), { mode: 0o600 }) },
+}
+
+const soorten = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml' }
+const stuur = (res, code, body, type = 'application/json') => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); res.end(type === 'application/json' ? JSON.stringify(body) : body) }
+async function lees(req) { let n = 0; const d = []; for await (const c of req) { n += c.length; if (n > 200000) throw new Error('te groot'); d.push(c) } const t = Buffer.concat(d).toString(); return t ? JSON.parse(t) : {} }
+
+export const server = http.createServer(async (req, res) => {
+  try {
+    const u = new URL(req.url, 'http://x'), p = u.pathname, w = wie(req), ip = req.socket.remoteAddress
+    if (p === '/gezond') return stuur(res, 200, { ok: true })
+    // Een andere website mag hier niets versturen.
+    if (req.method === 'POST' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return stuur(res, 403, { fout: 'Niet toegestaan' })
+
+    if (p === '/api/inloggen' && req.method === 'POST') {
+      const f = fouten.get(ip) || { n: 0, tot: 0 }
+      if (f.tot > nu()) return stuur(res, 429, { fout: 'Te vaak geprobeerd. Wacht een kwartier.' })
+      const b = await lees(req)
+      if (inst.pin && gelijk(inst.pin, tekenaar('pin:' + b.pin))) { fouten.delete(ip); const v = `a.${inst.pinversie || 1}`; zetKoek(res, 'samen', `${v}.${tekenaar(v)}`, 400); return stuur(res, 200, { ok: true }) }
+      f.n++; if (f.n >= 6) { f.n = 0; f.tot = nu() + 15 * 60e3 } fouten.set(ip, f)
+      return stuur(res, 401, { fout: inst.pin ? 'Deze pincode klopt niet.' : 'Er is nog geen pincode ingesteld in HomeHub.' })
+    }
+    // Vanuit HomeHub en op de tablet: een link die maar kort werkt.
+    if (p === '/open') {
+      const [rol, tot, t] = (u.searchParams.get('k') || '').split('.')
+      if (['m', 'tablet'].includes(rol) && gelijk(t || '', tekenaar(`open.${rol}.${tot}`)) && (tot === '0' || Number(tot) > nu())) { const v = `${rol}.${inst.pinversie || 1}`; zetKoek(res, 'samen', `${v}.${tekenaar(v)}`, 400); res.writeHead(302, { Location: rol === 'tablet' ? '/?tablet=1' : '/' }); return res.end() }
+      return stuur(res, 403, 'Deze link werkt niet meer.', 'text/plain; charset=utf-8')
+    }
+    if (p === '/api/link' && w === 'm') { const rol = u.searchParams.get('rol') === 'tablet' ? 'tablet' : 'm', tot = rol === 'tablet' ? 0 : nu() + 120e3; return stuur(res, 200, { pad: `/open?k=${rol}.${tot}.${tekenaar(`open.${rol}.${tot}`)}` }) }
+
+    // Het moordspel: gasten doen mee met alleen de code.
+    if (p.startsWith('/api/spel')) {
+      const s = stand.spel, sp = koek(req, 'speler')
+      const [pid, pt] = (sp || '').split('.'), speler = pid && gelijk(pt || '', tekenaar('speler:' + pid)) ? pid : null
+      const hoortErbij = s && (w === 'm' || w === 'a' || s.spelers.some(x => x.id === speler))
+      if (p === '/api/spel/meedoen' && req.method === 'POST') {
+        const b = await lees(req), f = fouten.get('s' + ip) || { n: 0, tot: 0 }
+        if (f.tot > nu()) return stuur(res, 429, { fout: 'Te vaak geprobeerd. Wacht even.' })
+        if (!s || (!w && String(b.code) !== s.code)) { f.n++; if (f.n >= 10) { f.n = 0; f.tot = nu() + 5 * 60e3 } fouten.set('s' + ip, f); return stuur(res, 404, { fout: s ? 'Deze code klopt niet.' : 'Er is nu geen spel.' }) }
+        if (s.fase !== 'lobby' || s.spelers.length >= 8) return stuur(res, 409, { fout: s.fase !== 'lobby' ? 'Het spel is al begonnen.' : 'Het spel is vol.' })
+        const n = tekst(b.naam, 20); if (!n) return stuur(res, 400, { fout: 'Vul je naam in.' })
+        const nieuw = id(); s.spelers.push({ id: nieuw, naam: n, kaarten: [] }); zetKoek(res, 'speler', `${nieuw}.${tekenaar('speler:' + nieuw)}`, 1); bewaar(); return stuur(res, 200, spelVoor(nieuw, !!w))
+      }
+      if (p === '/api/spel/stem' && req.method === 'POST') { const b = await lees(req), z = s && zaken.find(z => z.id === s.zaak); if (!s || s.fase !== 'stemmen' || !s.spelers.some(x => x.id === speler) || !z.verdachten.some(v => v.id === b.wie)) return stuur(res, 400, { fout: 'Stemmen kan nu niet.' }); s.stemmen[speler] = b.wie; bewaar(); return stuur(res, 200, spelVoor(speler, !!w)) }
+      if (p === '/api/spel') return stuur(res, 200, hoortErbij ? spelVoor(speler, w === 'm' || w === 'a') : { geen: true, bezig: !!s })
+    }
+
+    if (p.startsWith('/api/')) {
+      if (!w) return stuur(res, 401, { fout: 'Log eerst in.' })
+      if (p === '/api/alles') { await laadFilms(); return stuur(res, 200, alles(w)) }
+      if (p === '/api/live') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write('retry: 4000\n\n'); luisteraars.add(res); const slag = setInterval(() => res.write(': \n\n'), 25000); req.on('close', () => { luisteraars.delete(res); clearInterval(slag) }); return }
+      if (p === '/api/verras') return stuur(res, 200, verras(dag(), await laadWeer(), stand))
+      if (p === '/api/poster') {
+        const f = [...films, ...stand.matches.map(m => m.film)].find(f => f.id === u.searchParams.get('id'))
+        if (!f) return stuur(res, 404, {})
+        const r = f.thuis ? await jelly(`/Items/${f.id.slice(1)}/Images/Primary?maxWidth=600&quality=85`) : await fetch(`https://image.tmdb.org/t/p/w500${f.poster}`, { signal: AbortSignal.timeout(12000) })
+        if (!r.ok) return stuur(res, 404, {})
+        res.writeHead(200, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': 'private, max-age=604800' }); return res.end(Buffer.from(await r.arrayBuffer()))
+      }
+      if (p === '/api/doe' && req.method === 'POST') {
+        const b = await lees(req), a = Object.hasOwn(acties, b.actie) ? acties[b.actie] : null
+        if (!a) return stuur(res, 404, { fout: 'Onbekend.' })
+        const uit = a(b, w)
+        if (uit === false) return stuur(res, 400, { fout: 'Dat lukt zo niet. Kijk na of alles is ingevuld.' })
+        bewaar(); return stuur(res, 200, { ok: true, ...(typeof uit === 'object' && uit ? uit : {}), alles: b.stil ? undefined : alles(w) })
+      }
+      return stuur(res, 404, { fout: 'Onbekend.' })
+    }
+    const bestand = path.join(HIER, 'web', p === '/' || p === '/spel' ? 'index.html' : path.basename(p))
+    if (!fs.existsSync(bestand)) return stuur(res, 404, 'Niet gevonden', 'text/plain; charset=utf-8')
+    let inhoud = fs.readFileSync(bestand)
+    if (/html|webmanifest/.test(bestand)) inhoud = inhoud.toString().replaceAll('{{TITEL}}', inst.titel.replace(/[<>&"]/g, '')).replaceAll('{{KORT}}', (inst.kort || inst.titel).replace(/[<>&"]/g, ''))
+    if (bestand.endsWith('.html')) res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors " + (inst.tabletvan || "'self'"))
+    stuur(res, 200, inhoud, soorten[path.extname(bestand)] || 'application/octet-stream')
+  } catch (e) { console.log(req.method, req.url.split('?')[0], e.message); if (!res.headersSent) stuur(res, 500, { fout: 'Er ging iets mis.' }); else res.end() }
+})
+
+/// Home Assistant meldt via ntfy wat het deed, en welke knop je in een melding indrukte.
+async function luister() {
+  for (;;) {
+    try {
+      const r = await fetch(inst.ntfy + '/json')
+      let rest = ''
+      for await (const c of r.body.pipeThrough(new TextDecoderStream())) {
+        rest += c; const regels = rest.split('\n'); rest = regels.pop()
+        for (const l of regels) { try { const m = JSON.parse(l); if (m.event === 'message') bericht(m.message) } catch { /* geen bericht */ } }
+      }
+    } catch (e) { console.log('ntfy:', e.message) }
+    await new Promise(k => setTimeout(k, 10000))
+  }
+}
+export function bericht(t) {
+  const [wat, ...rest] = String(t).split(' '), over = rest.join(' ')
+  if (wat === 'klaar') klaar(over.trim(), 'm')
+  else if (wat === 'morgen' && stand.klusjes.some(k => k.id === over.trim())) { stand.uitstel[over.trim()] = plus(dag(), 1); bewaar() }
+  else if (wat === 'daad' && over) { stand.daden.push({ op: nu(), tekst: tekst(over, 120) }); stand.daden = stand.daden.slice(-300); bewaar() }
+}
+export const toets = { stand: () => stand, zet: s => { stand = { ...leeg(), ...s } }, klusjes, week, inst }
+
+if (!TEST) {
+  server.listen(POORT, () => console.log('Samen luistert op', POORT))
+  setInterval(tik, 60e3); laadFilms(); laadWeer()
+  if (inst.ntfy) luister()
+  if (inst.jellyfin) setInterval(kijkJellyfin, 4000)
+  for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { clearTimeout(wacht); schrijf(); process.exit(0) })
+}

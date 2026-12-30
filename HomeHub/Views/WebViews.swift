@@ -50,6 +50,10 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownl
     /// Staat er een inlogformulier in beeld, en is automatisch inloggen al geprobeerd?
     private(set) var loginState = LoginState.none
 
+    /// Zelf ingetypt en gelukt: de app vraagt of hij dit moet bewaren.
+    var offer: SiteLogin?
+    @ObservationIgnored private var typed: (login: SiteLogin, at: Date)?
+    @ObservationIgnored private var checker: Task<Void, Never>?
     @ObservationIgnored var login: SiteLogin?
     @ObservationIgnored var onRejected: (() -> Void)?
     /// Verberg de eigen kop en menubalk van Unraid.
@@ -70,6 +74,11 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownl
         if let homeAssistant { HomeAssistantLogin(homeAssistant).install(in: config.userContentController) }
         webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 700), configuration: config)
         super.init()
+        if homeAssistant == nil {
+            let watch = LoginWatch { [weak self] user, password, origin in self?.noticed(user, password, origin) }
+            webView.configuration.userContentController.add(watch, name: "homehubLogin")
+            webView.configuration.userContentController.addUserScript(WKUserScript(source: LoginScript.watch, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -83,6 +92,29 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownl
         didSendLogin = false
         returnTo = script == nil && path == nil && url.path.count > 1 ? url : nil
         webView.load(URLRequest(url: url))
+    }
+
+    // MARK: Bewaren na zelf inloggen
+
+    /// Alleen op de eigen pagina van deze app; het wachtwoord blijft in het geheugen tot je kiest.
+    private func noticed(_ user: String, _ password: String, _ origin: String) {
+        guard let site, origin == LoginScript.origin(site), !password.isEmpty else { return }
+        let new = SiteLogin(user: user.trimmingCharacters(in: .whitespaces), password: password)
+        guard new != login else { return }
+        typed = (new, Date())
+        checker?.cancel()
+        checker = Task { [weak self] in
+            // Twee keer achter elkaar geen wachtwoordveld meer: dan is het gelukt.
+            var good = 0
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled else { return }
+                guard !self.webView.isLoading, SiteLogin.isSameSite(self.webView.url, self.site) else { good = 0; continue }
+                good = (await self.run(LoginScript.asksPassword) as? Bool) == false ? good + 1 : 0
+                if good >= 2 { self.offer = self.typed?.login; self.typed = nil; return }
+            }
+            self?.typed = nil
+        }
     }
 
     // MARK: Automatisch inloggen
@@ -257,6 +289,17 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownl
     }
 }
 
+/// Geeft door wat je zelf in een inlogformulier typt, alleen van de hoofdpagina.
+private final class LoginWatch: NSObject, WKScriptMessageHandler {
+    private let found: (String, String, String) -> Void
+    init(_ found: @escaping (String, String, String) -> Void) { self.found = found }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let body = message.body as? [String: String], let user = body["user"], let password = body["password"], password.count < 500 else { return }
+        let o = message.frameInfo.securityOrigin, standard = o.protocol == "https" ? 443 : 80
+        found(user, password, "\(o.protocol)://\(o.host)" + (o.port == 0 || o.port == standard ? "" : ":\(o.port)"))
+    }
+}
+
 /// Logt de webpagina van Home Assistant in met het token van de app, zoals de officiële app dat ook doet.
 private final class HomeAssistantLogin: NSObject, WKScriptMessageHandler {
     private let client: HomeAssistant
@@ -361,6 +404,7 @@ struct WebScreen: View {
             }
         }
         .loginSheet($editLogin, site: target.title, title: target.title, controller: controller)
+        .offersLogin(controller, site: target.title, title: target.title)
         .onAppear {
             guard controller.webView.url == nil else { return }
             controller.prepare(target.title, services)
@@ -427,6 +471,7 @@ struct GUIScreen: View {
             }
         }
         .loginSheet($editLogin, site: SiteLogin.unraid, title: "Unraid", controller: controller)
+        .offersLogin(controller, site: SiteLogin.unraid, title: "Unraid")
         .onChange(of: showMenu) { _, show in controller.hidesChrome = !show }
         .onAppear {
             guard !started else { return }

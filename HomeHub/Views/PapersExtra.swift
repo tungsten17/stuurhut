@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor @Observable
 final class PinnedPapers {
     static let shared = PinnedPapers()
-    static let favoritesKey = "favoriteDocuments"
+    static let favoritesKey = "favoriteDocuments", offlineKey = "offlineDocuments"
     private(set) var favorites: [Int]
     private(set) var offline: [PaperlessDocument]
     private static let folder: URL = {
@@ -39,7 +39,15 @@ final class PinnedPapers {
     func drop(_ id: Int) { offline.removeAll { $0.id == id }; try? FileManager.default.removeItem(at: Self.file(id)); try? save() }
     static func data(_ id: Int) -> Data? { try? Data(contentsOf: file(id)) }
     private static func file(_ id: Int) -> URL { folder.appendingPathComponent("\(id).bin") }
-    private func save() throws { try JSONEncoder().encode(offline).write(to: Self.list, options: [.atomic, .completeFileProtection]) }
+    /// Na het terugzetten van een reservekopie: haalt de documenten op die op je vorige toestel stonden.
+    func fetchMissing(_ library: DocumentLibrary, _ client: Paperless?) async {
+        let wanted = (UserDefaults.standard.string(forKey: Self.offlineKey) ?? "").split(separator: ",").compactMap { Int($0) }
+        var missed: [Int] = []
+        for d in library.documents where wanted.contains(d.id) && !isOffline(d.id) { do { try await keep(d, client) } catch { missed.append(d.id) } }
+        // Wat nu niet lukte, blijft op de lijst voor de volgende keer.
+        if !missed.isEmpty { UserDefaults.standard.set((offline.map(\.id) + missed).map(String.init).joined(separator: ","), forKey: Self.offlineKey) }
+    }
+    private func save() throws { UserDefaults.standard.set(offline.map { String($0.id) }.joined(separator: ","), forKey: Self.offlineKey); try JSONEncoder().encode(offline).write(to: Self.list, options: [.atomic, .completeFileProtection]) }
 }
 
 struct OfflineView: View {
@@ -87,6 +95,9 @@ struct DuplicatesView: View {
     @State private var isReading = true
     @State private var isBusy = false
     @State private var confirmAll = false
+    @State private var alike: [LookAlike] = []
+    @State private var texts: [Int: String] = [:]
+    @AppStorage(LookAlike.keptKey) private var keptText = ""
     private var client: Paperless? { services.paperless(store) }
     private var extra: [Int] { groups.flatMap { $0.documents.dropFirst().map(\.id) } }
     var body: some View {
@@ -111,8 +122,22 @@ struct DuplicatesView: View {
                     }
                 }
             }
+            if !alike.isEmpty {
+                Section {
+                    ForEach(alike) { pair in
+                        NavigationLink { CompareView(pair: pair, texts: texts, catalog: $library.catalog) { keep(pair) } remove: { id in Task { await remove([id]) } } } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(pair.first.title).fontWeight(.medium).lineLimit(1)
+                                if pair.second.title != pair.first.title { Text(pair.second.title).fontWeight(.medium).lineLimit(1) }
+                                Text("\(Int((pair.score * 100).rounded()))% hetzelfde").font(.footnote).foregroundStyle(Theme.muted)
+                            }
+                        }
+                        .swipeActions { Button("Beide houden") { keep(pair) }.tint(Theme.accent) }
+                    }
+                } header: { Text("Lijkt op elkaar") } footer: { Text("Deze zijn niet precies gelijk. Bekijk ze naast elkaar en kies zelf. De app gooit hier nooit iets uit zichzelf weg.") }
+            }
         }
-        .overlay { if !isReading && groups.isEmpty { ContentUnavailableView("Geen dubbele documenten", systemImage: "doc.on.doc") } }
+        .overlay { if !isReading && groups.isEmpty && alike.isEmpty { ContentUnavailableView("Geen dubbele documenten", systemImage: "doc.on.doc") } }
         .pageTitle("Dubbele documenten").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("\(extra.count) documenten naar de prullenbak?", isPresented: $confirmAll, titleVisibility: .visible) { Button("Ruim op", role: .destructive) { let ids = extra; Task { await remove(ids) } } }
         .task(id: services.baseURL(.paperless, store)) { await read() }
@@ -120,8 +145,16 @@ struct DuplicatesView: View {
     private func read() async {
         guard let client else { return }
         if !library.hasLoaded { await library.load(client) }
-        if let texts = try? await client.contents() { let all = library.documents; groups = await Task.detached { Duplicates.find(all, texts) }.value }
+        if let found = try? await client.contents() {
+            let all = library.documents, kept = Set(keptText.split(separator: ",").map(String.init))
+            texts = found
+            (groups, alike) = await Task.detached { (Duplicates.find(all, found), Duplicates.alike(all, found, kept: kept)) }.value
+        }
         if !Task.isCancelled { isReading = false }
+    }
+    private func keep(_ pair: LookAlike) {
+        keptText = (keptText.split(separator: ",").map(String.init) + [pair.id]).suffix(500).joined(separator: ",")
+        withAnimation { alike.removeAll { $0.id == pair.id } }
     }
     private func remove(_ ids: [Int]) async {
         guard let client else { return }
@@ -231,5 +264,53 @@ struct CancelLetterView: View {
         UIGraphicsEndPDFContext()
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("Opzegging \(letter.company.replacingOccurrences(of: "[/\\\\:*?\"<>|]", with: "-", options: .regularExpression)).pdf")
         do { try data.write(to: url); sharing = DocumentFiles.Batch(urls: [url]) } catch { store.show("Opzegbrief", error) }
+    }
+}
+
+// MARK: Twee documenten naast elkaar
+
+struct CompareView: View {
+    let pair: LookAlike
+    let texts: [Int: String]
+    @Binding var catalog: PaperlessCatalog
+    let keep: () -> Void
+    let remove: (Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var gone: PaperlessDocument?
+    var body: some View {
+        let diff = Duplicates.differences(texts[pair.first.id] ?? "", texts[pair.second.id] ?? "")
+        List {
+            Section {
+                HStack(alignment: .top, spacing: 14) { side(pair.first); side(pair.second) }.padding(.vertical, 8)
+            } footer: { Text("Tik op een document om het helemaal te bekijken.") }
+            if !diff.onlyFirst.isEmpty || !diff.onlySecond.isEmpty {
+                Section("Verschillen in de tekst") {
+                    difference("Alleen links", diff.onlyFirst); difference("Alleen rechts", diff.onlySecond)
+                }
+            }
+            Section {
+                Button("Beide houden") { keep(); dismiss() }.fontWeight(.semibold)
+                Button("Gooi de linker weg", role: .destructive) { gone = pair.first }
+                Button("Gooi de rechter weg", role: .destructive) { gone = pair.second }
+            } footer: { Text("Weggooien is naar de prullenbak van Paperless. Daar kun je het nog een tijdje terughalen.") }
+        }
+        .pageTitle("Vergelijken").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("'\(gone?.title ?? "")' naar de prullenbak?", isPresented: Binding(get: { gone != nil }, set: { if !$0 { gone = nil } }), titleVisibility: .visible, presenting: gone) { d in
+            Button("Naar de prullenbak", role: .destructive) { remove(d.id); dismiss() }
+        }
+    }
+    private func side(_ d: PaperlessDocument) -> some View {
+        NavigationLink { DocumentView(document: d, catalog: $catalog) {} } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                DocumentThumbnail(id: d.id).aspectRatio(0.72, contentMode: .fit).frame(maxWidth: .infinity)
+                Text(d.title).font(.subheadline.weight(.semibold)).lineLimit(3)
+                Text(DocumentsView.date(d.day) ?? "").font(.footnote).foregroundStyle(Theme.muted)
+                if let added = DocumentsView.date(String((d.added ?? "").prefix(10))) { Text("Toegevoegd \(added)").font(.footnote).foregroundStyle(Theme.muted) }
+            }
+        }
+        .buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+    @ViewBuilder private func difference(_ title: String, _ words: [String]) -> some View {
+        if !words.isEmpty { VStack(alignment: .leading, spacing: 4) { Text(title).font(.footnote).foregroundStyle(Theme.muted); Text(words.prefix(60).joined(separator: " ") + (words.count > 60 ? " …" : "")).font(.subheadline) } }
     }
 }

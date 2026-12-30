@@ -62,8 +62,8 @@ struct HomeHubApp: App {
                 }
             }
             .task {
-                backup.onRestore = { [store, services, connector] in
-                    store.reloadSaved(); services.reloadSaved(); PinnedPapers.shared.reload()
+                backup.onRestore = { [store, services, connector, lock] in
+                    lock.reload(); store.reloadSaved(); services.reloadSaved(); PinnedPapers.shared.reload()
                     Task { await connector.reconnect(); await services.resolveHomeAssistant(); await store.loadContainers() }
                 }
                 backup.upload = { [store] data, id in try await store.sendCopy(data, id) }

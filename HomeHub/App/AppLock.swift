@@ -18,6 +18,9 @@ final class AppLock {
         if await authenticate("Ontgrendel HomeHub") { isLocked = false }
     }
 
+    /// Na het terugzetten van een reservekopie.
+    func reload() { isEnabled = UserDefaults.standard.bool(forKey: Self.key) }
+
     func setEnabled(_ on: Bool) async {
         guard await authenticate(on ? "Zet de vergrendeling aan" : "Zet de vergrendeling uit") else { return }
         isEnabled = on

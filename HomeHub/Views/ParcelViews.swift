@@ -148,3 +148,76 @@ struct PickupView: View {
         return UIImage(cgImage: image)
     }
 }
+
+// MARK: Naam wijzigen en verbergen
+
+struct ParcelName: Identifiable, Equatable { let id: String; var name: String; var isOwn = false }
+
+/// De drie puntjes naast een pakket.
+struct ParcelMenu: View {
+    let id, title, carrier: String
+    var link: URL?
+    let rename: (ParcelName) -> Void
+    @Environment(HomeStatus.self) private var status
+    @Environment(ServicesStore.self) private var services
+    @Environment(\.openURL) private var openURL
+    @AppStorage(ParcelNotes.key) private var text = ""
+    var body: some View {
+        Menu {
+            Button("Wijzig naam", systemImage: "pencil") { rename(ParcelName(id: id, name: title)) }
+            if let link { Button("Volg op de site", systemImage: "safari") { openURL(link) } }
+            Button("Kopieer code", systemImage: "doc.on.doc") { UIPasteboard.general.string = id }
+            Button("Niet meer volgen", systemImage: "eye.slash", role: .destructive) { var n = ParcelNotes.read(text); n.hide(id, title, carrier); withAnimation { status.change(n, services) } }
+        } label: { Image(systemName: "ellipsis").font(.body.weight(.semibold)).foregroundStyle(Theme.muted).frame(width: 36, height: 44).contentShape(Rectangle()) }
+            .accessibilityLabel("Meer voor \(title)")
+    }
+}
+
+extension View {
+    func renameParcel(_ target: Binding<ParcelName?>) -> some View { modifier(RenameParcel(target: target)) }
+}
+private struct RenameParcel: ViewModifier {
+    @Binding var target: ParcelName?
+    @Environment(HomeStatus.self) private var status
+    @Environment(ServicesStore.self) private var services
+    @AppStorage(ParcelNotes.key) private var text = ""
+    @AppStorage(OwnParcels.key) private var ownText = ""
+    @State private var name = ""
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: target) { _, new in if let new { name = new.name } }
+            .alert("Naam van dit pakket", isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }), presenting: target) { t in
+                TextField("Bijvoorbeeld: nieuwe lamp", text: $name)
+                Button("Bewaar") { save(t) }
+                Button("Annuleer", role: .cancel) {}
+            } message: { t in Text(t.isOwn ? "Zo zie je meteen wat erin zit." : "Laat het leeg voor de oorspronkelijke naam.") }
+    }
+    private func save(_ t: ParcelName) {
+        if t.isOwn {
+            var list = OwnParcel.load(ownText)
+            if let i = list.firstIndex(where: { $0.code == t.id }) { list[i].name = name.trimmingCharacters(in: .whitespaces); ownText = OwnParcel.save(list) }
+        } else { var n = ParcelNotes.read(text); n.rename(t.id, name); status.change(n, services) }
+    }
+}
+
+struct HiddenParcelsView: View {
+    @Environment(HomeStatus.self) private var status
+    @Environment(ServicesStore.self) private var services
+    @AppStorage(ParcelNotes.key) private var text = ""
+    var body: some View {
+        let notes = ParcelNotes.read(text)
+        List {
+            Section {
+                ForEach(notes.hidden) { h in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) { Text(h.title).fontWeight(.semibold).lineLimit(1); Text("\(h.carrier), \(Format.day(h.date).lowercased()) verborgen").font(.subheadline).foregroundStyle(Theme.muted) }
+                        Spacer()
+                        Button("Zet terug") { var n = notes; n.show(h.id); withAnimation { status.change(n, services) } }.font(.subheadline.weight(.semibold)).buttonStyle(.borderless)
+                    }
+                }
+            } footer: { if !notes.hidden.isEmpty { Text("Verborgen pakketten tellen nergens mee en geven geen melding.") } }
+        }
+        .overlay { if notes.hidden.isEmpty { ContentUnavailableView("Niets verborgen", systemImage: "eye") } }
+        .pageTitle("Verborgen pakketten").navigationBarTitleDisplayMode(.inline)
+    }
+}

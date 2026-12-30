@@ -48,6 +48,7 @@ final class DocumentLibrary {
             if let data = try? JSONEncoder().encode(Kept(documents: documents, catalog: catalog)) { Remembered.save("documenten", data) }
             if expiryField == nil { expiryField = try? await client.expiryField() }
             hasLoaded = true
+            await PinnedPapers.shared.fetchMissing(self, client)
             await Reminders.schedule(expiring.compactMap { d in d.expiry(expiryField).map { (d.id, d.title, $0) } })
         } catch is CancellationError {} catch { self.error = error.localizedDescription }
     }

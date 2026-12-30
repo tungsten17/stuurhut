@@ -3,13 +3,17 @@ import Foundation
 // MARK: Pakketjes uit Home Assistant
 
 struct Parcel: Identifiable, Equatable, Sendable {
-    let id, carrier, title, status: String
+    let id, carrier: String
+    var title: String
+    let status: String
     let isDelivered, needsPickup: Bool
     let from, to, deliveredAt: Date?
     var link: URL?
     var pickupPoint: String?
     /// De code die je bij het afhaalpunt laat zien, als de bezorger die doorgeeft.
     var pickupCode: String?
+    /// De naam van de afzender, als jij het pakket een eigen naam hebt gegeven.
+    var original: String?
 
     /// Leest de lijst "parcels" van alle bezorgdiensten. Een pakket dat twee diensten melden, telt één keer.
     static func all(in states: [HAState], now: Date = Date(), history: Bool = false) -> [Parcel] {

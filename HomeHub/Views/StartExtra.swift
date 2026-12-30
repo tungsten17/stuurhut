@@ -124,23 +124,20 @@ struct PowerDays: View {
     @State private var use: PowerUse?
     @State private var text = ""
     @FocusState private var isTyping: Bool
-    var body: some View {
-        Group {
-            if let use {
+    @ViewBuilder var body: some View {
+        if let use {
                 Section {
                     row("Vandaag", use.today); row("Gisteren", use.yesterday); row("Deze maand", use.month)
                 } header: { Text("Verbruik") } footer: { Text("Vandaag telt tot het laatste hele uur. " + (price > 0 ? "Zonder vaste kosten van je leverancier." : "Vul hieronder je prijs in, dan zie je ook wat het kost.")) }
                 if use.days.count > 1 {
                     Section("Per dag") { DayBars(days: Array(use.days.suffix(31))).frame(height: 150).padding(.vertical, 8) }
                 }
-            }
-            Section {
-                HStack { Text("Prijs per kWh"); Spacer(); Text("€"); TextField("0,28", text: $text).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80).focused($isTyping) }
-            } footer: { Text("Deze staat op je energierekening of in je contract, inclusief belasting.") }
         }
+            Section {
+                HStack { Text("Prijs per kWh"); Spacer(); Text("€"); TextField("0,28", text: $text).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80).focused($isTyping).toolbar { if isTyping { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Gereed") { isTyping = false } } } } }
+            } footer: { Text("Deze staat op je energierekening of in je contract, inclusief belasting.") }
         .onAppear { if price > 0 { text = String(format: "%.4f", price).replacingOccurrences(of: "0{1,2}$", with: "", options: .regularExpression).replacingOccurrences(of: ".", with: ",") } }
         .onChange(of: text) { _, new in price = PowerUse.price(new) ?? 0 }
-        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Gereed") { isTyping = false } } }
         .task(id: "\(services.homeAssistantURL?.absoluteString ?? "")\(HomePick.meter(status.states)?.id ?? "")") {
             guard let id = HomePick.meter(status.states)?.id else { return }
             await poll(every: 300) {
@@ -158,7 +155,8 @@ struct DayBars: View {
     let days: [StatPoint]
     var body: some View {
         Chart(days) { d in BarMark(x: .value("Dag", d.date, unit: .day), y: .value("kWh", max(d.value, 0))).foregroundStyle(Calendar.current.isDateInToday(d.date) ? Theme.warm : Theme.barBlue).cornerRadius(4) }
-            .chartXAxis { AxisMarks(values: .stride(by: .day, count: days.count > 14 ? 7 : 3)) { _ in AxisValueLabel(format: .dateTime.day().month(.abbreviated)) } }
+            .chartXAxis { AxisMarks(values: .stride(by: .day, count: days.count > 14 ? 7 : 3)) { _ in AxisValueLabel(format: .dateTime.day().month(.abbreviated), centered: true) } }
+            .chartXScale(range: .plotDimension(startPadding: 6, endPadding: 22))
             .environment(\.locale, Locale(identifier: "nl_NL"))
     }
 }
