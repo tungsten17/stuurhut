@@ -283,7 +283,7 @@ struct MediaDetailView: View {
         ScrollView {
             if let details { content(details) }
             else if let error { ContentUnavailableView("Laden lukt niet", systemImage: "exclamationmark.triangle", description: Text(error)) }
-            else { ProgressView().padding(.top, 120) }
+            else { ProgressView().frame(maxWidth: .infinity).padding(.top, 120) }
         }
         .pageTitle(title)
         .navigationBarTitleDisplayMode(.inline)

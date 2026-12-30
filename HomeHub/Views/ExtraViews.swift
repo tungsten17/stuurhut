@@ -262,7 +262,7 @@ struct AllOffView: View {
                     ForEach(list) { s in
                         Toggle(isOn: Binding(get: { !keep.contains(s.id) }, set: { on in keepText = (on ? keep.subtracting([s.id]) : keep.union([s.id])).sorted().joined(separator: ",") })) { RowLabel(s.shortName, systemImage: s.symbol) }
                     }
-                } header: { Text("Staat nu aan") } footer: { Text("Haal het vinkje weg bij wat aan moet blijven. De app onthoudt dat. De tv, je server en andere apparaten doen nooit mee.") }
+                } header: { Text("Staat nu aan") } footer: { Text("Zet het schuifje uit bij wat aan moet blijven. De app onthoudt dat. De tv, je server en andere apparaten doen nooit mee.") }
                 Section {
                     Button { Task { await turnOff(chosen) } } label: { HStack { Text(chosen.count == 1 ? "Zet 1 uit" : "Zet \(chosen.count) uit").fontWeight(.semibold); Spacer(); if isBusy { ProgressView() } } }.disabled(chosen.isEmpty || isBusy)
                 }
@@ -457,7 +457,7 @@ struct DoorRows: View {
     @State private var photo: BellPhoto?
     var body: some View {
         ForEach(moments) { m in
-            Button { photo = m.photo } label: {
+            Button { if let p = m.photo { photo = p } } label: {
                 HStack(spacing: 13) {
                     if let p = m.photo { BellPicture(photo: p).frame(width: 74, height: 50).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)) }
                     VStack(alignment: .leading, spacing: 2) { Text(m.title).fontWeight(.semibold); Text(m.date.dayAndClock).font(.system(size: 14)).foregroundStyle(Theme.muted).monospacedDigit() }
@@ -465,7 +465,7 @@ struct DoorRows: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).disabled(m.photo == nil)
+            .buttonStyle(.plain)
             .sheet(item: $photo) { BellPhotoView(photo: $0).lockable() }
         }
     }

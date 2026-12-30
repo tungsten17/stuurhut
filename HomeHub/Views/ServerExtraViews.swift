@@ -43,6 +43,7 @@ struct ChartsView: View {
                 LineMark(x: .value("Tijd", p.date), y: .value(line.title, p.value)).foregroundStyle(line.color).interpolationMethod(.monotone).lineStyle(StrokeStyle(lineWidth: 2))
             }
             .chartYScale(domain: 0...max(100, top)).chartYAxis { AxisMarks(values: [0, 50, 100]) }.frame(height: 150)
+            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisGridLine(); AxisValueLabel(format: span == .day ? .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits) : .dateTime.day().month(.abbreviated)) } }
             .environment(\.locale, Locale(identifier: "nl_NL"))
         }
         .padding(16).card().accessibilityElement(children: .combine)
@@ -232,14 +233,14 @@ struct VersionsView: View {
                         }
                     }
                 } header: { Text("Versies") } footer: { Text(app.versies.count < 2 ? "Vanaf nu onthoudt je server welke versies er draaien. Na de eerstvolgende update kun je hier terug naar de vorige." : "Je gegevens blijven staan. Soms kan een oudere versie de gegevens van een nieuwere niet lezen, dus maak bij twijfel eerst een back-up.") }
-                .navigationDestination(item: $job) { ServerJobView(job: $0) }
-                .confirmationDialog("\(name) terugzetten naar \(target?.title ?? "")?", isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }), titleVisibility: .visible, presenting: target) { t in
-                    Button(t.isNewest ? "Volg de nieuwste" : "Zet terug") { Task { try? await Task.sleep(for: .milliseconds(400)); job = .version(name: name, page: page, image: t.image) } }
-                } message: { _ in Text("De app is even niet bereikbaar. Je hebt hiervoor je Unraid-wachtwoord nodig.") }
             }
         }
         .overlay { if app?.sjabloon == nil { if store.extra == nil { MissingExtra(isLoading: !store.hasLoadedExtra) } else { ContentUnavailableView("Niet mogelijk voor deze app", systemImage: "clock.arrow.circlepath", description: Text("Deze app is niet via Unraid geïnstalleerd, of zijn versie is niet bekend.")) } } }
         .pageTitle("Eerdere versies").navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $job) { ServerJobView(job: $0) }
+        .confirmationDialog("\(name) terugzetten naar \(target?.title ?? "")?", isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }), titleVisibility: .visible, presenting: target) { t in
+            Button(t.isNewest ? "Volg de nieuwste" : "Zet terug") { if let page = app?.sjabloon.flatMap(VersionPlan.page) { Task { try? await Task.sleep(for: .milliseconds(400)); job = .version(name: name, page: page, image: t.image) } } }
+        } message: { _ in Text("De app is even niet bereikbaar. Je hebt hiervoor je Unraid-wachtwoord nodig.") }
         .task { await store.loadExtra() }
     }
 }
