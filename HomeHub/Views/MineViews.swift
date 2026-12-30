@@ -415,7 +415,7 @@ struct WakeView: View {
                 } footer: { Text("De tijden komen uit je rooster. Op een vrije dag gaat er niets af. Open de app af en toe, dan zet hij de wekkers voor de komende diensten.") }
                 Section { HStack { DatePicker("Eén keer", selection: $once, in: Date()...).environment(\.locale, nl); Button("Zet") { run(once) }.buttonStyle(.borderedProminent).tint(Theme.accent) } }
                 if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warm) } }
-                Section("Deze wekkers staan") { if dates.isEmpty { Text("Nog geen").foregroundStyle(Theme.muted) }; ForEach(dates, id: \.self) { d in Label("\(Format.day(d)) om \(d.clock)", systemImage: "alarm") } }
+                Section("Deze wekkers staan") { if dates.isEmpty { Text("Nog geen").foregroundStyle(Theme.muted) }; ForEach(dates, id: \.self) { d in Label("\(Format.day(d)) om \(d.clock)", systemImage: "alarm").swipeActions { if WakeStore.once.contains(where: { abs($0.timeIntervalSince(d)) < 30 }) { Button("Verwijder", role: .destructive) { WakeStore.once = WakeStore.once.filter { abs($0.timeIntervalSince(d)) >= 30 }; run(nil) } } } } }
                 Section {
                     Toggle("Lamp feller bij elke snooze", isOn: bind(plan, \.light))
                     if plan.light { Picker("Lamp", selection: $lamp) { Text("Kies").tag(""); ForEach(status.states.filter { $0.isLamp && $0.isAvailable }) { Text($0.shortName).tag($0.id) } } }
@@ -426,7 +426,7 @@ struct WakeView: View {
         }
         .pageTitle("Wekker")
         .task { if status.states.isEmpty { await status.loadHome(services) }; dates = Wake.dates }
-        .onChange(of: lamp) { _, _ in WakeStore.prepare(services, on: plan.isOn) }
+        .onChange(of: lamp) { _, _ in WakeStore.prepare(services, on: plan.isOn || !WakeStore.once.isEmpty) }
     }
     private func bind<T>(_ plan: WakePlan, _ path: WritableKeyPath<WakePlan, T>) -> Binding<T> { Binding(get: { plan[keyPath: path] }, set: { v in var p = plan; p[keyPath: path] = v; text = Box.text(p); run(nil) }) }
     private func run(_ extra: Date?) { Task { try? await Task.sleep(for: .milliseconds(400)); error = await Wake.plan(services, extra: extra); dates = Wake.dates } }

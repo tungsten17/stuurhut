@@ -7,7 +7,12 @@ import AlarmKit
 /// De snoozepot: wat je versnoezelt, telt op bij Bespaard. Er gaat geen echt geld heen en weer.
 enum WakeStore {
     static let lampKey = "wakeLamp", account = "wakeHouse"
-    static let todayKey = "wakeSnoozesToday"
+    static let todayKey = "wakeSnoozesToday", onceKey = "wakeOnce"
+    /// Losse wekkers die je zelf zette. Die blijven staan als de app de wekkers uit je rooster ververst.
+    static var once: [Date] {
+        get { Box.read(UserDefaults.standard.string(forKey: onceKey) ?? "", [Date]()).filter { $0 > Date() } }
+        set { UserDefaults.standard.set(Box.text(newValue), forKey: onceKey) }
+    }
     static var saved: Saved {
         get { Box.read(UserDefaults.standard.string(forKey: Saved.key) ?? "", Saved()) }
         set { UserDefaults.standard.set(Box.text(newValue), forKey: Saved.key) }
@@ -79,7 +84,7 @@ enum WakeAlarms {
     static func all() -> [Date] {
         ((try? AlarmManager.shared.alarms) ?? []).compactMap { a in if case .fixed(let d)? = a.schedule { return d } else { return nil } }.sorted()
     }
-    static func clear() { for a in (try? AlarmManager.shared.alarms) ?? [] { try? AlarmManager.shared.cancel(id: a.id) } }
+    static func clear(_ test: (Date) -> Bool) { for a in (try? AlarmManager.shared.alarms) ?? [] { if case .fixed(let d)? = a.schedule, test(d) { try? AlarmManager.shared.cancel(id: a.id) } } }
 }
 #endif
 
@@ -103,23 +108,23 @@ enum Wake {
         #if canImport(AlarmKit)
         guard #available(iOS 26.0, *) else { return "De wekker werkt vanaf iOS 26." }
         let plan = WakeStore.plan
-        WakeStore.prepare(services, on: plan.isOn || extra != nil)
-        if !plan.isOn && extra == nil { WakeAlarms.clear(); return nil }
+        WakeStore.prepare(services, on: plan.isOn || extra != nil || !WakeStore.once.isEmpty)
+        if let extra { WakeStore.once = WakeStore.once + [extra] }
         guard await WakeAlarms.allow() else { return "Geef HomeHub toegang tot wekkers in de Instellingen van je iPhone." }
-        var moments: [Date] = []
+        var moments = Set(WakeStore.once)
         if plan.isOn {
             // Eerst het rooster ophalen, daarna pas de oude wekkers weghalen. Zonder verbinding blijven ze dus staan.
-            guard let home = services.homeAssistant, let states = try? await home.states(), let roster = HomePick.roster(states), let end = Calendar.current.date(byAdding: .day, value: 14, to: Date()), let work = try? await home.work(roster.id, from: Date(), to: end) else { return "Je rooster is nu niet te lezen. De wekkers die al stonden, blijven staan." }
-            moments = WakePlan.moments(work.map(\.start), before: plan.before)
+            guard let home = services.homeAssistant, let states = try? await home.states(), let roster = HomePick.roster(states), let end = Calendar.current.date(byAdding: .day, value: 14, to: Date()), let work = try? await home.work(roster.id, from: Date(), to: end) else {
+                if let extra { try? await WakeAlarms.set(extra) }
+                return "Je rooster is nu niet te lezen. De wekkers die al stonden, blijven staan."
+            }
+            moments.formUnion(WakePlan.moments(work.map(\.start), before: plan.before))
         }
-        if let extra { moments.append(extra) }
-        // Een snooze die nog loopt, laten we met rust.
-        let soon = Date().addingTimeInterval(1800)
-        if WakeAlarms.all().contains(where: { $0 < soon }) && extra == nil { return nil }
-        let old = WakeAlarms.all()
+        let old = WakeAlarms.all(), soon = Date().addingTimeInterval(1800)
         do {
-            if plan.isOn { WakeAlarms.clear() }
-            for d in Set(moments).sorted() where plan.isOn || !old.contains(d) { try await WakeAlarms.set(d) }
+            // Wat binnen een half uur afgaat, zoals een snooze, laten we met rust.
+            for d in moments.sorted() where !old.contains(where: { abs($0.timeIntervalSince(d)) < 30 }) { try await WakeAlarms.set(d) }
+            WakeAlarms.clear { d in d > soon && !moments.contains { abs($0.timeIntervalSince(d)) < 30 } }
             return nil
         } catch { return "De wekker zetten lukt niet: \(error.localizedDescription)" }
         #else

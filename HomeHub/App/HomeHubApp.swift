@@ -82,7 +82,7 @@ struct HomeHubApp: App {
         Self.lastTidy = Date()
         if store.extra?.samen == nil { await store.loadExtra() }
         await Diary.shared.send(services.samen(store))
-        if WakeStore.plan.isOn { _ = await Wake.plan(services) }
+        if WakeStore.plan.isOn || !WakeStore.once.isEmpty { _ = await Wake.plan(services) }
     }
     @MainActor private static var lastTidy = Date.distantPast
 
@@ -241,6 +241,9 @@ private struct PreviewScreen: View {
         case "reboot": NavigationStack { GUIScreen(task: .reboot) }
         case "web": NavigationStack { WebScreen(target: WebTarget(title: "sonarr", url: store.config.urls[0])) }
         case let x where x.hasPrefix("x-"): RootView().onAppear { router.extra = Extra(rawValue: String(x.dropFirst(2))) }
+        case "webspelen", "webfilms": NavigationStack { SamenWebView(place: String(name.dropFirst(3)), title: "Samen") }
+        case "startsamen": RootView().onAppear { UserDefaults.standard.set(#"{"parts":["samen","quick"],"hidden":[]}"#, forKey: "startLayout") }
+        case "receptenlijst": NavigationStack { ShareHelpView() }
         case "koken": CookView(recipe: RecipeDraft(name: "Pasta pesto", servings: "2", time: "25 minuten", ingredients: ["200 gram pasta", "Potje pesto"], steps: ["Breng een grote pan water met zout aan de kook.", "Kook de pasta 10 minuten."])).task { await store.loadExtra() }
         case "receptlink": RootView().onAppear { router.handle(URL(string: "homehub://recept?url=https%3A%2F%2Fvoorbeeld.nl%2Fpasta")!) }
         default: RootView()

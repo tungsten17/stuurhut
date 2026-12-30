@@ -53,7 +53,7 @@ struct ChoreRow: View {
     }
     private var detail: String {
         if chore.nu { return chore.telaat == 0 ? "Vandaag" : chore.telaat == 1 ? "Sinds gisteren" : "Al \(chore.telaat) dagen te laat" }
-        return Samen.day(chore.op).map { Format.day($0) } ?? chore.rhythm
+        return Samen.day(chore.op).map { d in (2...6).contains(Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: d).day ?? 0) ? d.formatted(Date.FormatStyle(locale: nl).weekday(.wide)).capitalizedFirst : Format.day(d) } ?? chore.rhythm
     }
     private func run(_ action: String, _ extra: [String: JSONValue] = [:]) {
         isBusy = true
@@ -144,7 +144,7 @@ struct JourneyView: View {
             Section {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("\(Int(r.km.rounded()).formatted(.number.locale(nl))) km").font(.system(size: 40, weight: .bold)).monospacedDigit()
-                    Text("van \(Int(r.totaal).formatted(.number.locale(nl))) km, laatst gezien in \(r.laatst)").foregroundStyle(Theme.muted)
+                    Text("van \(Int(r.totaal).formatted(.number.locale(nl))) km, \(r.laatst == "Thuis" ? "net de deur uit" : "laatst gezien in \(r.laatst)")").foregroundStyle(Theme.muted)
                     ThinBar(fraction: r.totaal > 0 ? r.km / r.totaal : 0, color: Theme.accent)
                     if let next = r.volgende { Text("Nog \(next.km.formatted(.number.locale(nl))) km tot \(next.naam).").font(.body.weight(.semibold)) }
                 }
