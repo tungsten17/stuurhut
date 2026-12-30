@@ -33,7 +33,7 @@ const leeg = () => ({
   ],
   gedaan: [], uitstel: {}, gemeld: {}, uitjes: [], aftellen: [], swipes: {}, matches: [], stappen: { m: {}, a: {} }, reis: null, vrij: [], bezet: [],
   raden: [{ id: 'afwas', naam: 'Wie doet de afwas?', opties: [inst.namen?.m || 'M', inst.namen?.a || 'A'] }, { id: 'eten', naam: 'Wat eten we?', opties: ['Pasta', 'Rijst', 'Soep', 'Ovenschotel', 'Wraps', 'Restjes'] }, { id: 'film', naam: 'Welke film?', soort: 'films', opties: [] }],
-  gedraaid: {}, daden: [], prijs: {}, spel: null, uitslagen: [], briefjes: [], maaltijden: [],
+  gedraaid: {}, daden: [], prijs: {}, spel: null, uitslagen: [], briefjes: [], maaltijden: [], voorraad: [], producten: {},
 })
 let stand
 try { stand = { ...leeg(), ...JSON.parse(fs.readFileSync(BESTAND, 'utf8')) } } catch { stand = leeg() }
@@ -189,6 +189,11 @@ export async function tik() {
     const v = verslag(vandaag)
     if (v) await meld({ soort: 'verslag', titel: 'Dagverslag van je huis', bericht: v, link: 'homehub://dagverslag' })
   }
+  const over = bijnaOver(vandaag, 2)
+  if (over.length && m >= 16 * 60 && m < 21 * 60 && stand.gemeld.voorraad !== vandaag) {
+    stand.gemeld.voorraad = vandaag; bewaar()
+    await meld({ soort: 'huis', titel: over.length === 1 ? 'Dit moet op' : 'Deze moeten op', bericht: `${over.slice(0, 4).map(v => v.naam).join(', ')}. ${kies(['Vanavond eten we dus dat.', 'Het kijkt je al een week aan.', 'Morgen is het een wetenschappelijk experiment.'])}`, link: 'homehub://voorraad' })
+  }
   if (weekdag(vandaag) === 7 && m >= 17 * 60 && m < 22 * 60 && stand.gemeld.week !== vandaag) {
     stand.gemeld.week = vandaag; bewaar()
     await meld({ soort: 'week', titel: 'Je week in het kort', bericht: weekbericht(vandaag), link: 'homehub://week' })
@@ -206,6 +211,31 @@ function weekbericht(vandaag) {
   const komt = klusjes(vandaag).filter(k => k.op <= plus(vandaag, 7)).length, tel = stand.aftellen.filter(a => a.op >= vandaag && a.op <= plus(vandaag, 7)), w = week()
   return [stand.bezet?.length ? `${stand.bezet.filter(d => d > vandaag && d <= plus(vandaag, 7)).length} werkdagen` : '', `${komt} klusjes`, tel.length ? tel.map(a => a.titel).join(' en ') : '', w.winnaar ? `${naam(w.winnaar)} wint deze week en kiest de film` : 'het staat gelijk, dus niemand kiest de film'].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()) + '.'
 }
+
+// MARK: Voorraadkast
+
+/// Zoekt een streepjescode op bij Open Food Facts. Wat jij zelf invulde, gaat voor.
+async function product(code) {
+  if (stand.producten[code]) return { code, ...stand.producten[code] }
+  try {
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_nl,brands,quantity`, { headers: { 'User-Agent': 'HomeHub thuisgebruik' }, signal: AbortSignal.timeout(9000) }), p = (await r.json()).product
+    const naam = tekst(p?.product_name_nl || p?.product_name, 60)
+    return { code, naam: [naam, tekst(p?.quantity, 20)].filter(Boolean).join(' '), merk: tekst((p?.brands || '').split(',')[0], 30) }
+  } catch { return { code, naam: '', merk: '' } }
+}
+const bijnaOver = (vandaag, n = 3) => stand.voorraad.filter(v => v.houdbaar && v.houdbaar <= plus(vandaag, n)).sort((a, b) => a.houdbaar.localeCompare(b.houdbaar))
+
+// MARK: Reisdagboek
+
+/// Waar je was. Apart bestand, alleen te lezen met de sleutel van HomeHub, dus nooit in de webapp van een ander.
+const DAGBOEK = path.join(MAP, 'reisdagboek.json')
+let boek = []; try { boek = JSON.parse(fs.readFileSync(DAGBOEK, 'utf8')) } catch { /* nog leeg */ }
+function boekBij(lijst) {
+  const bekend = new Set(boek.map(b => b.op))
+  for (const b of lijst.slice(0, 500)) { const op = Number(b.op), lat = Number(b.lat), lon = Number(b.lon); if (op > 1.6e12 && op < nu() + 864e5 && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !bekend.has(op)) { boek.push({ op, tot: Number(b.tot) > op ? Number(b.tot) : null, lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, naam: tekst(b.naam, 80) }); bekend.add(op) } }
+  boek = boek.sort((a, b) => a.op - b.op).slice(-60000); boekSchrijf()
+}
+const boekSchrijf = () => { fs.writeFileSync(DAGBOEK + '.nieuw', JSON.stringify(boek), { mode: 0o600 }); fs.renameSync(DAGBOEK + '.nieuw', DAGBOEK) }
 
 // MARK: Filmlicht
 
@@ -283,6 +313,7 @@ function alles(w) {
     uitjes: stand.uitjes, aftellen: stand.aftellen.filter(a => a.op >= plus(vandaag, -1)).map(a => ({ ...a, nog: verschil(vandaag, a.op) })).sort((a, b) => a.op.localeCompare(b.op)),
     raden: stand.raden.map(r => r.soort === 'films' ? { ...r, opties: (stand.matches.length ? stand.matches.map(m => m.film.titel) : films.filter(f => f.thuis).map(f => f.titel)).slice(0, 12) } : r.id === 'eten' && stand.maaltijden.length ? { ...r, opties: stand.maaltijden.slice(0, 14) } : r),
     gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, reis: reis(w),
+    voorraad: w === 'tablet' ? [] : [...stand.voorraad].sort((a, b) => (a.houdbaar || '9').localeCompare(b.houdbaar || '9') || a.naam.localeCompare(b.naam)), verslagtekst: verslag(vandaag), uitslagen: stand.uitslagen.slice(0, 10),
   }
 }
 
@@ -338,6 +369,16 @@ const acties = {
   },
   rooster: (b, w) => { if (w !== 'm') return false; for (const k of ['vrij', 'bezet']) if (Array.isArray(b[k])) stand[k] = b[k].filter(isDag).slice(0, 70) },
   maaltijden: (b, w) => { if (w !== 'm' || !Array.isArray(b.lijst)) return false; stand.maaltijden = b.lijst.map(o => tekst(o, 60)).filter(Boolean).slice(0, 60) },
+  voorraadbij: b => {
+    const naam = tekst(b.naam, 80), code = /^\d{6,14}$/.test(b.code || '') ? b.code : ''; if (!naam) return false
+    if (code) { stand.producten[code] = { naam, merk: tekst(b.merk, 30), dagen: isDag(b.houdbaar) ? Math.max(verschil(dag(), b.houdbaar), 0) : stand.producten[code]?.dagen } }
+    const houdbaar = isDag(b.houdbaar) ? b.houdbaar : null, zelfde = !b.id && stand.voorraad.find(v => v.naam === naam && v.houdbaar === houdbaar && v.plek === (tekst(b.plek, 20) || 'Kast')), aantal = Math.min(Math.max(Math.round(Number(b.aantal)) || 1, 1), 99)
+    if (zelfde) { zelfde.aantal += aantal; return }
+    const v = { id: tekst(b.id, 40) || id(), naam, code, merk: tekst(b.merk, 30), aantal, houdbaar, plek: tekst(b.plek, 20) || 'Kast', op: nu() }, i = stand.voorraad.findIndex(x => x.id === v.id)
+    if (i < 0) stand.voorraad.push(v); else stand.voorraad[i] = v
+    stand.voorraad = stand.voorraad.slice(-1000)
+  },
+  voorraadaf: b => { const v = stand.voorraad.find(v => v.id === b.id); if (!v) return false; v.aantal -= b.alles ? v.aantal : 1; if (v.aantal <= 0) stand.voorraad = stand.voorraad.filter(x => x !== v) },
   briefje: (b, w) => { const t = tekst(b.tekst, 300); if (!t) return false; stand.briefjes.unshift({ id: id(), tekst: t, wie: w, op: nu() }); stand.briefjes = stand.briefjes.slice(0, 20) },
   briefjeweg: b => { stand.briefjes = stand.briefjes.filter(x => x.id !== b.id) },
   spel: (b, w) => { if (w === 'tablet') return false; spelActie(b, w) },
@@ -392,6 +433,14 @@ export const server = http.createServer(async (req, res) => {
       if (!w) return stuur(res, 401, { fout: 'Log eerst in.' })
       if (p === '/api/alles') { await laadFilms(); return stuur(res, 200, alles(w)) }
       if (p === '/api/live') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write('retry: 4000\n\n'); luisteraars.add(res); const slag = setInterval(() => res.write(': \n\n'), 25000); req.on('close', () => { luisteraars.delete(res); clearInterval(slag) }); return }
+      if (p === '/api/product') { const c = u.searchParams.get('code') || ''; return /^\d{6,14}$/.test(c) ? stuur(res, 200, await product(c)) : stuur(res, 400, { fout: 'Dit is geen streepjescode van een product.' }) }
+      if (p === '/api/dagboek') {
+        // Alleen met de sleutel van de app, niet met een browserkoekje.
+        if (!gelijk(req.headers.authorization || '', 'Bearer ' + inst.appsleutel)) return stuur(res, 404, { fout: 'Onbekend.' })
+        if (req.method === 'POST') { const b = await lees(req); if (b.wis === 'alles') { boek = []; boekSchrijf() } else if (b.wis && Number(b.wis.van)) { boek = boek.filter(x => x.op < Number(b.wis.van) || x.op >= Number(b.wis.tot)); boekSchrijf() } else if (Array.isArray(b.punten)) boekBij(b.punten); return stuur(res, 200, { ok: true, aantal: boek.length }) }
+        const van = Number(u.searchParams.get('van')) || 0, tot = Number(u.searchParams.get('tot')) || 9e15
+        return stuur(res, 200, { punten: boek.filter(x => x.op >= van && x.op < tot), aantal: boek.length, eerste: boek[0]?.op || null })
+      }
       if (p === '/api/verras') return stuur(res, 200, verras(dag(), await laadWeer(), stand))
       if (p === '/api/poster') {
         const f = [...films, ...stand.matches.map(m => m.film)].find(f => f.id === u.searchParams.get('id'))

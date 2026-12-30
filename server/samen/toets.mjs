@@ -47,6 +47,14 @@ assert.equal((await doe('/api/doe', { actie: 'uitje', naam: 'X', link: 'javascri
 await doe('/api/doe', { actie: 'stappen', aantal: '12.345' }, anne); assert.equal(toets.stand().stappen.a['2027-01-10'], 12345); assert.equal((await (await doe('/api/alles', null, app)).json()).wedstrijd.deze.a.punten >= 6, true)
 const kort = await (await doe('/api/link', null, app)).json(); const o = await doe(kort.pad); assert.equal(o.status, 302); assert.equal((await doe(kort.pad.replace('m.', 'tablet.'))).status, 403)
 assert.equal((await doe('/api/link', null, anne)).status, 404)
+// Voorraad en reisdagboek
+await doe('/api/doe', { actie: 'voorraadbij', naam: 'Melk', code: '8712345678906', houdbaar: '2027-01-11' }, app); await doe('/api/doe', { actie: 'voorraadbij', naam: 'Melk', houdbaar: '2027-01-11', aantal: 2 }, app)
+assert.equal(toets.stand().voorraad.length, 1); assert.equal(toets.stand().voorraad[0].aantal, 3); assert.equal((await (await doe('/api/product?code=8712345678906', null, app)).json()).naam, 'Melk')
+op('2027-01-10T16:30:00+01:00'); globalThis.verstuurd = []; await s.tik(); assert.ok(globalThis.verstuurd.some(v => v.titel === 'Dit moet op'))
+await doe('/api/doe', { actie: 'voorraadaf', id: toets.stand().voorraad[0].id, alles: true }, app); assert.equal(toets.stand().voorraad.length, 0)
+assert.equal((await doe('/api/dagboek', { punten: [{ op: Date.parse('2027-01-09T10:00:00Z'), lat: 52.1, lon: 5.1, naam: 'Park' }, { op: 5, lat: 1, lon: 1 }] }, app)).status, 200)
+assert.equal((await (await doe('/api/dagboek', null, app)).json()).punten.length, 1); assert.equal((await doe('/api/dagboek', null, anne)).status, 404); assert.equal((await doe('/api/dagboek', null, { Cookie: o.headers.get('set-cookie').split(';')[0] })).status, 404)
+await doe('/api/dagboek', { wis: 'alles' }, app); assert.equal((await (await doe('/api/dagboek', null, app)).json()).aantal, 0)
 // Moordspel met een gast
 await doe('/api/doe', { actie: 'spel', wat: 'nieuw', zaak: 'vuurtoren' }, app); const code = toets.stand().spel.code
 assert.equal((await doe('/api/spel/meedoen', { code: '0', naam: 'Gast' })).status, 404)
