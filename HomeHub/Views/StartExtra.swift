@@ -29,6 +29,12 @@ struct MorningPanel: View {
     @Environment(Router.self) private var router
     @AppStorage("ownerName") private var owner = ""
     private struct Row: Identifiable { let icon, title, detail: String; var id: String { title } }
+    private static var hour: Int {
+        #if DEBUG
+        if let h = ProcessInfo.processInfo.environment["HOMEHUB_HOUR"].flatMap({ Int($0) }) { return h }
+        #endif
+        return Calendar.current.component(.hour, from: Date())
+    }
 
     private var rows: [Row] {
         let states = status.states
@@ -53,7 +59,7 @@ struct MorningPanel: View {
         return all
     }
     var body: some View {
-        let hour = Calendar.current.component(.hour, from: Date()), rows = rows
+        let hour = Self.hour, rows = rows
         if (5..<12).contains(hour) && !rows.isEmpty {
             CardSection("Je ochtend") {
                 ForEach(rows) { r in HStack(spacing: 13) { TileIcon(icon: r.icon); VStack(alignment: .leading, spacing: 2) { Text(r.title).font(.body.weight(.semibold)).lineLimit(2); Text(r.detail).font(.system(size: 14)).foregroundStyle(Theme.muted) } }.accessibilityElement(children: .combine) }

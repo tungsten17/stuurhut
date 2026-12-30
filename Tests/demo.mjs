@@ -1,9 +1,10 @@
 // Nagebootste Unraid-server voor de schermtest. Logt acties naar demo.log.
 import http from 'node:http';
 import { appendFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 const port = Number(process.argv[2] ?? 18080), log = l => appendFileSync('demo.log', l + '\n');
 const label = p => p ? { 'net.unraid.docker.webui': `http://[IP]:[PORT:${p}]` } : {};
-const names = [['sonarr', 8989], ['seerr', 5055], ['scrutiny', 8080, 8082], ['Redis', 0, 6379], ['radarr', 7878], ['qbittorrent', 8080, null, 'container:id-gluetun'], ['prowlarr', 9696], ['jellyfin', 8096], ['homepage', 3000, 3001], ['gluetun', 0, 8080], ['bazarr', 6767], ['wa-qr', 0], ['paperless-ngx', 8000], ['Paperless-AI', 3000], ['flaresolverr', 8191], ['turing-monitor', 0], ['labelprint', 0, 9180], ['ntfy', 0, 8099], ['calibre-web-automated', 8083], ['bindery', 8787], ['wa-notify', 0], ['Unraid-MCP', 0, 6970]];
+const names = [['sonarr', 8989], ['seerr', 5055], ['scrutiny', 8080, 8082], ['Redis', 0, 6379], ['radarr', 7878], ['qbittorrent', 8080, null, 'container:id-gluetun'], ['prowlarr', 9696], ['jellyfin', 8096], ['homepage', 3000, 3001], ['gluetun', 0, 8080], ['bazarr', 6767], ['wa-qr', 0], ['paperless-ngx', 8000], ['Paperless-AI', 3000], ['flaresolverr', 8191], ['turing-monitor', 0], ['labelprint', 0, 9180], ['ntfy', 80, 8090, 8099], ['calibre-web-automated', 8083], ['bindery', 8787], ['wa-notify', 0], ['Unraid-MCP', 0, 6970]];
 const containers = names.map(([n, ui, pub = ui, mode = 'bridge'], i) => ({ id: `srv:id-${n}`, names: ['/' + n], image: `ghcr.io/linuxserver/${n}:latest`, state: n === 'wa-qr' ? 'EXITED' : 'RUNNING', status: n === 'wa-qr' ? 'Exited (137) 2 hours ago' : 'Up 39 hours', autoStart: n !== 'wa-qr', autoStartOrder: i, autoStartWait: null, labels: label(ui), hostConfig: { networkMode: mode }, ports: pub ? [{ ip: '0.0.0.0', privatePort: ui || pub, publicPort: pub, type: 'TCP' }] : [] }));
 const disk = (id, name, size, used, o = {}) => ({ id, name, device: 'sda', size, status: 'DISK_OK', temp: 40, numErrors: 0, fsSize: String(size), fsFree: size - used, fsUsed: used, ...o });
 const sensor = (id, value) => ({ id, name: id, type: 'CUSTOM', current: { value, unit: 'CELSIUS', status: 'NORMAL' } });
@@ -22,7 +23,7 @@ const answers = {
   Shares: () => ({ shares: ['appdata', 'data', 'domains', 'isos'].map(n => ({ id: n, name: n, comment: '', free: 796120000, used: 0 })) }),
   NotificationCount: () => ({ notifications: { overview: { unread: { info: 1, warning: 1, alert: 0, total: 2 } } } }),
   Notifications: () => ({ notifications: { list: [{ id: '1', title: 'Docker', subject: 'Update beschikbaar voor sonarr', description: 'Er staat een nieuwe versie klaar.', importance: 'INFO', timestamp: null, formattedTimestamp: '28-12-2026 09:12' }, { id: '2', title: 'Schijf', subject: 'cache is 83% vol', description: 'Pool nadert de limiet.', importance: 'WARNING', timestamp: null, formattedTimestamp: '27-12-2026 22:40' }] } }),
-  LogFile: () => ({ logFile: { totalLines: 1, content: new Date(Date.now() - 864e5).toISOString().slice(0, 19).replace('T', ' ') + ' klaar zonder fouten' } }),
+  LogFile: v => v?.path === '/var/log/homehub.json' ? { logFile: { totalLines: 1, content: JSON.stringify(hulp()) } } : ({ logFile: { totalLines: 1, content: new Date(Date.now() - 864e5).toISOString().slice(0, 19).replace('T', ' ') + ' klaar zonder fouten' } }),
   InstalledPlugins: () => ({ installedUnraidPlugins: plugins }),
   LogFiles: () => ({ logFiles: [{ name: 'gdrive-backup.log', path: '/var/log/gdrive-backup.log', size: 1000, modifiedAt: '' }, { name: 'syslog', path: '/var/log/syslog', size: 120000, modifiedAt: '' }] }),
 };
@@ -56,6 +57,11 @@ http.createServer((q, r) => {
 }).listen(port);
 
 // Nagebootste Seerr, qBittorrent, Paperless en labelpagina.
+// Wat het hulpscript op de server klaarzet.
+const nuS = () => Math.floor(Date.now() / 1000), dig = c => `sha256:${c.repeat(64)}`;
+const hulp = () => ({ op: nuS(), mappen: { op: nuS() - 3600, lijst: [['media', 144.6e9], ['media/movies', 101.7e9], ['media/tv', 42e9], ['system', 41.1e9], ['system/docker', 40.1e9], ['domains', 20.2e9], ['appdata', 3.2e9], ['appdata/jellyfin', 0.28e9], ['paperless', 0.09e9]].map(([p, bytes]) => ({ pad: '/mnt/user/' + p, bytes })) },
+  apps: { sonarr: { sjabloon: '/boot/config/plugins/dockerMan/templates-user/my-sonarr.xml', beeld: 'ghcr.io/linuxserver/sonarr:latest', versies: [{ digest: 'ghcr.io/linuxserver/sonarr@' + dig('a'), versie: '4.0.20.3014', sinds: nuS() - 86400 }, { digest: 'ghcr.io/linuxserver/sonarr@' + dig('b'), versie: '4.0.19.2980', sinds: nuS() - 9 * 86400 }] } },
+  snelheid: Array.from({ length: 20 }, (_, i) => ({ op: nuS() - i * 28800, down: 780 + 60 * Math.sin(i), up: 600 + 30 * Math.cos(i), ping: 5 })), vast: [], uitval: [{ van: nuS() - 200000, tot: nuS() - 199000 }], backup: { bezig: false, gestart: nuS() - 90000, klaar: nuS() - 89000, gelukt: true } });
 const serve = (port, handler) => http.createServer((q, r) => {
   const chunks = []; q.on('data', d => chunks.push(d)); q.on('end', () => {
     const body = Buffer.concat(chunks).toString('latin1'), u = new URL(q.url, 'http://x');
@@ -146,6 +152,7 @@ serve(8096, (q, path, query, body, json, r) => {
   if (path === '/Users') return json([{ Id: 'u1' }]);
   if (path === '/Sessions') return json([{ Id: 's1', UserName: 'Martijn', Client: 'Jellyfin Android TV', DeviceName: 'Woonkamer', SupportsMediaControl: true, PlayState: { PositionTicks: 5, IsPaused: false }, NowPlayingItem: { Id: 'x', Name: 'Hello, Ms. Cobel', SeriesName: 'Severance', IndexNumber: 1, ParentIndexNumber: 2, RunTimeTicks: 10 } }, { Id: 's2', UserName: 'x' }]);
   if (path === '/Items') { const t = query.get('includeItemTypes'); return json({ Items: t === 'Movie' ? [{ Id: 'm', ProviderIds: { Tmdb: '438631' }, UserData: { LastPlayedDate: '2026-05-01T20:00:00.1234567Z' } }] : t === 'Series' ? [{ Id: 's', ProviderIds: { Tvdb: '371980' } }] : [{ Id: 'e', SeriesId: 's', UserData: { LastPlayedDate: '2026-11-02T20:00:00.0000000Z' } }, { Id: 'e2', SeriesId: 's', UserData: { LastPlayedDate: '2026-10-02T20:00:00.0000000Z' } }] }); }
+  if (path === '/UserItems/Resume') return json({ Items: [{ Id: 'r1', Name: 'Hello, Ms. Cobel', SeriesName: 'Severance', SeriesId: 's', IndexNumber: 1, ParentIndexNumber: 2, UserData: { PlayedPercentage: 42 } }, { Id: 'r2', Name: 'Arrival', UserData: { PlayedPercentage: 71 } }] });
   if (path === '/Items/Latest') return json(['Dune: Part Two', 'Arrival', 'Dark', 'The Bear', 'Oppenheimer'].map((Name, i) => ({ Id: 'i' + i, Name, Type: 'Movie', ProductionYear: 2024 - i })));
   json({ Version: '12' });
 });
@@ -202,12 +209,21 @@ haServer((q, r) => {
   const path = q.url.split('?')[0], json = v => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(v)); };
   if (path === '/manifest.json') return json({ name: 'Home Assistant' });
   const nu = Date.now(), iso = ms => new Date(nu + ms).toISOString(), uur = 3600000;
-  if (q.method === 'POST') { let t = ''; q.on('data', c => t += c); return q.on('end', () => { log(`HA ${path} ${t}`); json([]); }); }
+  if (q.method === 'POST') { let t = ''; q.on('data', c => t += c); return q.on('end', () => { log(`HA ${path} ${t}`);
+    if (path.endsWith('/get_items')) return json({ changed_states: [], service_response: { 'todo.keuken_picnic_winkelwagen': { items: [{ uid: '1', summary: 'Komkommer (1 stuk)', status: 'needs_action' }, { uid: '2', summary: 'Halfvolle melk 1 L (2 stuks)', status: 'needs_action' }] } } });
+    if (path.endsWith('/get_forecasts')) return json({ service_response: { 'weather.buienradar': { forecast: [{ datetime: iso(0), condition: 'rainy', temperature: 8.4, templow: 4, precipitation: 3.2 }] } } });
+    if (path.endsWith('/generate_data')) return json({ service_response: { data: /zoekwoorden/.test(t) ? 'internet, Ziggo' : 'Je betaalt € 52,50 per maand aan Ziggo. [1]' } });
+    if (path.endsWith('/conversation/process')) return json({ response: { speech: { plain: { speech: 'Het is binnen 20,4 graden.' } } }, conversation_id: 'c1' });
+    json([]); }); }
+  const lamp = { supported_color_modes: ['color_temp', 'xy'], brightness: 200 };
   const vermogen = { device_class: 'power', unit_of_measurement: 'W' };
   if (path === '/api/states') return json([['camera.fietscamera_hd_stream_direct', 'idle', 'Fietscamera HD Stream (Direct)'], ['camera.woonkamer', 'idle', 'Woonkamer', { last_video_id: 1 }], ['camera.woonkamer_tapo_c200_hd_stream_direct', 'idle', 'Tapo C200 HD Stream (Direct)'], ['camera.woonkamer_lenovo_tab_m10_hd', 'idle', 'Lenovo Tab M10'],
     ...['up', 'down', 'left', 'right'].map(d => [`button.woonkamer_tapo_c200_move_${d}`, 'unknown', `Draai ${d}`]), ['button.voordeur_open_deur', 'unknown', 'Voordeur Open deur'],
     ['event.voordeur_ding', iso(-3 * uur), 'Voordeur Ding', { device_class: 'doorbell' }], ['event.voordeur_intercom_ontgrendelen', iso(-26 * uur), 'Intercom ontgrendelen'],
-    ['light.keuken', 'on', 'Lichten keuken'], ['light.gang', 'off', 'Licht gang'], ['light.woonkamer', 'on', 'Licht woonkamer'], ['script.slaapstand', 'off', 'Slaapstand'], ['script.film_kijken', 'off', 'Film kijken'], ['scene.avond', 'unknown', 'Avond'],
+    ['light.keuken', 'on', 'Lichten keuken', lamp], ['light.gang', 'off', 'Licht gang', lamp], ['light.woonkamer', 'on', 'Licht woonkamer', { ...lamp, brightness: 140, color_temp_kelvin: 2700, min_color_temp_kelvin: 2000, max_color_temp_kelvin: 6500 }], ['light.tv_strip', 'unavailable', 'Tv-strip', lamp], ['switch.kerst', 'on', 'Kerstboom Stopcontact', { device_class: 'outlet' }],
+    ['sensor.woonkamer_temperatuur', '20.4', 'Temperatuur', { device_class: 'temperature', unit_of_measurement: '°C' }], ['sensor.p1_meter_energie_import', '4184.1', 'Import', { device_class: 'energy' }], ['todo.keuken_picnic_winkelwagen', '2', 'Picnic Winkelwagen'], ['sensor.picnic_totale_waarde_winkelwagen', '23.45', 'x'], ['notify.echo_dot_max_martijn_aankondigen', 'unknown', 'Echo Dot Max Aankondigen'],
+    ['conversation.openai_conversation', 'unknown', 'ChatGPT'], ['ai_task.openai_ai_task', 'unknown', 'AI'], ['weather.buienradar', 'rainy', 'Buienradar', { temperature: 7.2 }], ['sensor.a_duolingo_streak', '539', 'x'], ['sensor.a_duolingo_today_xp', '0', 'x'], ['person.m', 'home', "Martijn's Huis"], ['binary_sensor.kantoordienst_vanochtend', 'on', 'x'], ['sensor.woon_werk_vertrek', iso(0), 'x', { departure_time_planned: '08:13', departure_time_actual: '08:13', departure_platform_actual: '1', next: '08:33' }],
+    ['sensor.x_unraid_cpu_usage', '20', 'x'], ['sensor.x_unraid_ram_usage', '60', 'x'], ['sensor.x_unraid_temperature_average', '50', 'x'], ['sensor.x_unraid_array_usage', '16', 'x'], ['input_boolean.homehub_nachtupdates', 'on', 'x'], ['input_text.homehub_nachtapps_1', 'sonarr,radarr', 'x'], ['input_text.homehub_nachtapps_2', '', 'x'], ['input_boolean.homehub_vakantie', 'off', 'x'], ['script.slaapstand', 'off', 'Slaapstand'], ['script.film_kijken', 'off', 'Film kijken'], ['scene.avond', 'unknown', 'Avond'],
     ['sensor.p1_meter_vermogen', '412', 'P1 meter Vermogen', vermogen], ['sensor.wasmachine_vermogen', '180', 'Wasmachine', vermogen], ['sensor.koelkast_vermogen', '65', 'Koelkast', vermogen], ['sensor.tv_vermogen', '48', 'Televisie', vermogen],
     ['sensor.postnl_inkomende_pakketten', '3', 'PostNL', { parcels: [{ carrier: 'PostNL', barcode: 'A1', sender: 'Coolblue', status: 'out_for_delivery', delivered: false, planned_from: iso(uur / 2), planned_to: iso(2 * uur), url: 'https://postnl.nl/x' }, { carrier: 'DHL', barcode: 'A2', sender: 'Bol', status: 'in_transit', delivered: false, planned_from: iso(26 * uur), planned_to: iso(28 * uur) }, { carrier: 'Amazon', barcode: 'A4', contents: 'Kabel', pickup: true, pickup_point: 'Primera Dorpsstraat', status: 'ready_for_pickup', delivered: false }] }],
     ['sensor.postnl_bezorgde_pakketten', '1', 'PostNL', { parcels: [{ carrier: 'PostNL', barcode: 'A3', sender: 'HEMA', status: 'delivered', delivered: true, delivered_at: iso(-20 * uur) }] }],
@@ -217,6 +233,46 @@ haServer((q, r) => {
   if (path.startsWith('/api/calendars/')) return json([{ summary: 'Kantoordag', start: { date: iso(0).slice(0, 10) }, end: { date: iso(24 * uur).slice(0, 10) } }, { summary: 'Tandarts', location: 'Dorpsplein 4', start: { dateTime: iso(uur) }, end: { dateTime: iso(2 * uur) } }]);
   if (path.startsWith('/api/logbook/')) return json([['Er wordt aangebeld', 'deurbel¦Er staat iemand voor de deur.¦homehub://deurbel', -3], ['Pakket bezorgd', 'pakketten¦HEMA is bezorgd.¦homehub://pakketten', -20], ['Back-up te oud', 'server¦De laatste back-up is 9 dagen oud.¦homehub://start', -30]].map(([name, message, t]) => ({ when: iso(t * uur), name, message, entity_id: 'script.homehub_melding' })));
   if (path.startsWith('/api/history/period/')) return json([[-3, -27, -50].map(t => ({ state: iso(t * uur) }))]);
+  if ((/camera_proxy|belfoto/.test(path)) && !haBestaat('shots/beeld.jpg')) { r.statusCode = 404; return r.end(); }
+  if (path === '/belfoto.jpg') { r.setHeader('content-type', 'image/jpeg'); return r.end(haLees('shots/beeld.jpg')); }
   if (/camera_proxy\/camera(\.|%2E)(fietscamera|woonkamer)/i.test(path) && haBestaat('shots/beeld.jpg')) { r.setHeader('content-type', 'image/jpeg'); return r.end(haLees('shots/beeld.jpg')); }
   r.statusCode = 404; r.end();
+}).on('upgrade', (q, sock) => {
+  sock.on('error', () => {});
+  sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + createHash('sha1').update(q.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64') + '\r\n\r\n');
+  const send = v => { const d = Buffer.from(JSON.stringify(v)); const h = d.length < 126 ? Buffer.from([0x81, d.length]) : Buffer.from([0x81, 126, d.length >> 8, d.length & 255]); sock.write(Buffer.concat([h, d])); };
+  const naam = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}_${[d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join('-')}.jpg`;
+  const antwoord = m => {
+    switch (m.type) {
+      case 'config/area_registry/list': return [{ area_id: 'woonkamer', name: 'Woonkamer' }, { area_id: 'keuken', name: 'Keuken' }];
+      case 'config/device_registry/list': return [{ id: 'd1', area_id: 'keuken' }];
+      case 'config/entity_registry/list': return [['light.woonkamer', 'woonkamer'], ['light.tv_strip', 'woonkamer'], ['light.gang', 'woonkamer'], ['switch.kerst', 'woonkamer'], ['scene.avond', 'woonkamer'], ['sensor.woonkamer_temperatuur', 'woonkamer'], ['light.keuken', null, 'd1']].map(([entity_id, area_id, device_id = null]) => ({ entity_id, area_id, device_id, hidden_by: null, disabled_by: null, entity_category: null }));
+      case 'recorder/statistics_during_period': { const stap = { '5minute': 3e5, hour: 36e5, day: 864e5 }[m.period], uit = {}; for (const id of m.statistic_ids) { uit[id] = []; for (let t = Math.ceil(Date.parse(m.start_time) / stap) * stap; t < Date.now(); t += stap) uit[id].push({ start: t, end: t + stap, [m.types[0]]: m.types[0] === 'change' ? 4 + Math.sin(t / 1e8) * 2 : (/ram/.test(id) ? 58 : /temp/.test(id) ? 50 : /array/.test(id) ? 10 + (t - Date.now()) / 864e5 * 0.2 : 22) + Math.sin(t / stap) * 6 }); } return uit; }
+      case 'media_source/browse_media': return { children: [-3, -27].map(u => ({ title: naam(new Date(Date.now() + u * 36e5)) })) };
+      case 'media_source/resolve_media': return { url: '/belfoto.jpg?authSig=x', mime_type: 'image/jpeg' };
+      default: return [];
+    }
+  };
+  let buf = Buffer.alloc(0);
+  sock.on('data', d => {
+    buf = Buffer.concat([buf, d]);
+    while (buf.length >= 6) {
+      let len = buf[1] & 127, at = 2; if (len === 126) { len = buf.readUInt16BE(2); at = 4; }
+      if (buf.length < at + 4 + len) return;
+      const mask = buf.subarray(at, at + 4), data = Buffer.from(buf.subarray(at + 4, at + 4 + len)).map((b, i) => b ^ mask[i % 4]), op = buf[0] & 15; buf = buf.subarray(at + 4 + len);
+      if (op === 8) return sock.end();
+      if (op !== 1) continue;
+      const m = JSON.parse(data.toString());
+      if (m.type === 'auth') send({ type: 'auth_ok' }); else { log('HA ws ' + m.type); send({ id: m.id, type: 'result', success: true, result: antwoord(m) }); }
+    }
+  });
+  send({ type: 'auth_required' });
 }).listen(8124);
+serve(6767, (q, path, query, body, json, r) => {
+  if (q.headers['x-api-key'] !== 'geheim') return json({}, 401);
+  if (q.method === 'PATCH') { log(`BAZARR ${q.url}`); r.statusCode = 204; return r.end(); }
+  if (path === '/api/movies/wanted') return json({ data: [{ title: 'Arrival', radarrId: 4, missing_subtitles: [{ name: 'Dutch' }] }], total: 1 });
+  if (path === '/api/episodes/wanted') return json({ data: [{ seriesTitle: 'Severance', episode_number: '2x04', episodeTitle: 'x', sonarrSeriesId: 1, sonarrEpisodeId: 9, missing_subtitles: [{ name: 'Dutch' }] }], total: 1 });
+  json({ data: {} });
+});
+http.createServer((q, r) => { let t = ''; q.on('data', c => t += c); q.on('end', () => { log(`NTFY ${q.url} ${t}`); r.end('{}'); }); }).listen(8090);
