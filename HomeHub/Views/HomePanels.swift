@@ -64,6 +64,8 @@ struct BackupsPanel: View {
                         .accessibilityElement(children: .combine)
                         if b.id != backups.last?.id { Divider().padding(.leading, 54) }
                     }
+                    Divider()
+                    BackupNow()
                 }
             }
         }
@@ -84,18 +86,69 @@ final class HomeStatus {
     private(set) var parcelGroups: [ParcelGroup] = []
     private(set) var agenda: [AgendaItem] = []
     private(set) var backups: [Backup] = []
+    private(set) var rings: [DoorLog.Ring] = []
+    private(set) var doorMoments: [DoorLog.Moment] = []
+    private(set) var forecast: [Forecast] = []
+    private(set) var rooms: [HARoom] = []
+    /// Zolang er geen verbinding is, zie je de laatst bekende stand van dit moment.
+    private(set) var rememberedAt: Date?
+    @ObservationIgnored private var pictures: [String: UIImage] = [:]
+    @ObservationIgnored private var lastCleaning = Date.distantPast
+
+    init() {
+        if let old = Remembered.load("huis", as: [HAState].self) { show(old.value); rememberedAt = old.date }
+    }
 
     func loadHome(_ services: ServicesStore) async {
         guard let fresh = try? await services.homeAssistant?.states(), !Task.isCancelled else { return }
-        states = fresh
-        let now = Parcel.all(in: fresh), groups = ParcelGroup.groups(Parcel.all(in: fresh, history: true))
-        if now != parcels { parcels = now }
-        if groups != parcelGroups { parcelGroups = groups }
+        rememberedAt = nil
+        show(fresh)
         // De naam voor de begroeting komt de eerste keer uit Home Assistant.
-        if UserDefaults.standard.string(forKey: "ownerName") == nil, let person = fresh.first(where: { $0.domain == "person" }) {
-            UserDefaults.standard.set(person.name.split(separator: " ").first.map(String.init)?.capitalizedFirst ?? "", forKey: "ownerName")
+        let known = UserDefaults.standard.string(forKey: "ownerName")
+        if let known, known.range(of: "['’`´]s$", options: .regularExpression) != nil { UserDefaults.standard.set(OwnerWord.clean(known), forKey: "ownerName") }
+        if known == nil, let person = fresh.first(where: { $0.domain == "person" }) {
+            UserDefaults.standard.set(OwnerWord.clean(person.name), forKey: "ownerName")
         }
     }
+    private func show(_ fresh: [HAState]) {
+        states = fresh
+        let all = Parcel.all(in: fresh, history: true), now = Parcel.all(in: fresh), groups = ParcelGroup.groups(all)
+        if now != parcels { parcels = now }
+        if groups != parcelGroups { parcelGroups = groups }
+        let old = ParcelArchive.load(), merged = PastParcel.merge(old, all)
+        if merged.count != old.count { ParcelArchive.save(merged) }
+    }
+
+    // MARK: Voordeur
+
+    func loadDoor(_ services: ServicesStore) async {
+        guard let client = services.homeAssistant, let bell = HomePick.bell(states) else { return }
+        let bells = (try? await client.moments(bell.id)) ?? []
+        var unlocked: [Date] = [], ways: [DoorOpening] = []
+        if let opened = HomePick.opened(states) { unlocked = (try? await client.moments(opened.id)) ?? [] }
+        if let button = HomePick.doorButton(states) { ways = (try? await client.openings(button.id)) ?? [] }
+        let photos = (try? await client.bellPhotos()) ?? []
+        if Task.isCancelled { return }
+        rings = DoorLog.rings(bells, unlocked: unlocked, photos: photos)
+        doorMoments = DoorLog.moments(rings, unlocked: unlocked, ways: ways)
+        // Foto's blijven zeven dagen staan.
+        if Date().timeIntervalSince(lastCleaning) > 3600 {
+            lastCleaning = Date()
+            for old in photos where Date().timeIntervalSince(old.date) > 7 * 86400 { try? await client.remove(old) }
+        }
+    }
+    func picture(_ photo: BellPhoto, _ services: ServicesStore) async -> UIImage? {
+        if let hit = pictures[photo.id] { return hit }
+        guard let data = try? await services.homeAssistant?.picture(photo), let image = UIImage(data: data) else { return nil }
+        if pictures.count > 40 { pictures = [:] }
+        pictures[photo.id] = image
+        return image
+    }
+    func loadForecast(_ services: ServicesStore) async {
+        guard let weather = states.first(where: { $0.id == "weather.forecast_thuis" }) ?? HomePick.weather(states), let list = try? await services.homeAssistant?.forecast(weather.id), !Task.isCancelled else { return }
+        forecast = list
+    }
+    func loadRooms(_ services: ServicesStore) async { if let list = try? await services.homeAssistant?.rooms(), !Task.isCancelled { rooms = list } }
     func loadAgenda(_ services: ServicesStore) async { if let list = try? await services.homeAssistant?.agenda(), !Task.isCancelled { agenda = list } }
 
     func loadBackups(_ store: ServerStore, _ services: ServicesStore) async {

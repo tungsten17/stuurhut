@@ -8,6 +8,8 @@ struct Parcel: Identifiable, Equatable, Sendable {
     let from, to, deliveredAt: Date?
     var link: URL?
     var pickupPoint: String?
+    /// De code die je bij het afhaalpunt laat zien, als de bezorger die doorgeeft.
+    var pickupCode: String?
 
     /// Leest de lijst "parcels" van alle bezorgdiensten. Een pakket dat twee diensten melden, telt één keer.
     static func all(in states: [HAState], now: Date = Date(), history: Bool = false) -> [Parcel] {
@@ -23,7 +25,7 @@ struct Parcel: Identifiable, Equatable, Sendable {
                 let id = item["barcode"]?.text ?? "\(state.entity_id)-\(found.count)"
                 let parcel = Parcel(id: id, carrier: item["carrier"]?.text ?? "Pakket", title: name ?? "Pakket", status: label(item["status"]?.text ?? "", raw: item["raw_status"]?.text),
                                     isDelivered: delivered, needsPickup: pickup, from: date("planned_from"), to: date("planned_to"), deliveredAt: date("delivered_at"),
-                                    link: item["url"]?.text.flatMap(URL.init(string:)).flatMap { ["http", "https"].contains($0.scheme) ? $0 : nil }, pickupPoint: item["pickup_point"]?.text ?? item["pickup_point"]?["name"]?.text)
+                                    link: item["url"]?.text.flatMap(URL.init(string:)).flatMap { ["http", "https"].contains($0.scheme) ? $0 : nil }, pickupPoint: item["pickup_point"]?.text ?? item["pickup_point"]?["name"]?.text, pickupCode: Self.code(in: item))
                 if let old = found[id], old.isDelivered || !delivered { continue }
                 found[id] = parcel
             }
@@ -33,6 +35,15 @@ struct Parcel: Identifiable, Equatable, Sendable {
             .sorted { ($0.isDelivered ? 1 : 0, $0.from ?? .distantFuture, $0.id) < ($1.isDelivered ? 1 : 0, $1.from ?? .distantFuture, $1.id) }
     }
 
+    private static func code(in value: JSONValue, _ depth: Int = 0) -> String? {
+        guard depth < 5 else { return nil }
+        if case .array(let list) = value { return list.lazy.compactMap { code(in: $0, depth + 1) }.first }
+        guard case .object(let all) = value else { return nil }
+        for (key, v) in all where key.lowercased().replacingOccurrences(of: "_", with: "").range(of: "(pickup|collect|afhaal|locker)(code|pin)", options: .regularExpression) != nil {
+            if let text = v.text, (3...24).contains(text.count) { return text }
+        }
+        return all.values.lazy.compactMap { code(in: $0, depth + 1) }.first
+    }
     private static func label(_ status: String, raw: String?) -> String {
         if raw?.contains("NOT_HOME") == true { return "Niet thuis, nieuwe poging" }
         switch status {
@@ -126,13 +137,14 @@ struct Backup: Identifiable, Equatable, Sendable {
 
 struct StartLayout: Codable, Equatable, Sendable {
     enum Part: String, Codable, CaseIterable, Sendable {
-        case quick, actions, today, attention, parcels, backups, documents, apps, downloads
+        case quick, actions, today, attention, watching, parcels, backups, documents, apps, downloads
         var title: String {
             switch self {
             case .quick: return "Snelle bediening"
             case .today: return "Vandaag"
             case .actions: return "Snelknoppen"
             case .attention: return "Aandacht nodig"
+            case .watching: return "Verder kijken"
             case .parcels: return "Pakketjes"
             case .backups: return "Back-ups"
             case .documents: return "Nieuwe documenten"

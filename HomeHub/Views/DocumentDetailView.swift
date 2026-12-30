@@ -141,6 +141,8 @@ struct DocumentView: View {
     @State private var confirmDelete = false
     @State private var asLabel = false
     @State private var editsExpiry = false
+    @State private var cancels = false
+    @State private var pinned = PinnedPapers.shared
     @State private var files = DocumentFiles()
 
     private var isPDF: Bool { data?.starts(with: Data("%PDF".utf8)) ?? false }
@@ -173,6 +175,10 @@ struct DocumentView: View {
                     ForEach(catalog.folders) { f in Button(f.name) { Task { await DocumentLibrary.shared.move([document.id], to: f.id, services.paperless(store), store); await reload() } }.disabled(f.id == document.storage_path) }
                 }
                 Button("Verloopt op…", systemImage: "calendar.badge.clock") { editsExpiry = true }
+                Button("Opzegbrief", systemImage: "envelope.open") { cancels = true }
+                Button(pinned.favorites.contains(document.id) ? "Haal uit favorieten" : "Maak favoriet", systemImage: pinned.favorites.contains(document.id) ? "star.slash" : "star") { pinned.toggle(document.id) }
+                if pinned.isOffline(document.id) { Button("Haal van dit toestel", systemImage: "trash.slash") { pinned.drop(document.id) } }
+                else { Button("Bewaar op dit toestel", systemImage: "arrow.down.circle") { Task { do { try await pinned.keep(document, services.paperless(store)) } catch { store.show("Bewaren", error) } } } }
                 if isPDF { Button("Print als label", systemImage: "tag") { asLabel = true } }
                 Button("Verwijder", systemImage: "trash", role: .destructive) { confirmDelete = true }
             } label: { Label("Meer", systemImage: "ellipsis.circle") }
@@ -186,6 +192,7 @@ struct DocumentView: View {
             NavigationStack { EditDocumentView(document: document, catalog: $catalog) { await reload(); await onChange() } }.lockable()
         }
         .sheet(isPresented: $editsExpiry, onDismiss: { Task { await reload() } }) { NavigationStack { ExpiryEditor(document: document) }.lockable() }
+        .sheet(isPresented: $cancels) { NavigationStack { CancelLetterView(document: document) }.lockable() }
         .navigationDestination(isPresented: $asLabel) { if let data { LabelPrintView(pdf: data) { asLabel = false } } }
         .confirmationDialog("\(document.title) verwijderen?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Verwijder", role: .destructive) {

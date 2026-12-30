@@ -6,6 +6,7 @@ import FoundationNetworking
 struct HAState: Decodable, Identifiable, Equatable, Sendable {
     let entity_id, state: String
     let attributes: [String: JSONValue]
+    var last_changed: String? = nil
     var id: String { entity_id }
     var domain: String { String(entity_id.prefix { $0 != "." }) }
     var name: String { attributes["friendly_name"]?.text?.trimmingCharacters(in: .whitespaces) ?? entity_id }
@@ -93,7 +94,7 @@ struct HAAddon: Decodable, Identifiable, Sendable {
 struct HomeAssistant: Sendable {
     let base: URL
     let token: String
-    private let name = "Home Assistant"
+    let name = "Home Assistant"
 
     init(base: URL, token: String) { self.base = base; self.token = token }
 
@@ -103,12 +104,16 @@ struct HomeAssistant: Sendable {
         return String(decoding: data, as: UTF8.self).contains("Home Assistant")
     }
 
-    private func call(_ path: String, body: [String: JSONValue]? = nil, post: Bool = false, timeout: TimeInterval = 20) async throws -> Data {
+    func call(_ path: String, body: [String: JSONValue]? = nil, post: Bool = false, timeout: TimeInterval = 20) async throws -> Data {
         try await HTTP.send(name, base, "/api" + path, method: post ? "POST" : "GET", headers: ["Authorization": "Bearer \(token)"],
                             body: post ? HTTP.json(body ?? [:]) : nil, type: post ? "application/json" : nil, timeout: timeout)
     }
     func config() async throws -> HAConfig { try HTTP.decode(name, try await call("/config")) }
-    func states() async throws -> [HAState] { try HTTP.decode(name, try await call("/states")) }
+    func states() async throws -> [HAState] {
+        let data = try await call("/states"), list: [HAState] = try HTTP.decode(name, data)
+        Remembered.save("huis", data)
+        return list
+    }
     /// Het nieuwste beeld van een camera, als afbeelding.
     func snapshot(_ camera: String) async throws -> Data { try await call("/camera_proxy/\(HTTP.encode(camera))", timeout: 15) }
     func state(_ entity: String) async throws -> HAState { try HTTP.decode(name, try await call("/states/\(HTTP.encode(entity))")) }
@@ -191,7 +196,7 @@ struct HomeAssistant: Sendable {
     }
 
     /// Stuurt één opdracht en wacht op het antwoord.
-    private func socket<T: Decodable>(_ command: [String: JSONValue], timeout: TimeInterval = 25) async throws -> T {
+    func socket<T: Decodable>(_ command: [String: JSONValue], timeout: TimeInterval = 25) async throws -> T {
         let label = name
         guard let http = HTTP.url(base, "/api/websocket"), var parts = URLComponents(url: http, resolvingAgainstBaseURL: false) else { throw ServiceError.unreachable(label) }
         parts.scheme = base.scheme == "https" ? "wss" : "ws"

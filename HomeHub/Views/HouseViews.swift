@@ -7,22 +7,31 @@ struct ParcelsView: View {
     @Environment(ServicesStore.self) private var services
     @Environment(\.openURL) private var openURL
     @State private var isRefreshing = false
-    private var open: Int { status.parcelGroups.filter { $0.title != "Bezorgd" }.reduce(0) { $0 + $1.parcels.count } }
+    @State private var isAdding = false
+    @State private var pickup: Parcel?
+    @State private var showsArchive = false
+    @AppStorage(OwnParcels.key) private var ownText = ""
+    private var own: [OwnParcel] { OwnParcel.load(ownText) }
+    private var open: Int { own.count + status.parcelGroups.filter { $0.title != "Bezorgd" }.reduce(0) { $0 + $1.parcels.count } }
 
     var body: some View {
         NavigationStack {
             MainPage(tab: .parcels, title: "Pakketten", subtitle: open == 0 ? "Niets onderweg" : open == 1 ? "1 pakket onderweg" : "\(open) pakketten onderweg") {
                 HeaderButton("Ververs", "arrow.clockwise") { Task { await refresh() } }.disabled(isRefreshing).opacity(isRefreshing ? 0.5 : 1)
+                HeaderButton("Pakket toevoegen", "plus") { isAdding = true }
             } content: {
                 if !services.isConfigured(.homeAssistant) {
                     ConnectPrompt(service: .homeAssistant, text: "Dan zie je hier de pakketten van al je bezorgdiensten.").frame(minHeight: 340)
-                } else if status.parcelGroups.isEmpty {
+                } else if status.parcelGroups.isEmpty && own.isEmpty {
                     if status.states.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) } else { ContentUnavailableView("Geen pakketten", systemImage: "shippingbox") }
                 }
                 ForEach(status.parcelGroups) { group in
                     CardSection(group.title) {
                         ForEach(group.parcels) { p in
-                            if let link = p.link {
+                            if p.needsPickup || p.status == "Klaar om op te halen" {
+                                Button { pickup = p } label: { HStack(spacing: 8) { ParcelRow(parcel: p); Image(systemName: "barcode").font(.title3).foregroundStyle(Theme.tint) } }.accessibilityHint("Toont de barcode groot in beeld")
+                                    .contextMenu { if let link = p.link { Button("Volg op de site", systemImage: "safari") { openURL(link) } } }
+                            } else if let link = p.link {
                                 Button { openURL(link) } label: { HStack(spacing: 8) { ParcelRow(parcel: p); Image(systemName: "arrow.up.forward").font(.footnote.weight(.bold)).foregroundStyle(Theme.tint) } }
                                     .accessibilityHint("Opent het volgen op de site van \(p.carrier)")
                                     .contextMenu {
@@ -33,10 +42,39 @@ struct ParcelsView: View {
                         }
                     }
                 }
+                if !own.isEmpty {
+                    CardSection("Zelf toegevoegd", footer: "Tik om te volgen op de site van de bezorger. Houd vast om af te ronden.") {
+                        ForEach(own) { p in
+                            Button { if let link = p.link { openURL(link) } } label: {
+                                HStack(spacing: 13) {
+                                    TileIcon(icon: "shippingbox")
+                                    VStack(alignment: .leading, spacing: 2) { Text(p.name.isEmpty ? "Pakket" : p.name).font(.body.weight(.semibold)).lineLimit(1); Text(p.code).font(.system(size: 14).monospaced()).foregroundStyle(Theme.muted).lineLimit(1) }
+                                    Spacer(minLength: 6)
+                                    Text(p.carrier).font(.system(size: 14)).foregroundStyle(Theme.muted)
+                                    Image(systemName: "arrow.up.forward").font(.footnote.weight(.bold)).foregroundStyle(Theme.tint)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .contextMenu {
+                                Button("Is bezorgd", systemImage: "checkmark") { finish(p, delivered: true) }
+                                Button("Kopieer code", systemImage: "doc.on.doc") { UIPasteboard.general.string = p.code }
+                                Button("Verwijder", systemImage: "trash", role: .destructive) { finish(p, delivered: false) }
+                            }
+                        }
+                    }
+                }
+                CardSection { Button { showsArchive = true } label: { RowLabel("Bezorgde pakketten", systemImage: "archivebox") } }
             }
+            .navigationDestination(isPresented: $showsArchive) { ParcelArchiveView() }
+            .sheet(isPresented: $isAdding) { NavigationStack { AddParcelView() }.lockable() }
+            .fullScreenCover(item: $pickup) { PickupView(parcel: $0) }
             .refreshable { await refresh() }
             .task(id: services.homeAssistantURL) { await poll(every: 30) { await status.loadHome(services) } }
         }
+    }
+    private func finish(_ p: OwnParcel, delivered: Bool) {
+        if delivered { ParcelArchive.save([PastParcel(id: p.code, title: p.name.isEmpty ? "Pakket" : p.name, carrier: p.carrier, date: Date())] + ParcelArchive.load().filter { $0.id != p.code }) }
+        withAnimation { ownText = OwnParcel.save(own.filter { $0.code != p.code }) }
     }
     /// Vraagt de bezorgdiensten in Home Assistant om nu te kijken.
     private func refresh() async {
@@ -63,13 +101,17 @@ struct DoorbellView: View {
     @AppStorage("bellCamera") private var chosen = ""
     @State private var image: UIImage?
     @State private var misses = 0
-    @State private var events: [Moment] = []
     @State private var state = Door.closed
-    private enum Door: Equatable { case closed, opening, open }
-    private struct Moment: Identifiable { let title: String; let date: Date; var id: String { "\(title)\(date.timeIntervalSince1970)" } }
+    @AppStorage("doorSeen") private var seen = 0.0
+    private enum Door: Equatable { case closed, asking, opening, open }
 
     private var camera: HAState? { HomePick.bellCamera(HomePick.cameras(status.states), chosen: chosen) }
-    private var rang: Date? { HomePick.bell(status.states).flatMap { Format.date($0.state) } }
+    /// De laatste echte bel. Bij het openen geeft Ring zelf ook een belsignaal af; dat telt niet.
+    private var rang: Date? {
+        guard let bell = HomePick.bell(status.states).flatMap({ Format.date($0.state) }) else { return status.rings.first?.date }
+        let unlock = HomePick.opened(status.states).flatMap { Format.date($0.state) }
+        return unlock.map { abs($0.timeIntervalSince(bell)) < 2 } ?? false ? status.rings.first?.date : bell
+    }
     private var isNow: Bool { rang.map { Date().timeIntervalSince($0) < 180 } ?? false }
 
     var body: some View {
@@ -78,6 +120,7 @@ struct DoorbellView: View {
                 HStack {
                     HeaderButton("Sluit", "xmark") { dismiss() }
                     Spacer()
+                    if let image { SavePhotoButton(image: image).labelStyle(HeaderLabel()).buttonStyle(.plain) }
                     if HomePick.cameras(status.states).count > 1 {
                         Menu {
                             Picker("Camera", selection: Binding(get: { camera?.id ?? "" }, set: { chosen = $0; image = nil })) { ForEach(HomePick.cameras(status.states)) { Text($0.shortName).tag($0.id) } }
@@ -90,14 +133,10 @@ struct DoorbellView: View {
                 }
                 picture
                 if HomePick.doorButton(status.states) != nil {
-                    SlideToOpen(isBusy: state == .opening, isDone: state == .open) { Task { await open() } }
+                    SlideToOpen(isBusy: state == .opening || state == .asking, isDone: state == .open) { Task { await open() } }
                 } else if !status.states.isEmpty { Text("Home Assistant heeft geen knop om de voordeur te openen.").foregroundStyle(Theme.muted) }
                 Button { dismiss() } label: { Text(isNow ? "Negeren" : "Sluiten").font(.system(size: 17, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 58).background(Theme.card, in: Capsule()).overlay { Capsule().strokeBorder(Theme.line) } }.buttonStyle(.plain)
-                if !events.isEmpty {
-                    CardSection("Eerder aangebeld") {
-                        ForEach(events.prefix(12)) { e in HStack { Text(e.title).fontWeight(.semibold); Spacer(); Text(when(e.date)).foregroundStyle(Theme.muted).monospacedDigit() } }
-                    }
-                }
+                if !status.doorMoments.isEmpty { CardSection("Eerder aan de deur") { DoorRows(moments: Array(status.doorMoments.prefix(14))) } }
             }
             .frame(maxWidth: 620).frame(maxWidth: .infinity)
             .padding(.horizontal, 18).padding(.vertical, 10)
@@ -116,7 +155,7 @@ struct DoorbellView: View {
                 if let data = try? await services.homeAssistant?.snapshot(camera.id), let new = UIImage(data: data) { image = new; misses = 0 } else if !Task.isCancelled { misses += 1 }
             }
         }
-        .task(id: rang) { await loadHistory() }
+        .task(id: "\(rang?.timeIntervalSince1970 ?? 0)\(services.homeAssistantURL?.absoluteString ?? "")") { seen = Date().timeIntervalSince1970; await status.loadDoor(services) }
         .sensoryFeedback(.success, trigger: state) { $1 == .open }
         .alert("De deur ging niet open", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) { Button("OK") {} } message: { Text(failure ?? "") }
     }
@@ -140,25 +179,20 @@ struct DoorbellView: View {
 
     private func open() async {
         guard state == .closed, let door = HomePick.doorButton(status.states), let client = services.homeAssistant else { return }
-        guard await lock.confirm("Open de voordeur") else { return }
+        // Meteen op bezig, zodat twee keer schuiven niet twee keer opent.
+        state = .asking
+        guard await lock.confirm("Open de voordeur") else { state = .closed; return }
         state = .opening
         do {
             try await client.service(door.domain, door.domain == "lock" ? "unlock" : "press", entity: door.id)
             state = .open
             try? await Task.sleep(for: .seconds(5))
             state = .closed
-            await loadHistory()
+            await status.loadDoor(services)
         } catch { state = .closed; failure = error.localizedDescription }
     }
     @State private var failure: String?
 
-    private func loadHistory() async {
-        guard let client = services.homeAssistant else { return }
-        var all: [Moment] = []
-        if let bell = HomePick.bell(status.states), let dates = try? await client.moments(bell.id) { all += dates.map { Moment(title: "Aangebeld", date: $0) } }
-        if let opened = HomePick.opened(status.states), let dates = try? await client.moments(opened.id) { all += dates.map { Moment(title: "Deur geopend", date: $0) } }
-        if !Task.isCancelled { events = all.sorted { $0.date > $1.date } }
-    }
     private func when(_ date: Date) -> String { "\(Format.day(date)) \(date.formatted(Date.FormatStyle(locale: Locale(identifier: "nl_NL")).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))" }
 }
 
@@ -201,7 +235,7 @@ struct MessagesView: View {
     @State private var isTesting = false
     @State private var showUnraid = false
 
-    private static let kinds: [(key: String, title: String, icon: String)] = [("deurbel", "Deurbel", "bell.and.waves.left.and.right"), ("pakketten", "Pakketten", "shippingbox"), ("server", "Server en back-ups", "externaldrive"), ("huis", "Huis", "house"), ("herinneringen", "Herinneringen", "calendar")]
+    private static let kinds: [(key: String, title: String, icon: String)] = [("deurbel", "Deurbel", "bell.and.waves.left.and.right"), ("pakketten", "Pakketten", "shippingbox"), ("server", "Server en back-ups", "externaldrive"), ("huis", "Huis", "house"), ("media", "Films en series", "play.rectangle"), ("herinneringen", "Herinneringen", "calendar")]
     private var isReady: Bool { status.states.contains { $0.id == HomeAssistant.messageScript || $0.id == "input_boolean.homehub_deurbel" } }
     private var days: [(String, [PastMessage])] {
         var all: [(String, [PastMessage])] = []
@@ -237,7 +271,7 @@ struct MessagesView: View {
             if isOn("nachtstilte") {
                 HStack { Text("Stil van"); Spacer(); time("stil_van"); Text("tot"); time("stil_tot") }
             }
-            toggle("ook_via_whatsapp", "Deurbel ook via WhatsApp", "message")
+            toggle("ook_via_whatsapp", "Ook via WhatsApp", "message")
         }
     }
     private func isOn(_ key: String) -> Bool { status.states.first { $0.id == "input_boolean.homehub_\(key)" }?.isOn ?? false }

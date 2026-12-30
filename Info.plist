@@ -22,7 +22,10 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key><false/>
 	<key>NSAppTransportSecurity</key>
 	<dict><key>NSAllowsArbitraryLoads</key><true/></dict>
-	<key>NSCameraUsageDescription</key><string>Om documenten te scannen voor Paperless.</string>
+	<key>NSCameraUsageDescription</key><string>Om documenten en volgcodes van pakketten te scannen.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key><string>Om een camerabeeld in je foto's te bewaren.</string>
+	<key>NSMicrophoneUsageDescription</key><string>Om een vraag aan je huis in te spreken.</string>
+	<key>NSSpeechRecognitionUsageDescription</key><string>Om wat je zegt om te zetten in tekst.</string>
 	<key>NSFaceIDUsageDescription</key><string>Hiermee kan alleen jij de app en de voordeur openen.</string>
 	<key>NSLocalNetworkUsageDescription</key><string>Nodig om je server op je thuisnetwerk te bereiken.</string>
 	<key>UILaunchScreen</key><dict><key>UIColorName</key><string>Launch</string></dict>

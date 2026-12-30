@@ -256,6 +256,48 @@ if let text = ProcessInfo.processInfo.environment["DEMO_HOST"], ProcessInfo.proc
     do { _ = try await printer.print(Data("nee".utf8)); check(false, "kapotte pdf") } catch let e as ServiceError { check(e.localizedDescription == "Labelprinter: geen leesbare pdf", "kapotte pdf") }
 }
 
+// Versie 5.1
+func moment(_ t: String) -> Date { Format.date("2026-12-30T\(t)Z")! }
+let bells = [moment("09:26:40.115"), moment("09:28:05.714"), moment("09:28:19.244"), moment("12:39:24.789"), moment("12:39:39.662")], unlocks = [moment("09:28:05.716"), moment("09:28:19.246"), moment("12:39:39.664")]
+let visits = DoorLog.rings(bells, unlocked: unlocks)
+check(visits.map(\.date) == [bells[3], bells[0]] && visits[0].opened == unlocks[2], "valse bel bij het openen telt niet mee")
+check(DoorLog.missed(visits, seen: .distantPast, now: moment("13:00:00")) == nil && DoorLog.missed(DoorLog.rings([bells[3]], unlocked: []), seen: .distantPast, now: moment("13:00:00"))?.date == bells[3] && DoorLog.missed(DoorLog.rings([bells[3]], unlocked: []), seen: bells[3], now: moment("13:00:00")) == nil, "gemiste bel")
+var amsterdam = Calendar(identifier: .gregorian); amsterdam.timeZone = TimeZone(identifier: "Europe/Amsterdam")!
+let shot = BellPhoto("2026-12-30_13-39-25.jpg", calendar: amsterdam)
+check(shot?.date == moment("12:39:25") && BellPhoto("deurbel.jpg") == nil && DoorLog.rings([bells[3]], unlocked: [], photos: [shot!])[0].photo == shot, "foto hoort bij de juiste bel")
+check(DoorLog.moments(visits, unlocked: unlocks, ways: [DoorOpening(date: moment("12:39:35"), way: "via de app")]).first?.title == "Deur geopend via de app", "hoe de deur openging")
+check(OwnerWord.clean("Martijn's Huis") == "Martijn" && OwnerWord.clean("Martijn’s") == "Martijn" && OwnerWord.clean("Hans") == "Hans" && OwnerWord.clean("") == "", "naam zonder 's")
+let lampA = st("light.bank", "on", ["friendly_name": .string("Bank"), "supported_color_modes": .array([.string("color_temp"), .string("xy")]), "brightness": .number(127.5)])
+let house51 = [lampA, st("light.alles", "on", ["entity_id": .array([])]), st("light.camera_floodlight_timed", "on"), st("light.tv_strip", "unavailable"), st("switch.x_stopcontact", "on", ["device_class": .string("outlet"), "friendly_name": .string("Kerstboom Stopcontact")]),
+               st("switch.balkon", "on", ["device_class": .string("outlet"), "friendly_name": .string("Balkon stopcontact")]), st("switch.container_sonarr", "on"), st("media_player.tv", "on"), st("sensor.iphone_hart", "unavailable", ["device_class": .string("battery")]),
+               st("sensor.a_duolingo_streak", "539"), st("sensor.a_duolingo_longest_streak", "600"), st("sensor.a_duolingo_today_xp", "0")]
+check(HomePick.allOff(house51).map(\.id) == ["light.bank", "switch.x_stopcontact"], "alles uit: alleen lampen en de kerstboom")
+check(HomePick.broken(house51).map(\.id) == ["light.tv_strip"] && lampA.brightness == 50 && lampA.canColor && lampA.canWarm && HomePick.duolingo(house51)?.streak == 539, "wat niet reageert, dimmen en Duolingo")
+let use = PowerUse([StatPoint(date: moment("08:00:00"), value: 1.5), StatPoint(date: moment("08:00:00").addingTimeInterval(-86400), value: 5)], now: moment("14:00:00"))
+check(use.today == 1.5 && use.yesterday == 5 && use.month == 6.5 && PowerUse.price("€ 0,28") == 0.28 && PowerUse.price("28") == nil && PowerUse.money(5, 0.28) == "€ 1,40", "stroom per dag met kosten")
+let points = HomeAssistant.points(try! JSONDecoder().decode(JSONValue.self, from: Data(#"{"sensor.a":[{"start":1798412400000,"end":1,"change":4.4}]}"#.utf8)), "change")
+check(points["sensor.a"]?.first == StatPoint(date: Date(timeIntervalSince1970: 1798412400), value: 4.4), "verloop lezen")
+let extra = ServerExtra.parse(#"{"op":1798636562,"mappen":{"op":1,"lijst":[{"pad":"/mnt/user/media","bytes":10},{"pad":"/mnt/user/media/tv","bytes":4},{"pad":"/mnt/user/system","bytes":20}]},"apps":{"sonarr":{"sjabloon":"/boot/config/plugins/dockerMan/templates-user/my-sonarr.xml","beeld":"ghcr.io/linuxserver/sonarr:latest","versies":[{"digest":"ghcr.io/linuxserver/sonarr@sha256:d6bac2bcea29983e4588289bfcea8264639a7f2fce5d2a71af2c4283c15e9293","versie":"4.0.20","sinds":1}]}},"snelheid":[{"op":1,"down":824.1,"up":621,"ping":5}],"vast":[],"uitval":[],"backup":{}}"#)
+check(extra?.folders(in: nil).map(\.name) == ["system", "media"] && extra?.folders(in: "/mnt/user/media").map(\.name) == ["tv"] && extra?.apps?["sonarr"]?.versies[0].title == "Versie 4.0.20", "gegevens van het hulpscript")
+let old = extra!.apps!["sonarr"]!
+check(VersionPlan.page(old.sjabloon!)?.hasSuffix("my-sonarr.xml") == true && VersionPlan.page("/boot/config/../x.xml") == nil && VersionPlan.script(old.versies[0].digest) != nil && VersionPlan.script("a b;rm") == nil, "vorige versie terugzetten")
+let growth = (0..<20).map { StatPoint(date: moment("08:00:00").addingTimeInterval(Double($0 - 20) * 86400), value: 50 + Double($0)) }
+let end51 = StorageForecast.full(growth, now: moment("08:00:00")); check(end51.map { abs($0.timeIntervalSince(moment("08:00:00")) / 86400 - 30) < 1 } == true && StorageForecast.full(growth.map { StatPoint(date: $0.date, value: 16) }) == nil, "schatting wanneer de opslag vol is")
+check(OwnParcel.guess("3SABCD0123456789") == "PostNL" && OwnParcel.guess("JVGL0612345678901234") == "DHL" && OwnParcel.guess("1Z999AA10123456784") == "UPS" && OwnParcel.guess("INTLCMB2C000123456") == "Dragonfly" && OwnParcel(code: "3S1", name: "", carrier: "PostNL", postcode: "1234 ab").link?.absoluteString == "https://jouw.postnl.nl/track-and-trace/3S1-NL-1234AB", "bezorger raden")
+let mine = [OwnParcel(code: "3S1", name: "Boek", carrier: "PostNL")]; check(OwnParcel.load(OwnParcel.save(mine)).first?.name == "Boek" && OwnParcel.load("x").isEmpty, "eigen pakketten bewaren")
+let long = String(repeating: "Factuur van Ziggo over december. ", count: 6)
+check(Duplicates.find([doc(1, 1, 1), doc(2, 1, 1), doc(3, 1, 1), doc(4, 1, 1)], [1: long, 2: long.uppercased() + "\n", 3: "kort", 4: "kort"]).map { $0.documents.map(\.id) } == [[1, 2]], "dubbele documenten")
+var brief = CancelLetter(); check(!brief.isReady, "lege opzegbrief"); brief.company = "Ziggo"; brief.name = "M. Test"; brief.number = "12"; brief.place = "1234 AB Teststad"
+check(brief.isReady && brief.text(today: "30 december 2026").contains("Teststad, 30 december 2026") && brief.text(today: "x").contains("(12)"), "opzegbrief")
+check(AskPapers.terms("Ziggo, internet;\n contract.") == ["Ziggo", "internet", "contract"] && AskPapers.prompt("q", [("Titel", "2026", String(repeating: "a ", count: 9000))]).count < 4600, "vraag je documenten")
+let hidden = ExplainLog.excerpt(["ok", "Error: api_key=abcdef12345 failed for jan@test.nl", "info"]); check(hidden == ["Error: api_key=*** failed for ***"], "geen sleutels naar de AI: \(hidden)")
+check(AppGroup.of(Container.sample("sonarr", port: 1)) == .media && AppGroup.of(Container.sample("Redis", port: 1)) == .documents && AppGroup.of(Container.sample("ntfy", port: 1)) == .home && AppGroup.of(Container.sample("scrutiny", port: 1)) == .system, "groepen in Docker")
+Remembered.folder = FileManager.default.temporaryDirectory.appendingPathComponent("onthoud-test"); Remembered.save("proef", Data("[1,2]".utf8)); Thread.sleep(forTimeInterval: 0.3)
+check(Remembered.load("proef", as: [Int].self)?.value == [1, 2] && Remembered.load("niets", as: [Int].self) == nil, "laatst bekende gegevens"); Remembered.forget()
+let locker = try! JSONDecoder().decode(JSONValue.self, from: Data(#"[{"barcode":"3S9","carrier":"DHL","status":"ready_for_pickup","delivered":false,"pickup":true,"raw":{"shipment":{"pickupCode":"8412"}}}]"#.utf8))
+check(Parcel.all(in: [st("sensor.x_inkomende_pakketten", "1", ["parcels": locker])]).first?.pickupCode == "8412", "afhaalcode")
+
+
 // Tegen een echte Home Assistant en qBittorrent, als die draaien.
 let env = ProcessInfo.processInfo.environment
 if let url = env["HA_URL"].flatMap(URL.init(string:)), let token = env["HA_TOKEN"] {

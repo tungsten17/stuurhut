@@ -7,12 +7,14 @@ import SwiftUI
 @MainActor @Observable
 final class SettingsBackup {
     enum Problem: LocalizedError {
-        case password, unreadable, noFile, tooShort, keychain
+        case password, unreadable, noFile, tooShort, keychain, noFolder, notInFolder
         var errorDescription: String? {
             switch self {
             case .password: return "Dit wachtwoord past niet bij de reservekopie."
             case .unreadable: return "Dit is geen reservekopie van HomeHub."
-            case .noFile: return "Het bestand is niet te openen. Kies het opnieuw."
+            case .noFile: return "Het bestand is niet te openen."
+            case .noFolder: return "Je iPhone geeft HomeHub geen toegang meer tot de map met je reservekopie."
+            case .notInFolder: return "In deze map staat geen reservekopie van HomeHub."
             case .tooShort: return "Kies een wachtwoord van minstens 8 tekens."
             case .keychain: return "Het wachtwoord kon niet veilig worden bewaard op dit apparaat."
             }
@@ -21,10 +23,12 @@ final class SettingsBackup {
     private struct File: Codable { let version, rounds: Int; let salt, box: Data; let updated: Date; let device: String }
     private struct Content: Codable { var settings: [String: Data]; var secrets: [String: String] }
 
+    nonisolated static let filename = "HomeHub reservekopie.homehub"
     private static let passwordAccount = "backupPassword", bookmarkKey = "backupBookmark", stampKey = "backupStamp", hashKey = "backupHash"
     /// Wat alleen bij dit apparaat hoort, gaat niet mee.
     private static let settings = ["server", "customLinks", "qbittorrentUser", "calibreUser", "homeAssistant", "sitesWithLogin", "haDashboard", "startLayout", "documentGrouping", "documentGrid", "hiddenCameras",
-                                   "showUnraidMenu", "unraidPages", Theme.presetKey, Theme.ownKey, Theme.modeKey, MenuLayout.key, QuickControls.key, "ownerName", "bellCamera", AppLock.extraKey]
+                                   "showUnraidMenu", "unraidPages", Theme.presetKey, Theme.ownKey, Theme.modeKey, MenuLayout.key, QuickControls.key, "ownerName", "bellCamera", AppLock.extraKey,
+                                   "energyPrice", "allOffKeep", "announceSpeaker", OwnParcels.key, OwnParcels.postcodeKey, PinnedPapers.favoritesKey, Wish.key, "dockerGroups", "letterName", "letterAddress", "letterPlace", "parcelArchive", "expiryDismissed"]
     private static let rounds = 400_000
 
     private(set) var lastSaved = UserDefaults.standard.object(forKey: stampKey) as? Date
@@ -35,20 +39,31 @@ final class SettingsBackup {
 
     // MARK: Aanzetten
 
-    /// Maakt de inhoud van een nieuw bestand. De app bewaart het wachtwoord in de sleutelhanger, voor het automatisch bijwerken.
-    func create(password: String) async throws -> Data {
+    /// Maakt een nieuwe reservekopie in de map die je koos. Het wachtwoord gaat in de sleutelhanger, voor het automatisch bijwerken.
+    func create(in folder: URL, password: String) async throws {
         guard password.count >= 8 else { throw Problem.tooShort }
-        let content = Self.collect()
-        let data = try await Self.seal(content, password)
+        isBusy = true
+        defer { isBusy = false }
+        let content = Self.collect(), data = try await Self.seal(content, password)
+        try await Self.write(data, folder)
+        try attach(folder)
         guard Keychain.write(password, account: Self.passwordAccount) else { throw Problem.keychain }
         remember(Self.hash(content), Date())
-        return data
+        error = nil
     }
-    /// Onthoudt waar het bestand staat, zodat de app het zelf bijwerkt.
+    /// Kiest de map opnieuw als iOS de toegang is kwijtgeraakt. Je wachtwoord blijft hetzelfde.
+    func repair(_ folder: URL) async throws {
+        try attach(folder)
+        error = nil
+        await push(force: true)
+        if let error { throw APIError.server(error) }
+    }
+    /// Onthoudt de map (of bij een oudere kopie het bestand), zodat de app die zelf bijwerkt.
+    /// Een map is betrouwbaarder: het bestand mag vervangen worden zonder dat de toegang verloren gaat.
     func attach(_ url: URL) throws {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        guard let mark = try? url.bookmarkData() else { throw Problem.noFile }
+        guard let mark = try? url.bookmarkData() else { throw Problem.noFolder }
         UserDefaults.standard.set(mark, forKey: Self.bookmarkKey)
         isOn = true
     }
@@ -109,7 +124,7 @@ final class SettingsBackup {
     }
     private func place() -> URL? {
         var isStale = false
-        guard let mark = UserDefaults.standard.data(forKey: Self.bookmarkKey), let url = try? URL(resolvingBookmarkData: mark, bookmarkDataIsStale: &isStale) else { error = Problem.noFile.localizedDescription; return nil }
+        guard let mark = UserDefaults.standard.data(forKey: Self.bookmarkKey), let url = try? URL(resolvingBookmarkData: mark, bookmarkDataIsStale: &isStale) else { error = Problem.noFolder.localizedDescription; return nil }
         if isStale { try? attach(url) }
         return url
     }
@@ -170,14 +185,18 @@ final class SettingsBackup {
             return try JSONDecoder().decode(Content.self, from: data)
         }.value
     }
+    nonisolated private static func target(_ url: URL) -> URL {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true || url.hasDirectoryPath ? url.appendingPathComponent(filename) : url
+    }
     private static func read(_ url: URL) async throws -> File {
         try await Task.detached {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let url = target(url)
             var data: Data?, problem: NSError?
             // Haalt het bestand zo nodig eerst uit iCloud.
             NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &problem) { data = try? Data(contentsOf: $0) }
-            guard let data else { throw Problem.noFile }
+            guard let data else { throw url.lastPathComponent == filename ? Problem.notInFolder : Problem.noFile }
             guard let file = try? JSONDecoder().decode(File.self, from: data) else { throw Problem.unreadable }
             return file
         }.value
@@ -186,6 +205,8 @@ final class SettingsBackup {
         try await Task.detached {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
+            guard access || FileManager.default.isWritableFile(atPath: url.path) else { throw Problem.noFolder }
+            let url = target(url)
             var problem: NSError?, failure: Error?
             NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &problem) { do { try data.write(to: $0) } catch { failure = error } }
             if let failure = failure ?? problem { throw failure }

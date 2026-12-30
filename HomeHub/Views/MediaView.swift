@@ -1,10 +1,9 @@
 import SwiftUI
 
 struct MediaView: View {
-    @Environment(\.hasSidebar) private var isWide
+    @State private var isSearching = false
     @Environment(Router.self) private var router
     var body: some View {
-        @Bindable var router = router
         NavigationStack {
             Group {
                 switch router.mediaSection {
@@ -16,18 +15,34 @@ struct MediaView: View {
                 case .requests: RequestsView()
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                SectionBar(selection: $router.mediaSection)
-            }
-            .navigationTitle("Media").scrollContentBackground(.hidden)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar).toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar { ToolbarItem(placement: .topBarLeading) { if !isWide { Button("Menu", systemImage: "line.3.horizontal.decrease") { router.isMenuOpen = true } } } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(\.showsTopSearch, isSearching)
+            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .scrollContentBackground(.hidden)
+            .toolbar(.hidden, for: .navigationBar)
+            .onChange(of: router.mediaSection) { isSearching = false }
             .background { PageBackground() }
             .rootPage(.media)
             .navigationDestination(for: Book.self) { BookDetailView(book: $0) }
             .navigationDestination(for: MediaItem.self) { MediaDetailView(id: $0.tmdbID, isTV: $0.isTV, title: $0.displayTitle) }
         }
+    }
+    /// Eén doorlopend blauw vlak, net als bij de andere onderdelen.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                MenuButton()
+                Text("Media").font(.system(size: 33, weight: .bold)).tracking(-0.7).padding(.leading, 4).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if [.discover, .books].contains(router.mediaSection) { HeaderButton(isSearching ? "Stop met zoeken" : "Zoeken", isSearching ? "xmark" : "magnifyingglass") { withAnimation(.snappy) { isSearching.toggle() } } }
+                HeaderButton("Ondertitels", "captions.bubble") { router.extra = .subtitles }
+            }
+            .padding(.horizontal, 18)
+            SectionBar(selection: Binding(get: { router.mediaSection }, set: { router.mediaSection = $0 }))
+        }
+        .padding(.top, 10).padding(.bottom, 20)
+        .foregroundStyle(.white).environment(\.colorScheme, .dark)
+        .background { UnevenRoundedRectangle(bottomLeadingRadius: 36, bottomTrailingRadius: 36, style: .continuous).fill(Theme.header()).ignoresSafeArea(edges: .top) }
     }
 }
 
@@ -52,9 +67,8 @@ private struct SectionBar: View {
                         .id(section)
                     }
                 }
-                .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 18)
+                .padding(.horizontal, 18)
             }
-            .background { UnevenRoundedRectangle(bottomLeadingRadius: 32, bottomTrailingRadius: 32, style: .continuous).fill(Theme.header()).padding(.top, -400).clipped().ignoresSafeArea(edges: .top) }
             .onChange(of: selection, initial: true) { _, new in withAnimation { scroll.scrollTo(new, anchor: .center) } }
         }
     }
@@ -123,6 +137,7 @@ struct DiscoverView: View {
                     .padding()
                 } else {
                     LazyVStack(alignment: .leading, spacing: 26) {
+                        WishShelf()
                         ForEach(shelves) { shelf in
                             VStack(alignment: .leading, spacing: 12) {
                                 Text(shelf.title).font(.title3.weight(.semibold)).padding(.horizontal)
@@ -250,6 +265,8 @@ struct MediaDetailView: View {
     @State private var chosen: Set<Int> = []
     @State private var isSending = false
     @State private var confirm = false
+    @AppStorage(Wish.key) private var wishText = ""
+    private var wishes: [Wish] { Wish.load(wishText) }
 
     /// Seizoenen die nog niet zijn aangevraagd of aanwezig zijn.
     private var openSeasons: [MediaDetails.Season] {
@@ -289,6 +306,12 @@ struct MediaDetailView: View {
                         StateBadge(text: label, color: (d.mediaInfo?.status ?? 0) >= 4 ? .green : .orange)
                     }
                 }
+            }
+            .padding(.horizontal)
+            HStack(spacing: 10) {
+                if let trailer = d.trailer { Link(destination: trailer) { Label("Trailer", systemImage: "play.rectangle.fill") }.buttonStyle(PillButton()) }
+                let isWished = wishes.contains { $0.id == id && $0.isTV == isTV }
+                Button { wishText = Wish.save(isWished ? wishes.filter { !($0.id == id && $0.isTV == isTV) } : [Wish(id: id, isTV: isTV, title: d.displayTitle, poster: d.posterPath)] + wishes) } label: { Label(isWished ? "Op je lijst" : "Verlanglijst", systemImage: isWished ? "bookmark.fill" : "bookmark") }.buttonStyle(PillButton(color: Color.primary.opacity(0.28)))
             }
             .padding(.horizontal)
             if canRequest { requestBox.padding(.horizontal) }
@@ -411,6 +434,16 @@ private struct DownloadsView: View {
         } else {
             List {
                 if let error { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
+                StuckDownloads()
+                Section {
+                    HStack(spacing: 10) {
+                        Button("Voeg toe", systemImage: "plus") { showAdd = true }.buttonStyle(PillButton())
+                        Spacer()
+                        Button("Start alles") { act { try await $0.start(["all"]) } }
+                        Button("Stop alles") { act { try await $0.stop(["all"]) } }
+                    }
+                    .buttonStyle(.borderless).listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                }
                 if let info {
                     Section {
                         HStack {
@@ -439,15 +472,6 @@ private struct DownloadsView: View {
                 }
             }
             .overlay { if !hasLoaded && error == nil { ProgressView() } }
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Menu {
-                        Button { act { try await $0.start(["all"]) } } label: { Label("Start alles", systemImage: "play") }
-                        Button { act { try await $0.stop(["all"]) } } label: { Label("Stop alles", systemImage: "stop") }
-                    } label: { Label("Meer", systemImage: "ellipsis.circle") }
-                    Button { showAdd = true } label: { Label("Voeg toe", systemImage: "plus") }
-                }
-            }
             .sheet(isPresented: $showAdd) { NavigationStack { AddTorrentView { await load() } }.lockable() }
             .confirmationDialog("Download verwijderen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                                 titleVisibility: .visible, presenting: deleting) { t in
@@ -621,5 +645,72 @@ private struct RequestsView: View {
             do { try await work(client) } catch { store.show("Seerr", error) }
             await load()
         }
+    }
+}
+
+// MARK: Verlanglijst en vastgelopen downloads
+
+/// Iets om later te kijken, zonder het meteen aan te vragen.
+struct Wish: Codable, Identifiable, Equatable {
+    static let key = "wishlist"
+    let id: Int
+    let isTV: Bool
+    let title: String
+    let poster: String?
+    static func load(_ text: String) -> [Wish] { (try? JSONDecoder().decode([Wish].self, from: Data(text.utf8))) ?? [] }
+    static func save(_ list: [Wish]) -> String { (try? JSONEncoder().encode(list)).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+}
+private struct WishShelf: View {
+    @AppStorage(Wish.key) private var text = ""
+    var body: some View {
+        let list = Wish.load(text)
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Je verlanglijst").font(.title3.weight(.semibold)).padding(.horizontal)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 12) {
+                        ForEach(list) { w in
+                            NavigationLink { MediaDetailView(id: w.id, isTV: w.isTV, title: w.title) } label: { VStack(alignment: .leading, spacing: 6) { Poster(url: MediaImage.url(w.poster, width: "w342"), title: w.title); Text(w.title).font(.caption.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading) }.frame(width: 118) }
+                                .buttonStyle(.plain).contextMenu { Button("Haal van de lijst", systemImage: "bookmark.slash") { text = Wish.save(list.filter { $0 != w }) } }
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+            }
+        }
+    }
+}
+/// Downloads die niet verder komen, met een knop om een andere versie te zoeken.
+private struct StuckDownloads: View {
+    private struct Item: Identifiable { let service: Service; let item: QueueItem; var id: String { "\(service.rawValue)\(item.id)" } }
+    @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    @State private var list: [Item] = []
+    @State private var busy: Set<String> = []
+    var body: some View {
+        Group {
+            if !list.isEmpty {
+                Section { ForEach(list) { p in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(p.item.name).font(.body.weight(.semibold))
+                        Text(p.item.reason).font(.subheadline).foregroundStyle(Theme.muted)
+                        Button { Task { await replace(p) } } label: { HStack(spacing: 8) { if busy.contains(p.id) { ProgressView().controlSize(.small) }; Text("Zoek een andere") } }.buttonStyle(.borderless).font(.subheadline.weight(.semibold)).disabled(busy.contains(p.id))
+                    }
+                    .padding(.vertical, 3)
+                } } header: { Text("Komt niet verder") } footer: { Text("De app verwijdert deze download en laat een andere versie zoeken.") }
+            }
+        }
+        .task(id: [Service.sonarr, .radarr].map { services.baseURL($0, store)?.absoluteString ?? "" }.joined()) { await poll(every: 60) { await load() } }
+    }
+    private func load() async {
+        var all: [Item] = []
+        for s in [Service.sonarr, .radarr] { if let found = try? await services.arr(s, store)?.problems() { all += found.map { Item(service: s, item: $0) } } }
+        if !Task.isCancelled { list = all }
+    }
+    private func replace(_ p: Item) async {
+        busy.insert(p.id)
+        defer { busy.remove(p.id) }
+        do { try await services.arr(p.service, store)?.replace(p.item.id) } catch { store.show(p.item.name, error) }
+        await load()
     }
 }

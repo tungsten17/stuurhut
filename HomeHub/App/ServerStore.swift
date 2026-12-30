@@ -73,6 +73,11 @@ final class ServerStore {
     private(set) var unread: NotificationCountReply.Counts?
     private(set) var plugins: [String] = []
     private(set) var updateReport: UpdateReport?
+    /// Gegevens van het hulpscript op de server.
+    private(set) var extra: ServerExtra?
+    private(set) var hasLoadedExtra = false
+    /// Van wanneer de containers zijn, zolang er geen verbinding is.
+    private(set) var rememberedAt: Date?
     /// Namen van containers en ID's van VM's waar nu een actie op loopt.
     private(set) var busy: Set<String> = []
 
@@ -86,6 +91,7 @@ final class ServerStore {
         customLinks = [:]
         client = UnraidClient(addresses: [], apiKey: "")
         reloadSaved()
+        if hasKey, let old = Remembered.load("containers", as: [Container].self) { containers = old.value; rememberedAt = old.date }
     }
     /// Leest alles opnieuw uit het geheugen van dit apparaat, ook na het terugzetten van een reservekopie.
     func reloadSaved() {
@@ -140,7 +146,8 @@ final class ServerStore {
     private func clear() {
         system = nil; metrics = nil; cpuHistory = []; sensors = []; containers = []; extras = [:]; updates = [:]
         stats = [:]; vms = []; array = nil; shares = []; unread = nil; address = nil; plugins = []; updateReport = nil
-        connectionError = nil; containersError = nil; vmsError = nil; arrayError = nil
+        connectionError = nil; containersError = nil; vmsError = nil; arrayError = nil; extra = nil; rememberedAt = nil
+        Remembered.forget()
     }
 
     func setCustomLink(_ link: String, for name: String) {
@@ -209,6 +216,8 @@ final class ServerStore {
             let reply: DockerReply<ContainerList> = try await fetch(Q.containers)
             containers = reply.docker.containers.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             containersError = nil
+            rememberedAt = nil
+            if let data = try? JSONEncoder().encode(containers) { Remembered.save("containers", data) }
         } catch let error as APIError {
             containersError = error.localizedDescription
         } catch {}
@@ -260,6 +269,17 @@ final class ServerStore {
         if let reply: SharesReply = try? await fetch(Q.shares) {
             shares = reply.shares.sorted { ($0.name ?? "") < ($1.name ?? "") }
         }
+    }
+
+    /// Leest wat het hulpscript op de server klaarzet.
+    func loadExtra() async {
+        if let reply: LogFileReply = try? await fetch(Q.logFile, ["path": .string(ServerExtra.path), "lines": .number(5)]), let new = ServerExtra.parse(reply.logFile.content) { extra = new }
+        hasLoadedExtra = true
+    }
+    /// Geeft het hulpscript een opdracht. Dat kijkt elke twee minuten.
+    func order(_ order: ServerOrder) async throws {
+        guard let ntfy = containers.first(where: { $0.name.lowercased() == "ntfy" || $0.image.contains("/ntfy") }), let url = webURL(for: ntfy) else { throw APIError.server("De berichtendienst ntfy is niet gevonden op je server.") }
+        try await order.send(url)
     }
 
     func loadUnread() async {

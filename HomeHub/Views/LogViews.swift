@@ -68,6 +68,7 @@ struct LogScreen: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { isLive.toggle() } label: { Label(isLive ? "Pauzeer" : "Volg live", systemImage: isLive ? "pause" : "play") }
+                ExplainButton(app: title, lines: lines)
                 ShareLink(item: lines.joined(separator: "\n"))
             }
         }

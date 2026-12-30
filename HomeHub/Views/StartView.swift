@@ -36,6 +36,8 @@ struct StartView: View {
                     HeaderButton("Zoek overal", "magnifyingglass") { showSearch = true }
                     HeaderButton("Meldingen", "bell", hasNews: (store.unread?.total ?? 0) > 0) { router.tab = .messages }
                     Menu {
+                        ForEach(Extra.home) { e in Button(e.title, systemImage: e.icon) { router.extra = e } }
+                        Divider()
                         Button("Start aanpassen", systemImage: "slider.horizontal.3") { editsLayout = true }
                         Button("Ververs", systemImage: "arrow.clockwise") { Task { await refresh() } }
                     } label: { HeaderIcon(icon: "ellipsis") }.accessibilityLabel("Meer")
@@ -44,6 +46,8 @@ struct StartView: View {
                 } content: {
                     StatCards(row: isWide ? .all : .house, openStorage: { showStorage = true }, openEnergy: { showEnergy = true })
                     ConnectionBanner()
+                    MissedRing()
+                    MorningPanel()
                     if isWide {
                         let parts = layout.visible
                         HStack(alignment: .top, spacing: 22) {
@@ -72,6 +76,8 @@ struct StartView: View {
             #endif
             .task(id: services.homeAssistantURL) { await poll(every: 300) { await status.loadBackups(store, services); await status.loadAgenda(services) } }
             .task(id: services.homeAssistantURL) { await poll(every: 10) { await status.loadHome(services) } }
+            .task(id: "\(services.homeAssistantURL?.absoluteString ?? "")\(status.states.isEmpty)") { await poll(every: 90) { await status.loadDoor(services) } }
+            .task(id: "\(services.homeAssistantURL?.absoluteString ?? "")\(status.states.isEmpty)") { await poll(every: 1800) { await status.loadForecast(services) } }
             .task { await poll(every: 3) { await store.loadMetrics() } }
             .task {
                 await poll(every: 20) {
@@ -93,6 +99,7 @@ struct StartView: View {
         case .today: TodayPanel()
         case .actions: actions
         case .attention: attention
+        case .watching: WatchingPanel()
         case .parcels: ParcelsPanel(parcels: status.parcels) { router.tab = .parcels }
         case .backups: BackupsPanel(backups: status.backups)
         case .documents: RecentDocumentsPanel { router.tab = .documents }
@@ -117,7 +124,13 @@ struct StartView: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 9) {
             ControlTile(title: "Scannen", icon: "doc.viewfinder") { router.tab = .documents; router.wantsScan = true }
             ControlTile(title: "Label", icon: "printer") { showLabels = true }
-            if services.isConfigured(.homeAssistant) { ControlTile(title: "Camera's", icon: "video") { router.tab = .cameras } }
+            if services.isConfigured(.homeAssistant) {
+                ControlTile(title: "Camera's", icon: "video") { router.tab = .cameras }
+                ControlTile(title: "Kamers", icon: "sofa") { router.extra = .rooms }
+                ControlTile(title: "Alles uit", icon: "power") { router.extra = .allOff }
+                ControlTile(title: "Vraag je huis", icon: "bubble.left.and.text.bubble.right") { router.extra = .ask }
+                ControlTile(title: "Boodschap", icon: "cart") { router.extra = .shopping }
+            }
             ControlTile(title: "Terminal", icon: "terminal") { gui = .terminal }
         }
     }
@@ -292,8 +305,10 @@ struct QuickPanel: View {
     @Environment(ServerStore.self) private var store
     @AppStorage(QuickControls.key) private var text = ""
     @State private var isEditing = false
-    @State private var isAdding = false
     @State private var replacing: Replaced?
+    @State private var lamp: HAState?
+    @State private var undo: Undo?
+    private struct Undo: Equatable { let id: String; let text: String; let service: String }
     @State private var busy: Set<String> = []
     private struct Replaced: Identifiable { let id: String }
 
@@ -308,21 +323,18 @@ struct QuickPanel: View {
                         ControlTile(title: state?.shortName ?? id, icon: state?.symbol ?? "questionmark", isOn: state?.isActive ?? false, isBusy: busy.contains(id)) { if let state { press(state) } }
                             .opacity(state?.isAvailable == false ? 0.5 : 1)
                             .contextMenu {
+                                if let state, state.isLamp || state.domain == "light", state.canDim { Button("Dimmen en kleur", systemImage: "slider.horizontal.3") { lamp = state } }
                                 Button("Vervang", systemImage: "arrow.triangle.2.circlepath") { replacing = Replaced(id: id) }
                                 Button("Pas volgorde aan", systemImage: "arrow.up.arrow.down") { isEditing = true }
                                 Button("Verwijder", systemImage: "trash", role: .destructive) { withAnimation { text = QuickControls.save(ids.filter { $0 != id }) } }
                             }
                     }
-                    Button { isAdding = true } label: {
-                        VStack(spacing: 8) { Image(systemName: "plus").font(.system(size: 21, weight: .medium)).frame(height: 26); Text("Voeg toe").font(.system(size: 13, weight: .medium)) }
-                            .foregroundStyle(Theme.muted).frame(maxWidth: .infinity).frame(height: 90)
-                            .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.muted.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])) }.contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressStyle())
                 }
+                if ids.isEmpty { Text("Kies bij Aanpassen welke lampen en scènes je hier wilt.").font(.subheadline).foregroundStyle(Theme.muted) }
+                if let undo { UndoBar(text: undo.text) { revert(undo) } }
             }
             .sheet(isPresented: $isEditing) { NavigationStack { QuickEditor() }.lockable() }
-            .sheet(isPresented: $isAdding) { NavigationStack { QuickPicker(taken: ids) { text = QuickControls.save(ids + [$0]) } }.lockable() }
+            .sheet(item: $lamp) { LampSheet(id: $0.id).presentationDetents([.medium, .large]).lockable() }
             .sheet(item: $replacing) { old in NavigationStack { QuickPicker(taken: ids) { new in text = QuickControls.save(ids.map { $0 == old.id ? new : $0 }) } }.lockable() }
             .sensoryFeedback(.impact(weight: .light), trigger: busy.count) { $1 > $0 }
         }
@@ -335,8 +347,19 @@ struct QuickPanel: View {
                 try await client.service(s.domain, s.pressService, entity: s.id)
                 try? await Task.sleep(for: .milliseconds(500))
                 await status.loadHome(services)
+                // Een scène of script is niet terug te draaien, een lamp wel.
+                if ["light", "switch", "input_boolean", "fan"].contains(s.domain) {
+                    let mine = Undo(id: s.id, text: "\(s.shortName) is \(s.isOn ? "uit" : "aan")", service: s.isOn ? "turn_on" : "turn_off")
+                    withAnimation { undo = mine }
+                    Task { try? await Task.sleep(for: .seconds(6)); if undo == mine { withAnimation { undo = nil } } }
+                }
             } catch { store.show(s.shortName, error) }
         }
+    }
+    private func revert(_ u: Undo) {
+        withAnimation { undo = nil }
+        guard let client = services.homeAssistant, let domain = u.id.split(separator: ".").first.map(String.init) else { return }
+        Task { do { try await client.service(domain, u.service, entity: u.id); try? await Task.sleep(for: .milliseconds(500)); await status.loadHome(services) } catch { store.show("Terugzetten", error) } }
     }
 }
 extension HAState {
@@ -406,12 +429,14 @@ struct TodayPanel: View {
     @Environment(Router.self) private var router
     private var coming: [Parcel] { status.parcels.filter { !$0.isDelivered && ($0.from.map { Calendar.current.isDateInToday($0) } ?? false) } }
     var body: some View {
-        if !status.agenda.isEmpty || !coming.isEmpty {
+        let duo = HomePick.duolingo(status.states)
+        if !status.agenda.isEmpty || !coming.isEmpty || duo != nil {
             CardSection("Vandaag") {
                 ForEach(status.agenda) { item in
                     line(item.isAllDay ? "sun.max" : "calendar", item.title, [time(item), item.place].compactMap { $0 }.joined(separator: " · "))
                 }
                 ForEach(coming) { p in Button { router.tab = .parcels } label: { line("shippingbox", "Pakket van \(p.title)", p.when().replacingOccurrences(of: "Vandaag ", with: "")) } }
+                if let duo { line(duo.today > 0 ? "flame.fill" : "flame", "Duolingo: \(duo.streak) dagen", duo.today > 0 ? "Vandaag geoefend, \(duo.today) XP" : "Vandaag nog niet geoefend") }
             }
         }
     }
@@ -454,6 +479,7 @@ struct EnergyView: View {
                 }
                 .padding(.vertical, 6)
             }
+            PowerDays()
             if !devices.isEmpty {
                 Section("Apparaten die nu stroom gebruiken") {
                     ForEach(devices, id: \.0.id) { s, watts in
@@ -478,13 +504,33 @@ struct EnergyView: View {
 struct SearchScreen: View {
     @State private var search = ""
     @State private var isActive = true
+    @AppStorage("recentSearches") private var recentText = ""
+    @Environment(Router.self) private var router
+    private var recent: [String] { recentText.split(separator: "\n").map(String.init) }
+    private func remember() {
+        let text = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count > 2 else { return }
+        // Tijdens het typen komt elke tussenstap langs; alleen het langste woord blijft.
+        recentText = ([text] + recent.filter { !text.lowercased().hasPrefix($0.lowercased()) && !$0.lowercased().hasPrefix(text.lowercased()) }).prefix(8).joined(separator: "\n")
+    }
     var body: some View {
         Group {
             if search.trimmingCharacters(in: .whitespaces).isEmpty {
+                if !recent.isEmpty {
+                    List {
+                        Section {
+                            ForEach(recent, id: \.self) { r in Button { search = r } label: { RowLabel(r, systemImage: "clock") }.tint(.primary) }.onDelete { gone in var l = recent; l.remove(atOffsets: gone); recentText = l.joined(separator: "\n") }
+                            Button("Wis de lijst") { recentText = "" }
+                        } header: { Text("Laatst gezocht") }
+                        Section("Snel naar") { ForEach(Extra.home + Extra.server) { e in ExtraRow(extra: e) } }
+                    }
+                } else {
                 ContentUnavailableView("Zoek overal", systemImage: "magnifyingglass", description: Text("Documenten, films, series, boeken, apps, lampen, instellingen en meer.")).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else { GlobalResults(search: search) }
         }
         .pageTitle("Zoeken").navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: "Zoek overal")
+        .onSubmit(of: .search, remember).onDisappear(perform: remember)
     }
 }

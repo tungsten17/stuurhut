@@ -12,6 +12,7 @@ struct DockerView: View {
     @State private var confirmUpdateAll = false
     @State private var isChecking = false
     @State private var path = NavigationPath()
+    @AppStorage("dockerGroups") private var isGrouped = true
 
     private var shown: [Container] {
         store.containers.filter { c in
@@ -34,6 +35,9 @@ struct DockerView: View {
                 HeaderButton("Appwinkel", "bag") { router.tab = .shop }
                 Menu {
                     Button("Controleer op updates", systemImage: "arrow.triangle.2.circlepath") { isChecking = true; Task { await store.checkForUpdates(); isChecking = false } }.disabled(isChecking)
+                    Button("'s Nachts bijwerken", systemImage: "moon") { router.extra = .nightly }
+                    Button("Grafieken", systemImage: "chart.xyaxis.line") { router.extra = .charts }
+                    Toggle("In groepen", systemImage: "rectangle.3.group", isOn: $isGrouped)
                 } label: { HeaderIcon(icon: "ellipsis") }.accessibilityLabel("Meer")
             } top: {
                 ChoiceBar(choices: [(Filter.all, "Alles"), (.running, "Actief"), (.stopped, "Gestopt"), (.updates, store.updatable.isEmpty ? "Updates" : "Updates \(store.updatable.count)")], selection: $filter)
@@ -44,7 +48,12 @@ struct DockerView: View {
                 if let report = store.updateReport { UpdateReportCard(report: report) } else if !store.updatable.isEmpty { updates }
                 if shown.isEmpty && !store.containers.isEmpty { ContentUnavailableView(filter == .updates ? "Alles is bijgewerkt" : "Geen containers gevonden", systemImage: "square.grid.2x2") }
                 if store.containers.isEmpty && store.containersError == nil { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 10)], spacing: 10) { ForEach(shown) { tile($0) } }
+                if isGrouped && search.isEmpty && filter == .all {
+                    ForEach(AppGroup.allCases, id: \.self) { g in
+                        let list = shown.filter { AppGroup.of($0) == g }
+                        if !list.isEmpty { VStack(alignment: .leading, spacing: 10) { PanelTitle(g.rawValue); grid(list) } }
+                    }
+                } else { grid(shown) }
             }
             .navigationDestination(for: String.self) { ContainerView(name: $0) }
             .refreshable { await store.loadContainers(); await store.loadContainerExtras() }
@@ -60,6 +69,7 @@ struct DockerView: View {
         }
     }
 
+    private func grid(_ list: [Container]) -> some View { LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 10)], spacing: 10) { ForEach(list) { tile($0) } } }
     private var updates: some View {
         let names = store.updatable.map(\.name)
         return HStack(spacing: 13) {
@@ -235,6 +245,7 @@ struct ContainerView: View {
                 if store.hasUpdate(c) {
                     Button { confirmUpdate = true } label: { RowLabel("Installeer update", systemImage: "arrow.down") }
                 }
+                NavigationLink { VersionsView(name: c.name) } label: { RowLabel("Eerdere versies", systemImage: "clock.arrow.circlepath", value: c.isPinned ? "Vastgezet" : nil) }
                 Toggle(isOn: Binding(get: { c.autoStart }, set: { on in Task { await store.setAutostart(on, for: c) } })) {
                     RowLabel("Start automatisch", systemImage: "power")
                 }

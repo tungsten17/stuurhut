@@ -32,6 +32,7 @@ struct MoreView: View {
                     Button { gui = .terminal } label: { RowLabel("Terminal", systemImage: "terminal") }
                 }
                 CardSection("Hulpmiddelen") {
+                    ForEach(Extra.server) { e in ExtraRow(extra: e) }
                     if services.isConfigured(.homeAssistant) { Button { router.showsDoorbell = true } label: { RowLabel("Deurbel", systemImage: "bell.and.waves.left.and.right") } }
                     NavigationLink { LabelsView() } label: { RowLabel("Label printen", systemImage: "printer") }
                     NavigationLink { CleanupView() } label: { RowLabel("Media opruimen", systemImage: "sparkles") }

@@ -40,7 +40,7 @@ final class ServicesStore {
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
         if env["HOMEHUB_DEMO"] != nil {
-            for service in [Service.seerr, .paperless, .jellyfin, .sonarr, .radarr, .prowlarr, .calibre, .bindery] { secrets[service] = "geheim" }
+            for service in [Service.seerr, .paperless, .jellyfin, .sonarr, .radarr, .prowlarr, .bazarr, .calibre, .bindery] { secrets[service] = "geheim" }
             calibreUser = "martijn"
             if env["HOMEHUB_SCREEN"] == "bookswrong" { secrets[.calibre] = "fout" }
             logins = [SiteLogin.unraid: SiteLogin(user: "root", password: "geheim"), "sonarr": SiteLogin(user: "martijn", password: "geheim"), "prowlarr": SiteLogin(user: "martijn", password: "verkeerd")]
@@ -85,6 +85,10 @@ final class ServicesStore {
     func arr(_ service: Service, _ server: ServerStore) -> Arr? {
         guard let key = secrets[service], let url = baseURL(service, server) else { return nil }
         return Arr(service, base: url, key: key)
+    }
+    func bazarr(_ server: ServerStore) -> Bazarr? {
+        guard let key = secrets[.bazarr], let url = baseURL(.bazarr, server) else { return nil }
+        return Bazarr(base: url, key: key)
     }
     func prowlarr(_ server: ServerStore) -> Prowlarr? {
         guard let key = secrets[.prowlarr], let url = baseURL(.prowlarr, server) else { return nil }
@@ -160,6 +164,9 @@ final class ServicesStore {
         case .prowlarr:
             guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
             try await Prowlarr(base: url, key: secret).check()
+        case .bazarr:
+            guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
+            try await Bazarr(base: url, key: secret).check()
         case .jellyfin:
             guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
             try await Jellyfin(base: url, key: secret).check()
@@ -219,6 +226,8 @@ enum AppTab: String, CaseIterable, Identifiable { case start, docker, media, doc
 @MainActor @Observable
 final class Router {
     enum Sheet: Identifiable { case menu; var id: Self { self } }
+    /// Schermen die je vanaf elke plek kunt openen.
+    var extra: Extra?
     var tab = AppTab.start
     private(set) var restarts: [AppTab: Int] = [:]
     var isMenuOpen = false
@@ -252,6 +261,11 @@ final class Router {
         case "scannen": tab = .documents; wantsScan = true
         case "contracten": tab = .documents; wantsExpiry = true
         case "docker": tab = .docker
+        case "downloads": mediaSection = .downloads; tab = .media
+        case "kijken": mediaSection = .watch; tab = .media
+        case "opslag": tab = .start; extra = .folders
+        case "snelheid": tab = .start; extra = .speed
+        case "kamers": tab = .start; extra = .rooms
         case "media": tab = .media
         case "documenten": tab = .documents
         case "thuis": tab = .home

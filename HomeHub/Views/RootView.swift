@@ -34,6 +34,7 @@ struct RootView: View {
             Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
         }
         .sheet(item: $router.sheet) { _ in NavigationStack { MenuEditor() }.lockable() }
+        .sheet(item: $router.extra) { ExtraSheet(extra: $0).lockable() }
         .fullScreenCover(isPresented: $router.showsDoorbell) { NavigationStack { DoorbellView() }.lockable() }
         .task {
             await store.loadSystem()
@@ -41,6 +42,7 @@ struct RootView: View {
             await store.loadContainerExtras()
         }
         .task { await poll(every: 60) { await store.loadUnread() } }
+        .task { await poll(every: 120) { await store.loadExtra() } }
         .task(id: services.homeAssistantURL) { await poll(every: 60) { await status.loadHome(services) } }
     }
 
@@ -85,6 +87,7 @@ struct ConnectionBanner: View {
         if let message = store.connectionError {
             VStack(alignment: .leading, spacing: 10) {
                 Label(message, systemImage: "wifi.exclamationmark").font(.subheadline)
+                if let date = store.rememberedAt { Text("Je ziet de laatst bekende gegevens van \(Format.day(date).lowercased()) \(date.clock).").font(.subheadline) }
                 Button("Opnieuw verbinden") { Task { await connector.reconnect() } }.font(.subheadline.weight(.semibold))
             }
             .frame(maxWidth: .infinity, alignment: .leading)

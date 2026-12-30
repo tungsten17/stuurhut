@@ -26,6 +26,8 @@ final class DocumentLibrary {
     private(set) var hasLoaded = false
     private(set) var expiryField: Int?
     var error: String?
+    private struct Kept: Codable { let documents: [PaperlessDocument]; let catalog: PaperlessCatalog }
+    private init() { if let old = Remembered.load("documenten", as: Kept.self) { documents = old.value.documents; catalog = old.value.catalog; hasLoaded = true } }
     /// De laatste verplaatsing, om ongedaan te maken.
     private(set) var lastMove: Move?
     struct Move: Equatable { let id = UUID(); let text: String; let before: [Int: Int?] }
@@ -43,6 +45,7 @@ final class DocumentLibrary {
             documents = found
             error = nil
             if let fresh = try? await client.catalog() { catalog = fresh }
+            if let data = try? JSONEncoder().encode(Kept(documents: documents, catalog: catalog)) { Remembered.save("documenten", data) }
             if expiryField == nil { expiryField = try? await client.expiryField() }
             hasLoaded = true
             await Reminders.schedule(expiring.compactMap { d in d.expiry(expiryField).map { (d.id, d.title, $0) } })
@@ -124,7 +127,8 @@ struct DocumentsView: View {
     @State private var newFolder = false
     @State private var folderName = ""
 
-    enum Place: Hashable { case folder(Int), unsorted, all, expiry, mail }
+    @State private var pinned = PinnedPapers.shared
+    enum Place: Hashable { case folder(Int), unsorted, all, expiry, mail, duplicates, tax, offline, ask }
     private var client: Paperless? { services.paperless(store) }
     private func fits(_ d: PaperlessDocument) -> Bool { label == nil || d.tags?.contains(label!) ?? false }
 
@@ -135,6 +139,10 @@ struct DocumentsView: View {
                 HeaderButton("Zoek in documenten", isSearching ? "xmark" : "magnifyingglass") { withAnimation(.snappy) { isSearching.toggle(); search = ""; results = nil } }
                 Menu {
                     Button("Aflopende contracten", systemImage: "calendar.badge.clock") { place = .expiry }
+                    Button("Vraag je documenten", systemImage: "text.magnifyingglass") { place = .ask }
+                    Button("Op dit toestel", systemImage: "arrow.down.circle") { place = .offline }
+                    Button("Belastingmap", systemImage: "eurosign.circle") { place = .tax }
+                    Button("Dubbele documenten", systemImage: "square.on.square") { place = .duplicates }
                     Button("Alle documenten", systemImage: "doc.on.doc") { place = .all }
                     Button("Nieuwe map", systemImage: "folder.badge.plus") { folderName = ""; newFolder = true }
                     Section("Exporteer als zip") {
@@ -157,9 +165,13 @@ struct DocumentsView: View {
         } content: {
             if services.secrets[.paperless] == nil {
                 ConnectPrompt(service: .paperless, text: "Dan kun je documenten scannen, versturen en terugzoeken.").frame(minHeight: 340)
-            } else if client == nil {
+            } else if client == nil && !library.hasLoaded {
                 ServiceUnavailable(service: .paperless).frame(maxWidth: .infinity, minHeight: 340)
-            } else { content }
+                if !pinned.offline.isEmpty { CardSection { Button { place = .offline } label: { RowLabel("Documenten op dit toestel", systemImage: "arrow.down.circle", value: "\(pinned.offline.count)") } } }
+            } else {
+                if client == nil { Label("Geen verbinding. Je ziet de laatst bekende lijst.", systemImage: "wifi.slash").font(.subheadline).foregroundStyle(Theme.muted) }
+                content
+            }
         }
         .overlay { if files.isBusy { ProgressView("Documenten ophalen…").padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous)) } }
         .moveToast()
@@ -175,6 +187,10 @@ struct DocumentsView: View {
             case .all: FolderView(folder: nil, title: "Alle documenten")
             case .expiry: ExpiryView()
             case .mail: MailView()
+            case .duplicates: DuplicatesView()
+            case .tax: TaxView()
+            case .offline: OfflineView()
+            case .ask: AskPapersView()
             }
         }
         .fullScreenCover(isPresented: $isScanning) {
@@ -229,6 +245,8 @@ struct DocumentsView: View {
             if let soon = library.expiring.first(where: { ($0.expiry(library.expiryField) ?? "") >= Self.today }), let day = soon.expiry(library.expiryField), day <= Self.day(in: 60) {
                 notice(soon.title, "Verloopt op \(Self.date(day) ?? day)") { place = .expiry }
             }
+            let stars = pinned.favorites.compactMap { id in library.documents.first { $0.id == id } }
+            if !stars.isEmpty { PanelTitle("Favorieten"); DocumentRows(list: stars, selection: .constant([]), isSelecting: false) }
             HStack {
                 PanelTitle("Mappen")
                 Spacer()
@@ -456,6 +474,7 @@ struct DocumentRows: View {
                 NavigationLink { DocumentView(document: d, catalog: $library.catalog) { await library.load(client) } } label: { content() }
                     .contextMenu {
                         Menu("Verplaats naar", systemImage: "folder") { ForEach(library.catalog.folders) { f in Button(f.name) { Task { await library.move([d.id], to: f.id, client, store) } }.disabled(f.id == d.storage_path) } }
+                        Button(PinnedPapers.shared.favorites.contains(d.id) ? "Haal uit favorieten" : "Maak favoriet", systemImage: PinnedPapers.shared.favorites.contains(d.id) ? "star.slash" : "star") { PinnedPapers.shared.toggle(d.id) }
                         Button("Deel", systemImage: "square.and.arrow.up") { Task { await files.share([d], client, store) } }
                         Button("Print", systemImage: "printer") { Task { await files.print([d], client, store) } }
                         Button("Pas aan", systemImage: "pencil") { editing = d }
@@ -696,6 +715,7 @@ struct ExpiryView: View {
     @State private var hints: [Int: ExpiryHint] = [:]
     @State private var isReading = true
     @State private var editing: PaperlessDocument?
+    @State private var cancelling: PaperlessDocument?
     private var client: Paperless? { services.paperless(store) }
     private var dismissed: Set<Int> { Set(dismissedText.split(separator: ",").compactMap { Int($0) }) }
 
@@ -726,6 +746,8 @@ struct ExpiryView: View {
                             HStack { VStack(alignment: .leading, spacing: 2) { Text(d.title).font(.body.weight(.semibold)); Text(left(day)).font(.system(size: 14)).foregroundStyle(day < DocumentsView.day(in: 31) ? Theme.warm : Theme.muted) }; Spacer(); Text(DocumentsView.date(day) ?? "").foregroundStyle(Theme.muted).monospacedDigit() }
                         }
                         .tint(.primary)
+                        .swipeActions { Button("Opzegbrief") { cancelling = d }.tint(Theme.accent) }
+                        .contextMenu { Button("Maak een opzegbrief", systemImage: "envelope.open") { cancelling = d } }
                     }
                 }
             }
@@ -734,6 +756,7 @@ struct ExpiryView: View {
         .overlay { if !isReading && offers.isEmpty && library.expiring.isEmpty { ContentUnavailableView("Niets dat afloopt", systemImage: "calendar.badge.checkmark", description: Text("Open een document en kies Verloopt op om zelf een datum te zetten.")) } }
         .pageTitle("Aflopende contracten").navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editing) { d in NavigationStack { ExpiryEditor(document: d) }.lockable() }
+        .sheet(item: $cancelling) { d in NavigationStack { CancelLetterView(document: d) }.lockable() }
         .task(id: services.baseURL(.paperless, store)) {
             // Na een tik op een melding is de verbinding er soms nog niet; dan begint dit opnieuw zodra die er is.
             guard let client else { return }

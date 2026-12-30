@@ -293,22 +293,30 @@ struct InstallForm: View {
 // MARK: Uitvoeren op de server
 
 enum ServerJob: Hashable, Identifiable {
-    case install(name: String, script: String), installPlugin(name: String, url: String), removePlugin(String), deleteFolder(String)
+    case install(name: String, script: String), installPlugin(name: String, url: String), removePlugin(String), deleteFolder(String), version(name: String, page: String, image: String)
     var id: Self { self }
     var title: String {
         switch self {
         case .install(let name, _), .installPlugin(let name, _): return "\(name) installeren"
         case .removePlugin: return "Plugin verwijderen"
         case .deleteFolder: return "Gegevens wissen"
+        case .version(let name, _, _): return "\(name) wisselen van versie"
         }
     }
-    var startPath: String { if case .deleteFolder = self { return "/Shares/Browse?dir=/mnt/user/appdata" } else { return "/Docker" } }
+    var startPath: String {
+        switch self {
+        case .deleteFolder: return "/Shares/Browse?dir=/mnt/user/appdata"
+        case .version(_, let page, _): return page
+        default: return "/Docker"
+        }
+    }
     var script: String? {
         switch self {
         case .install(_, let script): return script
         case .installPlugin(_, let url): return ShopScript.plugin("install", url)
         case .removePlugin(let file): return ShopScript.plugin("remove", file)
         case .deleteFolder(let path): return ShopScript.deleteFolder(path)
+        case .version(_, _, let image): return VersionPlan.script(image)
         }
     }
 }
@@ -372,6 +380,7 @@ struct ServerJobView: View {
         case .installPlugin: return "Plugin installeren…"
         case .removePlugin: return "Plugin verwijderen…"
         case .deleteFolder: return "Gegevens wissen…"
+        case .version: return "Versie ophalen en starten…"
         }
     }
 
@@ -392,6 +401,15 @@ struct ServerJobView: View {
                 } else if time > 5, ["the command failed", "error response from daemon", "tag invalid", "no space left"].contains(where: text.contains) { result = .failed(text.contains("no space left") ? "De ruimte voor Docker op je server is vol. Verwijder eerst een app die je niet gebruikt." : "Unraid kon de app niet installeren. Tik op Toon het verloop voor de reden.") }
                 if time > 1500 { result = .failed("Het duurt erg lang. Kijk bij Docker of de app verschenen is.") }
                 if result != nil { await store.loadContainerExtras() }
+            case .version(let name, _, let image):
+                let text = (await controller.run("document.body ? document.body.innerText : ''") as? String ?? "").lowercased()
+                await store.loadContainers()
+                if let c = store.container(named: name), c.image == image || (!image.contains("@") && !c.isPinned && c.image.hasPrefix(image)) {
+                    if c.isRunning { result = .done("\(name) draait nu op deze versie") } else if time > 60 { result = .failed("De versie is gewisseld, maar \(name) start niet. Kijk bij Docker in het logboek van deze app.") }
+                } else if await controller.run(ShopScript.result) as? String == "fout" { result = .failed("Unraid opende het formulier niet. Er is niets veranderd.") }
+                else if time > 5, ["the command failed", "error response from daemon", "manifest unknown", "no space left"].contains(where: text.contains) { result = .failed("Deze versie is niet op te halen. Kijk bij Docker of \(name) nog draait.") }
+                if time > 1200 { result = .failed("Het duurt erg lang. Kijk bij Docker of \(name) draait.") }
+                if result != nil { try? await store.order(.versies) }
             case .installPlugin(_, let url), .removePlugin(let url):
                 guard let answer = await controller.run(ShopScript.result) as? String else { if time > 900 { result = .failed("Unraid geeft geen antwoord. Kijk bij Geïnstalleerd of het gelukt is.") }; continue }
                 let file = url.split(separator: "/").last.map(String.init) ?? url, wanted: Bool

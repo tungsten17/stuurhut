@@ -63,7 +63,7 @@ struct HomeHubApp: App {
             }
             .task {
                 backup.onRestore = { [store, services, connector] in
-                    store.reloadSaved(); services.reloadSaved()
+                    store.reloadSaved(); services.reloadSaved(); PinnedPapers.shared.reload()
                     Task { await connector.reconnect(); await services.resolveHomeAssistant(); await store.loadContainers() }
                 }
                 await services.resolveHomeAssistant()
@@ -196,6 +196,15 @@ private struct PreviewScreen: View {
         case "rootdocker", "rootdocuments", "roothome", "rootparcels", "rootcameras", "rootshop", "rootmessages", "rootmanage", "rootmedia", "indelen", "map", "upload":
             RootView().onAppear { router.tab = AppTab(rawValue: String(name.dropFirst(4))) ?? .documents }
         case "dashboard": RootView().onAppear { router.tab = .dashboard }.task { await services.resolveHomeAssistant() }
+        case "extra-kamers", "extra-uit", "extra-winkel", "extra-huis", "extra-stuk", "extra-deur", "extra-mappen", "extra-grafiek", "extra-snel", "extra-nacht", "extra-status", "extra-docs", "extra-onder", "extra-omroep", "extra-stroom":
+            let all: [String: Extra] = ["kamers": .rooms, "uit": .allOff, "winkel": .shopping, "huis": .ask, "stuk": .broken, "deur": .door, "mappen": .folders, "grafiek": .charts, "snel": .speed, "nacht": .nightly, "status": .status, "docs": .askPapers, "onder": .subtitles, "omroep": .announce, "stroom": .power]
+            RootView().onAppear { router.extra = all[String(name.dropFirst(6))] }
+        case "lamp": NavigationStack { LampSheet(id: "light.woonkamer") }.task { await services.resolveHomeAssistant() }
+        case "pakketbij": NavigationStack { AddParcelView() }
+        case "afhalen": PickupView(parcel: Parcel(id: "3SABCD012345678", carrier: "PostNL", title: "Boeken", status: "Klaar om op te halen", isDelivered: false, needsPickup: true, from: nil, to: nil, deliveredAt: nil, link: nil, pickupPoint: "Primera, Voorbeeldstraat 1", pickupCode: "8412"))
+        case "dubbel": NavigationStack { DuplicatesView() }.task { await store.loadContainers() }
+        case "belasting": NavigationStack { TaxView() }.task { await store.loadContainers() }
+        case "versies": NavigationStack { VersionsView(name: "sonarr") }.task { await store.loadContainers() }
         case "camera": NavigationStack { CameraScreen(camera: HAState(entity_id: "camera.woonkamer_tapo_c200_hd_stream_direct", state: "idle", attributes: ["friendly_name": .string("Tapo C200 HD Stream (Direct)")])) }.task { await services.resolveHomeAssistant() }
         case "cameras": NavigationStack { CamerasView() }.task { await services.resolveHomeAssistant() }
         case "zoekoveral", "zoeklamp": NavigationStack { GlobalResults(search: name == "zoeklamp" ? "li" : "da") }.task { await store.loadContainers() }.task { await services.resolveHomeAssistant() }

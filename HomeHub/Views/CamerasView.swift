@@ -8,13 +8,36 @@ struct CamerasView: View {
     @State private var cameras: [HAState] = []
     @State private var hasLoaded = false
     @AppStorage("hiddenCameras") private var hiddenText = ""
+    @State private var round = 0
+    @Environment(\.verticalSizeClass) private var height
+    @Environment(\.hasSidebar) private var isWide
+    /// Op een iPhone die je dwars houdt, vullen alle camera's samen het scherm.
+    private var isWall: Bool { height == .compact && !isWide && visible.count > 0 }
 
     private var hidden: Set<String> { Set(hiddenText.split(separator: ",").map(String.init)) }
     private var visible: [HAState] { cameras.filter { !hidden.contains($0.id) } }
 
     var body: some View {
+        Group { if isWall { wall } else { page } }
+            .onChange(of: isWall, initial: true) { _, wall in if router.tab == .cameras { router.hidesBar = wall } }
+            .onDisappear { if isWall { router.hidesBar = false } }
+            .task { if services.homeAssistantURL == nil { await services.resolveHomeAssistant() } }
+            .task(id: services.homeAssistantURL) { await poll(every: 30) { await load() } }
+    }
+    private var wall: some View {
+        let columns = visible.count == 1 ? 1 : visible.count <= 4 ? 2 : 3
+        return GeometryReader { geo in
+            let rows = (visible.count + columns - 1) / columns
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
+                ForEach(visible) { camera in NavigationLink { CameraScreen(camera: camera) } label: { CameraTile(camera: camera, round: round, isBare: true).frame(height: (geo.size.height - CGFloat(rows - 1) * 6) / CGFloat(rows)) }.buttonStyle(.plain) }
+            }
+        }
+        .background(Color.black.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar).statusBarHidden()
+    }
+    private var page: some View {
         MainPage(tab: .cameras, title: "Camera's", subtitle: visible.isEmpty ? "" : "\(visible.count) in beeld") {
             if HomePick.bell(status.states) != nil || HomePick.doorButton(status.states) != nil { HeaderButton("Deurbel", "bell.and.waves.left.and.right") { router.showsDoorbell = true } }
+            HeaderButton("Ververs alle beelden", "arrow.clockwise") { round += 1; Task { await load() } }.sensoryFeedback(.impact(weight: .light), trigger: round)
             if !hidden.isEmpty { HeaderButton("Toon alle camera's", "eye") { hiddenText = "" } }
         } content: {
             if !services.isConfigured(.homeAssistant) { ConnectPrompt(service: .homeAssistant, text: "Dan zie je hier al je camera's.").frame(minHeight: 340) }
@@ -22,14 +45,12 @@ struct CamerasView: View {
             else if visible.isEmpty { ContentUnavailableView("Geen camera's", systemImage: "video.slash") }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], spacing: 14) {
                 ForEach(visible) { camera in
-                    NavigationLink { CameraScreen(camera: camera) } label: { CameraTile(camera: camera, canTurn: !HomePick.motors(camera, status.states).isEmpty) }
+                    NavigationLink { CameraScreen(camera: camera) } label: { CameraTile(camera: camera, round: round, canTurn: !HomePick.motors(camera, status.states).isEmpty) }
                         .buttonStyle(PressStyle())
                         .contextMenu { Button { hide(camera) } label: { Label("Verberg deze camera", systemImage: "eye.slash") } }
                 }
             }
         }
-        .task { if services.homeAssistantURL == nil { await services.resolveHomeAssistant() } }
-        .task(id: services.homeAssistantURL) { await poll(every: 30) { await load() } }
     }
 
     private func hide(_ camera: HAState) { hiddenText = (hidden.union([camera.id])).sorted().joined(separator: ",") }
@@ -42,12 +63,26 @@ struct CamerasView: View {
 
 private struct CameraTile: View {
     let camera: HAState
+    /// Telt op als je op ververs tikt; dan haalt elke tegel meteen een nieuw beeld.
+    var round = 0
     var canTurn = false
+    var isBare = false
     @Environment(ServicesStore.self) private var services
     @State private var image: UIImage?
     @State private var hasFailed = false
 
     var body: some View {
+        Group { if isBare { Color.black.overlay { if let image { Image(uiImage: image).resizable().scaledToFit() } else { ProgressView().tint(.white) } }.overlay(alignment: .bottomLeading) { Text(camera.shortName).font(.footnote.weight(.semibold)).foregroundStyle(.white).padding(8).shadow(radius: 3) } } else { tile } }
+        .accessibilityElement(children: .combine)
+        .onChange(of: round) { image = nil; hasFailed = false }
+        .task(id: "\(round)\(services.homeAssistantURL?.absoluteString ?? "")") {
+            await poll(every: camera.showsRecording ? 60 : isBare ? 2 : 5) {
+                guard let client = services.homeAssistant else { return }
+                if let data = try? await client.snapshot(camera.id), let new = UIImage(data: data) { image = new; hasFailed = false } else if !Task.isCancelled { hasFailed = true }
+            }
+        }
+    }
+    private var tile: some View {
         VStack(alignment: .leading, spacing: 0) {
             Color.black.aspectRatio(16 / 9, contentMode: .fit)
                 .overlay {
@@ -71,13 +106,6 @@ private struct CameraTile: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .card()
-        .accessibilityElement(children: .combine)
-        .task(id: services.homeAssistantURL) {
-            await poll(every: camera.showsRecording ? 60 : 5) {
-                guard let client = services.homeAssistant else { return }
-                if let data = try? await client.snapshot(camera.id), let new = UIImage(data: data) { image = new; hasFailed = false } else if !Task.isCancelled { hasFailed = true }
-            }
-        }
     }
 }
 
@@ -117,7 +145,12 @@ struct CameraScreen: View {
             } else { ProgressView().tint(.white) }
             if !motors.isEmpty && image != nil { controls }
         }
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Live") { showsLive = true } } }
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if let image { SavePhotoButton(image: image) }
+                Button("Live") { showsLive = true }
+            }
+        }
         .toolbarBackground(.black, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)

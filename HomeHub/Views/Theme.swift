@@ -207,6 +207,11 @@ struct HeaderIcon: View {
     }
 }
 
+/// Laat een gewone knop eruitzien als een knop in de kop.
+struct HeaderLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.icon.font(.system(size: 18, weight: .medium)).foregroundStyle(.white).frame(width: 46, height: 46).background(.white.opacity(0.1), in: Circle()).glass(Circle()).contentShape(Circle()) }
+}
+
 /// Opbouw van elk onderdeel: verloopkop met titel, daaronder de inhoud.
 struct MainPage<Buttons: View, Top: View, Content: View>: View {
     let tab: AppTab
@@ -285,6 +290,8 @@ extension EnvironmentValues {
     /// Op een iPad staat het menu altijd links in beeld.
     @Entry var hasSidebar = false
     @Entry var isInCard = false
+    /// Of het zoekveld van een onderdeel in beeld is.
+    @Entry var showsTopSearch = false
 }
 extension View {
     /// Op het beginscherm van een onderdeel kun je het zijmenu opentrekken.
@@ -345,8 +352,15 @@ struct SearchField: View {
 
 extension View {
     /// Zoekveld dat bovenaan blijft staan. Dat van iOS komt onderin en valt dan achter de menubalk.
-    func topSearch(_ text: Binding<String>, _ prompt: String) -> some View {
-        safeAreaInset(edge: .top, spacing: 0) { SearchField(prompt: prompt, text: text).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4) }
+    func topSearch(_ text: Binding<String>, _ prompt: String) -> some View { modifier(TopSearch(text: text, prompt: prompt)) }
+}
+private struct TopSearch: ViewModifier {
+    @Binding var text: String
+    let prompt: String
+    @Environment(\.showsTopSearch) private var isShown
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) { if isShown || !text.isEmpty { SearchField(prompt: prompt, text: $text, focusesDirectly: isShown).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4) } }
+            .onChange(of: isShown) { _, shown in if !shown { text = "" } }
     }
 }
 

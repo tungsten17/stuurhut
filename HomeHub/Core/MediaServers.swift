@@ -198,7 +198,7 @@ struct Jellyfin: Sendable {
     init(base: URL, key: String) { self.base = base; self.key = key }
     private struct User: Decodable { let Id: String }
 
-    private func call(_ path: String, query: [(String, String)] = [], method: String = "GET") async throws -> Data {
+    func call(_ path: String, query: [(String, String)] = [], method: String = "GET") async throws -> Data {
         try await HTTP.send("Jellyfin", base, path, query: query, method: method, headers: ["Authorization": "MediaBrowser Token=\"\(key)\""], timeout: 30)
     }
     func check() async throws { _ = try await call("/System/Info") }

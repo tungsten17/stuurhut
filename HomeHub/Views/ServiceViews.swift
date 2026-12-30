@@ -47,6 +47,7 @@ struct ServiceSetupView: View {
         case .qbittorrent: return "Heeft je qBittorrent geen wachtwoord? Laat dit dan leeg. Gebruik anders je inloggegevens van qBittorrent. Een API-sleutel uit de WebUI-instellingen (begint met qbt_) werkt ook; de gebruikersnaam doet er dan niet toe."
         case .paperless: return "Open Paperless, klik rechtsboven op je naam en kies Mijn profiel. Kopieer daar de API-token."
         case .homeAssistant: return "Open Home Assistant, klik linksonder op je naam en kies Beveiliging. Maak onderaan een token met lange levensduur. Gebruik een beheerdersaccount."
+        case .bazarr: return "Open Bazarr en ga naar Settings → General. Kopieer daar de API Key bij Security."
         case .sonarr, .radarr, .prowlarr: return "Open \(service.title) en ga naar Settings → General. Kopieer daar de API Key."
         case .jellyfin: return "Open Jellyfin en ga naar Beheer → Dashboard → API-sleutels. Maak daar een nieuwe sleutel met de naam HomeHub."
         case .calibre: return "Gebruik je gewone login van Calibre-Web. De app logt hiermee ook in op de lezer."
@@ -55,7 +56,7 @@ struct ServiceSetupView: View {
         }
     }
     private var secretLabel: String {
-        let base = service == .qbittorrent ? "Wachtwoord of API-sleutel" : service == .calibre ? "Wachtwoord" : [.seerr, .jellyfin, .sonarr, .radarr, .prowlarr, .bindery].contains(service) ? "API-sleutel" : "Token"
+        let base = service == .qbittorrent ? "Wachtwoord of API-sleutel" : service == .calibre ? "Wachtwoord" : [.seerr, .jellyfin, .sonarr, .radarr, .prowlarr, .bazarr, .bindery].contains(service) ? "API-sleutel" : "Token"
         return services.secrets[service] == nil ? base : "\(base) (leeg = houden)"
     }
     private var canSave: Bool {

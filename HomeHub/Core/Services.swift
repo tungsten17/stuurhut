@@ -5,7 +5,7 @@ import FoundationNetworking
 
 /// De apps op de server die een eigen scherm hebben.
 enum Service: String, CaseIterable, Identifiable, Sendable {
-    case seerr, qbittorrent, jellyfin, sonarr, radarr, prowlarr, calibre, bindery, paperless, homeAssistant, scrutiny, labels
+    case seerr, qbittorrent, jellyfin, sonarr, radarr, prowlarr, bazarr, calibre, bindery, paperless, homeAssistant, scrutiny, labels
 
     var id: String { rawValue }
     var title: String {
@@ -19,6 +19,7 @@ enum Service: String, CaseIterable, Identifiable, Sendable {
         case .sonarr: return "Sonarr"
         case .radarr: return "Radarr"
         case .prowlarr: return "Prowlarr"
+        case .bazarr: return "Bazarr"
         case .scrutiny: return "Scrutiny"
         case .calibre: return "Calibre-Web"
         case .bindery: return "Bindery"
@@ -37,10 +38,10 @@ enum Service: String, CaseIterable, Identifiable, Sendable {
         case .labels: return name.contains("labelprint") || image.contains("labelprint")
         case .homeAssistant: return false
         case .calibre: return image.contains("calibre-web") || name.contains("calibre-web")
-        case .jellyfin, .sonarr, .radarr, .prowlarr, .scrutiny, .bindery:
+        case .jellyfin, .sonarr, .radarr, .prowlarr, .bazarr, .scrutiny, .bindery:
             // Alleen de app zelf, dus niet een hulpje met de naam erin zoals "sonarr-exporter".
             let repository = image.split(separator: "/").last.map(String.init) ?? image
-            return name == rawValue || repository.split(separator: ":").first.map(String.init) == rawValue
+            return name == rawValue || repository.split(whereSeparator: { ":@".contains($0) }).first.map(String.init) == rawValue
         }
     }
 }
@@ -312,6 +313,12 @@ struct MediaDetails: Decodable, Sendable {
     let genres: [Genre]?
     let seasons: [Season]?
     let mediaInfo: MediaInfo?
+    struct Video: Decodable, Sendable { let key, name, type, site: String? }
+    var relatedVideos: [Video]? = nil
+    var trailer: URL? {
+        let all = (relatedVideos ?? []).filter { $0.site == "YouTube" && $0.key?.range(of: "^[A-Za-z0-9_-]{6,20}$", options: .regularExpression) != nil }
+        return (all.first { $0.type == "Trailer" } ?? all.first { $0.type == "Teaser" }).flatMap { URL(string: "https://www.youtube.com/watch?v=\($0.key ?? "")") }
+    }
     var displayTitle: String { title ?? name ?? "Onbekend" }
 }
 struct MediaRequest: Decodable, Identifiable, Sendable {
@@ -378,7 +385,7 @@ struct Seerr: Sendable {
 
 // MARK: Paperless
 
-struct PaperlessDocument: Decodable, Identifiable, Hashable, Sendable {
+struct PaperlessDocument: Codable, Identifiable, Hashable, Sendable {
     let id: Int
     var title: String
     var created: String?
@@ -403,7 +410,7 @@ struct PaperlessDocument: Decodable, Identifiable, Hashable, Sendable {
 }
 struct PaperlessField: Codable, Hashable, Sendable { let field: Int; let value: JSONValue? }
 /// Afzender, documentsoort, label of map.
-struct PaperlessItem: Decodable, Identifiable, Hashable, Sendable {
+struct PaperlessItem: Codable, Identifiable, Hashable, Sendable {
     let id: Int
     let name: String
     let color: String?
@@ -415,7 +422,7 @@ enum PaperlessKind: String, CaseIterable, Sendable {
     static let filters: [PaperlessKind] = [.correspondents, .document_types, .tags]
     var title: String { self == .correspondents ? "Afzender" : self == .document_types ? "Soort" : self == .tags ? "Label" : "Map" }
 }
-struct PaperlessCatalog: Equatable, Sendable {
+struct PaperlessCatalog: Codable, Equatable, Sendable {
     var correspondents: [PaperlessItem] = []
     var types: [PaperlessItem] = []
     var tags: [PaperlessItem] = []

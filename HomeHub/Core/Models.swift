@@ -64,13 +64,13 @@ struct Sensor: Decodable, Identifiable, Sendable {
 struct DockerReply<T: Decodable & Sendable>: Decodable, Sendable { let docker: T }
 struct ContainerList: Decodable, Sendable { let containers: [Container] }
 
-struct Container: Decodable, Identifiable, Equatable, Sendable {
-    struct Port: Decodable, Equatable, Hashable, Sendable {
+struct Container: Codable, Identifiable, Equatable, Sendable {
+    struct Port: Codable, Equatable, Hashable, Sendable {
         let ip: String?
         let privatePort, publicPort: Int?
         let type: String
     }
-    struct HostConfig: Decodable, Equatable, Sendable { let networkMode: String }
+    struct HostConfig: Codable, Equatable, Sendable { let networkMode: String }
 
     /// API-ID. Verandert na een update, gebruik daarom `name` om een container te onthouden.
     let apiID: String
