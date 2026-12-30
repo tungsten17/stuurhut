@@ -1,0 +1,27 @@
+== 00-opwarmen
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 20-kijk
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 21-sets
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 22-set
+== 23-jaar
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA ws recorder/statistics_during_period
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 24-media
+== 25-huis
+== 26-beheer
