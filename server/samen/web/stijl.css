@@ -64,7 +64,8 @@ body.tablet{padding-bottom:16px}.tablet nav.onder{display:none}.tablet header.to
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 .koken .stap { font-size: 22px; line-height: 1.45; margin: 14px 0; white-space: pre-wrap }
-.tablet .koken { grid-column: 1 / -1 }
+.tablet .koken { column-span: all }
+.tablet .koken .knop:not(.klein) { min-height: 72px; font-size: 22px }
 .tablet .koken .stap { font-size: 34px; min-height: 5em }
 .koken summary { font-weight: 600; margin-top: 14px; cursor: pointer }
 .koken ul { margin: 8px 0 14px 20px; line-height: 1.6 }

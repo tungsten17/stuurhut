@@ -130,7 +130,7 @@ struct ScoreSection: View {
                 Text(state.wedstrijd.kiezer.map { "\(state.who($0)) won vorige week en kiest de film." } ?? "Vorige week was het gelijk. Het rad beslist over de film.").font(.system(size: 14)).foregroundStyle(Theme.muted)
             }
             .padding(.vertical, 6)
-        } header: { Text("\(state.who("m")) tegen \(state.who("a"))") } footer: { Text("Klusjes geven punten, en elke 1.000 stappen ook.") }
+        } header: { Text("\(state.who("m")) tegen \(state.who("a"))") } footer: { Text("Klusjes geven punten, en elke 2.000 stappen is er ook één.") }
     }
     private func score(_ name: String, _ n: Int) -> some View { VStack(spacing: 0) { Text("\(n)").font(.system(size: 34, weight: .bold)).monospacedDigit(); Text(name).font(.system(size: 14)) } }
 }

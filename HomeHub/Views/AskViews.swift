@@ -156,6 +156,8 @@ struct AskHouseView: View {
         }
     }
     private func answer(_ question: String, _ client: HomeAssistant) async throws -> String {
+        // De voordeur gaat alleen open met Face ID, dus nooit met een zin.
+        if question.range(of: "\\b(voor)?deur\\b.*\\b(open|ontgrendel|los)|\\b(open|ontgrendel)\\w*\\b.*\\b(voor)?deur\\b", options: [.regularExpression, .caseInsensitive]) != nil, !question.hasSuffix("?") { return "De deur open je zelf, met Face ID, op het scherm Deurbel." }
         let reply = try await client.converse(question, agent: HomePick.assistant(status.states)?.id, conversation: conversation)
         conversation = reply.conversation
         return reply.text

@@ -70,8 +70,9 @@ struct SteamGame: Codable, Equatable, Identifiable, Hashable, Sendable {
     let old, now, percent: Int
     var genres: [String] = []
     var ends: Double?
+    var image: String?
     var isFree: Bool { now == 0 }
-    var picture: URL? { URL(string: "https://cdn.cloudflare.steamstatic.com/steam/apps/\(id)/header.jpg") }
+    var picture: URL? { image.flatMap(URL.init(string:)) ?? URL(string: "https://cdn.cloudflare.steamstatic.com/steam/apps/\(id)/header.jpg") }
     var link: URL? { URL(string: "https://store.steampowered.com/app/\(id)") }
     static func money(_ cents: Int) -> String { cents == 0 ? "Gratis" : "€ " + String(format: "%.2f", Double(cents) / 100).replacingOccurrences(of: ".", with: ",") }
 }
@@ -86,7 +87,7 @@ enum Steam {
             for i in items {
                 func n(_ k: String) -> Int { i[k]?.double.map { Int($0) } ?? 0 }
                 guard n("discount_percent") > 0, n("id") > 0, seen.insert(n("id")).inserted else { continue }
-                found.append(SteamGame(id: n("id"), name: i["name"]?.text ?? "Spel", old: n("original_price"), now: n("final_price"), percent: n("discount_percent"), ends: i["discount_expiration"]?.double))
+                found.append(SteamGame(id: n("id"), name: i["name"]?.text ?? "Spel", old: n("original_price"), now: n("final_price"), percent: n("discount_percent"), ends: i["discount_expiration"]?.double, image: i["header_image"]?.text ?? i["large_capsule_image"]?.text))
             }
         }
         return found
@@ -97,7 +98,7 @@ enum Steam {
         let p = d["price_overview"]
         var genres: [String] = []
         if case .array(let list)? = d["genres"] { genres = list.compactMap { $0["description"]?.text } }
-        return SteamGame(id: id, name: name, old: p?["initial"]?.double.map { Int($0) } ?? 0, now: p?["final"]?.double.map { Int($0) } ?? 0, percent: p?["discount_percent"]?.double.map { Int($0) } ?? 0, genres: genres)
+        return SteamGame(id: id, name: name, old: p?["initial"]?.double.map { Int($0) } ?? 0, now: p?["final"]?.double.map { Int($0) } ?? 0, percent: p?["discount_percent"]?.double.map { Int($0) } ?? 0, genres: genres, image: d["header_image"]?.text)
     }
     /// Een zoekpagina met kortingen: html-regels met nummer, naam en prijs.
     static func search(_ data: Data) -> [SteamGame] {
@@ -108,7 +109,7 @@ enum Steam {
             guard let name = cut("<span class=\"title\">", "</span>"), let now = cut("data-price-final=\"", "\"").flatMap({ Int($0) }) else { return nil }
             let percent = cut("data-discount=\"", "\"").flatMap { Int($0) } ?? 0
             guard percent > 0 else { return nil }
-            return SteamGame(id: id, name: Feed.plain(name), old: percent < 100 ? Int((Double(now) / (1 - Double(percent) / 100)).rounded()) : 0, now: now, percent: percent)
+            return SteamGame(id: id, name: Feed.plain(name), old: percent < 100 ? Int((Double(now) / (1 - Double(percent) / 100)).rounded()) : 0, now: now, percent: percent, image: cut("<img src=\"", "\""))
         }
     }
     struct Owned: Equatable, Sendable { let id: Int; let name: String; let minutes: Int }

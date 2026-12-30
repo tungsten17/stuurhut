@@ -27,7 +27,7 @@ struct ModeView: View {
             }
             Section {
                 ForEach(Self.all, id: \.name) { m in
-                    Button { set(m.name, m.name == "Luie dag" ? 0 : Int(minutes)) } label: {
+                    Button { set(m.name, m.name == "Luie dag" ? 720 : Int(minutes)) } label: {
                         HStack(spacing: 13) { TileIcon(icon: m.icon, color: now == m.name ? Theme.accent : nil); VStack(alignment: .leading, spacing: 2) { Text(m.title).font(.body.weight(.semibold)); Text(m.text).font(.system(size: 14)).foregroundStyle(Theme.muted).multilineTextAlignment(.leading) }; Spacer(); if busy == m.name { ProgressView() } }
                     }
                     .foregroundStyle(Color.primary)
