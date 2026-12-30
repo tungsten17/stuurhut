@@ -1,0 +1,21 @@
+== 00-opwarmen
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 09-pakketten
+== 70-pakketbij
+== 71-afhalen
+== 05-documenten
+== 72-dubbel
+== 73-belasting
+== 74-docs
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 75-film
+== 76-downloads
+== 24-zoeken
+== 19-thuis
+== 18-beheer
