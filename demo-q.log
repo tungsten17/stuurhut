@@ -1,0 +1,35 @@
+== 00-opwarmen
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 10-tv
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 11-muziek
+== 12-sfeer
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA ws config_entries/get
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 13-winkel
+HA /api/services/homeassistant/update_entity {"entity_id":"todo.keuken_picnic_winkelwagen"}
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA /api/services/todo/get_items {"entity_id":"todo.keuken_picnic_winkelwagen"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 14-aanbod
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 15-eten
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 16-recept
