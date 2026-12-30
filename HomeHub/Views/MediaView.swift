@@ -437,7 +437,7 @@ private struct DownloadsView: View {
                 StuckDownloads()
                 Section {
                     HStack(spacing: 10) {
-                        Button("Voeg toe", systemImage: "plus") { showAdd = true }.buttonStyle(PillButton())
+                        Button("Voeg toe", systemImage: "plus") { showAdd = true }.buttonStyle(PillButton()).lineLimit(1).fixedSize()
                         Spacer()
                         Button("Start alles") { act { try await $0.start(["all"]) } }
                         Button("Stop alles") { act { try await $0.stop(["all"]) } }

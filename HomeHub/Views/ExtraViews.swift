@@ -478,12 +478,13 @@ struct DoorLogView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if !status.doorMoments.isEmpty { CardSection(footer: "Foto's van de deurbel blijven zeven dagen bewaard.") { DoorRows(moments: status.doorMoments) } }
+                else if hasLoaded, status.states.isEmpty { ContentUnavailableView("Geen verbinding met Home Assistant", systemImage: "wifi.exclamationmark", description: Text("Trek het scherm omlaag om het opnieuw te proberen.")) }
                 else if hasLoaded { ContentUnavailableView("Niets gebeurd", systemImage: "door.left.hand.closed", description: Text("De laatste zeven dagen heeft niemand aangebeld.")) } else { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) }
             }
             .padding(18)
         }
         .pageTitle("Voordeur")
-        .refreshable { await status.loadDoor(services) }
+        .refreshable { if status.states.isEmpty { await status.loadHome(services) }; await status.loadDoor(services) }
         .task(id: "\(services.homeAssistantURL?.absoluteString ?? "")\(status.states.isEmpty)") { if status.states.isEmpty { await status.loadHome(services) }; await status.loadDoor(services); hasLoaded = true }
     }
 }

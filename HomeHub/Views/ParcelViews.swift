@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 import VisionKit
@@ -48,7 +49,7 @@ struct AddParcelView: View {
             Section {
                 HStack(spacing: 10) {
                     TextField("Volgcode", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled().font(.body.monospaced())
-                    if CodeScanner.isAvailable { Button { isScanning = true } label: { Image(systemName: "barcode.viewfinder").font(.title2) }.buttonStyle(.borderless).accessibilityLabel("Scan de barcode") }
+                    if CodeScanner.isSupported { Button { Task { if await AVCaptureDevice.requestAccess(for: .video) { isScanning = true } else { store.show("Scannen", ScanDenied()) } } } label: { Image(systemName: "barcode.viewfinder").font(.title2) }.buttonStyle(.borderless).accessibilityLabel("Scan de barcode") }
                 }
                 TextField("Wat zit erin? (mag leeg)", text: $name)
                 Picker("Bezorger", selection: Binding(get: { chosen }, set: { carrier = $0 })) { ForEach(OwnParcel.carriers, id: \.self) { Text($0) } }
@@ -84,14 +85,18 @@ struct AddParcelView: View {
     }
 }
 
+struct ScanDenied: LocalizedError { var errorDescription: String? { "HomeHub mag de camera niet gebruiken. Zet dat aan bij Instellingen, Apps, HomeHub." } }
+
 /// Leest een barcode of QR-code met de camera.
 struct CodeScanner: UIViewControllerRepresentable {
     let found: (String) -> Void
-    @MainActor static var isAvailable: Bool { DataScannerViewController.isSupported && DataScannerViewController.isAvailable }
+    @MainActor static var isSupported: Bool { DataScannerViewController.isSupported }
     func makeCoordinator() -> Coordinator { Coordinator(found) }
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let scanner = DataScannerViewController(recognizedDataTypes: [.barcode()], qualityLevel: .balanced, recognizesMultipleItems: false, isHighFrameRateTrackingEnabled: false, isGuidanceEnabled: false, isHighlightingEnabled: true)
         scanner.delegate = context.coordinator
+        // Soms is het scherm er nog net niet, dan start de camera een tel later.
+        Task { for _ in 0..<5 where !scanner.isScanning { try? await Task.sleep(for: .milliseconds(400)); try? scanner.startScanning() } }
         return scanner
     }
     func updateUIViewController(_ scanner: DataScannerViewController, context: Context) { if !scanner.isScanning { try? scanner.startScanning() } }
