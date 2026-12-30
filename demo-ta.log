@@ -1,0 +1,66 @@
+== 00-opwarmen
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 01-start
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 02-samen
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 03-klusjes
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 04-voorraad
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 05-aftellen
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 06-japan
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 07-verslag
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 08-week
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+== 09-standen
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 10-welterusten
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 11-zelf
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 12-gewoontes
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
