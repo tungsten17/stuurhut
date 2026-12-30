@@ -1,0 +1,23 @@
+// Uitjes die overal in Nederland kunnen, voor als jullie eigen lijst op is.
+export const ideeen = [
+  { titel: 'Museum dat je normaal overslaat', tekst: 'Kies het museum waarvan je altijd zegt: dat komt nog wel. Dat is nu.', binnen: true },
+  { titel: 'Treinroulette', tekst: 'Neem de derde trein die vertrekt en stap uit bij het vierde station. Daar lunch je.', binnen: false },
+  { titel: 'Stad zonder kaart', tekst: 'Loop een stad in, telefoon in de tas. Bij elke hoek kiest om en om iemand links of rechts.', binnen: false },
+  { titel: 'Overdekte markt', tekst: 'Koop drie dingen waarvan je de naam niet kent en maak daar thuis een maaltijd van.', binnen: true },
+  { titel: 'Strand buiten het seizoen', tekst: 'Wind, zand in je schoenen en daarna warme chocolademelk. Klassiek.', binnen: false },
+  { titel: 'Rondje kasteel', tekst: 'Wandel rond een kasteel en verdeel alvast de kamers.', binnen: false },
+  { titel: 'Dierentuin of aquarium', tekst: 'De katten hoeven dit niet te weten.', binnen: true },
+  { titel: 'Boswandeling met opdracht', tekst: 'Wie het eerst drie verschillende paddenstoelen, veren of gekke takken vindt, krijgt de laatste koek.', binnen: false },
+  { titel: 'Bowlen of midgetgolf', tekst: 'De verliezer betaalt de bitterballen. De winnaar mag er een week over praten.', binnen: true },
+  { titel: 'Bioscoop overdag', tekst: 'Halflege zaal, volle bak popcorn.', binnen: true },
+  { titel: 'Kringloopwedstrijd', tekst: 'Vijf euro de man. Koop het mooiste of lelijkste cadeau voor elkaar.', binnen: true },
+  { titel: 'Fietstocht langs het water', tekst: 'Heen met de wind mee. Terug is een ander gesprek.', binnen: false },
+  { titel: 'Koffie in een andere stad', tekst: 'Een uur reizen voor één kop koffie. Onzinnig en daarom leuk.', binnen: true },
+  { titel: 'Uitkijktoren', tekst: 'Zoek een toren op, klim naar boven en wijs aan waar je huis ongeveer staat.', binnen: false },
+  { titel: 'Spelcafé', tekst: 'Een middag spelletjes die je niet kent, met uitleg die je niet snapt.', binnen: true },
+  { titel: 'Zonsopkomst met ontbijt', tekst: 'Eén keer vroeg op. Daarna mag je er jaren over opscheppen.', binnen: false },
+  { titel: 'Klimhal of trampolinepark', tekst: 'Voel je weer twaalf. Morgen voel je je weer tachtig.', binnen: true },
+  { titel: 'Eiland voor een dag', tekst: 'Pak de vroege boot en ga met de laatste terug.', binnen: false },
+  { titel: 'Thuisrestaurant', tekst: 'De één kookt, de ander is een lastige gast. Halverwege wisselen.', binnen: true },
+  { titel: 'Botanische tuin of kas', tekst: 'Tropisch warm, ook als het buiten niet meewerkt.', binnen: true },
+]

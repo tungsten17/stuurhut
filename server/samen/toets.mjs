@@ -1,0 +1,61 @@
+// node toets.mjs: controleert de regels zonder iets te versturen.
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import assert from 'node:assert/strict'
+const map = fs.mkdtempSync(path.join(os.tmpdir(), 'samen-'))
+fs.writeFileSync(path.join(map, 'instellingen.json'), JSON.stringify({ titel: 'Test x Test', kort: 'Test', namen: { m: 'Mo', a: 'An' }, geheim: 'g', appsleutel: 'app', meldpunt: 'x', thuisnet: '192.168.2.', jellyfin: { adres: 'http://127.0.0.1:9', sleutel: 'x' }, seerr: { adres: 'http://127.0.0.1:9', sleutel: 'x' } }))
+process.env.DATA = map; process.env.TEST = '1'
+const s = await import('./server.mjs'), { toets } = s
+const op = t => { globalThis.klok = Date.parse(t) }
+const bij = k => toets.klusjes().find(x => x.id === k)
+// Woensdag 30 december 2026
+op('2026-12-30T12:00:00+01:00'); toets.zet({})
+assert.equal(bij('kattenbak').op, '2027-01-02'); assert.equal(bij('fontein').op, '2027-01-02')
+op('2027-01-02T19:05:00+01:00'); assert.ok(bij('kattenbak').nu)
+await s.tik(); await s.tik(); assert.deepEqual(globalThis.verstuurd.map(v => v.klus).sort(), ['dweilen', 'fontein', 'kattenbak'])
+s.bericht('klaar kattenbak'); s.bericht('klaar kattenbak'); assert.equal(toets.stand().gedaan.length, 1); assert.equal(bij('kattenbak').op, '2027-01-05')
+// Zondag: fontein gisteren niet gedaan blijft staan
+op('2027-01-03T12:00:00+01:00'); assert.ok(bij('fontein').nu); s.bericht('klaar fontein'); assert.equal(bij('fontein').op, '2027-01-09')
+// Dinsdag vergeten: op donderdag nog steeds aan de beurt
+op('2027-01-07T12:00:00+01:00'); assert.equal(bij('kattenbak').op, '2027-01-05'); assert.equal(bij('kattenbak').telaat, 2)
+s.bericht('morgen kattenbak'); assert.equal(bij('kattenbak').nu, false); op('2027-01-08T12:00:00+01:00'); assert.ok(bij('kattenbak').nu)
+// Dweilen op een vrije dag
+toets.stand().gedaan.push({ id: 'x', klus: 'dweilen', naam: 'Dweilen', wie: 'a', op: Date.parse('2027-01-04T12:00:00+01:00'), punten: 4 }); toets.stand().vrij = ['2027-01-13', '2027-01-20']; assert.equal(bij('dweilen').op, '2027-01-13')
+toets.stand().vrij = []; assert.equal(bij('dweilen').op, '2027-01-16')
+// 's Nachts nooit een melding
+globalThis.verstuurd = []; op('2027-01-09T23:30:00+01:00'); await s.tik(); op('2027-01-10T03:00:00+01:00'); await s.tik(); assert.equal(globalThis.verstuurd.length, 0)
+// Verslag
+s.bericht('daad de lampen gedimd'); s.bericht('daad de lampen gedimd'); const v = s.verslag('2027-01-10'); assert.match(v, /2 dingen: de lampen gedimd \(2 keer\)/); assert.equal(s.verslag('2027-02-01'), null)
+// Filmlicht
+const film = (pauze, ip = '192.168.2.20', soort = 'Movie') => [{ RemoteEndPoint: ip, NowPlayingItem: { Type: soort }, PlayState: { IsPaused: pauze } }]
+assert.equal(s.filmlicht(film(false, '100.80.1.2'), 0), null); assert.equal(s.filmlicht(film(false, '192.168.2.9', 'Audio'), 0), null)
+assert.equal(s.filmlicht(film(false), 1e3).wat, 'dim'); assert.equal(s.filmlicht(film(false), 5e3), null)
+assert.equal(s.filmlicht(film(true), 6e3), null); assert.equal(s.filmlicht(film(true), 9.5e3).wat, 'terug'); assert.equal(s.filmlicht(film(false), 12e3).wat, 'dim')
+assert.equal(s.filmlicht([], 20e3), null); assert.equal(s.filmlicht(film(false, '192.168.2.20', 'Episode'), 40e3), null); assert.equal(s.filmlicht([], 60e3), null); assert.equal(s.filmlicht([], 91e3).wat, 'terug')
+// Verras
+toets.stand().uitjes = [{ id: 'u', naam: 'Pannenkoeken', binnen: true }]; const r = s.verras('2027-01-10', { '2027-01-16': { max: 3, regen: 90 } }, toets.stand(), () => 0.1); assert.equal(r.titel, 'Pannenkoeken'); assert.equal(r.op, '2027-01-10')
+// Aanmelden en rechten
+await new Promise(k => s.server.listen(0, '127.0.0.1', k)); const basis = `http://127.0.0.1:${s.server.address().port}`
+const doe = (pad, body, h = {}) => fetch(basis + pad, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', ...h }, body: body && JSON.stringify(body), redirect: 'manual' })
+const app = { Authorization: 'Bearer app' }
+assert.equal((await doe('/api/alles')).status, 401); assert.equal((await doe('/api/alles', null, { Authorization: 'Bearer nee' })).status, 401); assert.equal((await doe('/api/alles', null, app)).status, 200)
+assert.equal((await doe('/api/inloggen', { pin: '1234' })).status, 401); assert.equal((await doe('/api/doe', { actie: 'pin', pin: '2580' }, app)).status, 200)
+const in_ = await doe('/api/inloggen', { pin: '2580' }); assert.equal(in_.status, 200); const anne = { Cookie: in_.headers.get('set-cookie').split(';')[0] }
+const beeld = await (await doe('/api/alles', null, anne)).json(); assert.equal(beeld.wie, 'a'); assert.equal(beeld.pin, undefined)
+assert.equal((await doe('/api/doe', { actie: 'pin', pin: '0000' }, anne)).status, 400); assert.equal((await doe('/api/doe', { actie: 'constructor' }, anne)).status, 404)
+assert.equal((await doe('/api/doe', { actie: 'klaar', klus: 'dweilen' }, { ...anne, Origin: 'http://kwaad.nl' })).status, 403)
+for (let i = 0; i < 6; i++) await doe('/api/inloggen', { pin: '9999' }); assert.equal((await doe('/api/inloggen', { pin: '2580' })).status, 429)
+assert.equal((await doe('/api/doe', { actie: 'uitje', naam: 'X', link: 'javascript:alert(1)' }, anne)).status, 200); assert.equal(toets.stand().uitjes[0].link, '')
+await doe('/api/doe', { actie: 'stappen', aantal: '12.345' }, anne); assert.equal(toets.stand().stappen.a['2027-01-10'], 12345); assert.equal((await (await doe('/api/alles', null, app)).json()).wedstrijd.deze.a.punten >= 6, true)
+const kort = await (await doe('/api/link', null, app)).json(); const o = await doe(kort.pad); assert.equal(o.status, 302); assert.equal((await doe(kort.pad.replace('m.', 'tablet.'))).status, 403)
+assert.equal((await doe('/api/link', null, anne)).status, 404)
+// Moordspel met een gast
+await doe('/api/doe', { actie: 'spel', wat: 'nieuw', zaak: 'vuurtoren' }, app); const code = toets.stand().spel.code
+assert.equal((await doe('/api/spel/meedoen', { code: '0', naam: 'Gast' })).status, 404)
+const gast = await doe('/api/spel/meedoen', { code, naam: 'Gast' }); assert.equal(gast.status, 200); const gk = { Cookie: gast.headers.get('set-cookie').split(';')[0] }
+await doe('/api/spel/meedoen', { naam: 'An' }, anne); await doe('/api/doe', { actie: 'spel', wat: 'start' }, app)
+let sp = await (await doe('/api/spel', null, gk)).json(); assert.equal(sp.fase, 'ronde'); assert.ok(sp.ik.kaarten.length >= 2); assert.equal(sp.oplossing, null); assert.equal((await doe('/api/alles', null, gk)).status, 401)
+assert.equal(new Set(toets.stand().spel.spelers.flatMap(p => p.kaarten)).size, 6)
+for (let i = 0; i < 3; i++) await doe('/api/doe', { actie: 'spel', wat: 'verder' }, app)
+assert.equal((await doe('/api/spel/stem', { wie: 'rutger' }, gk)).status, 200); await doe('/api/doe', { actie: 'spel', wat: 'onthul' }, app)
+sp = await (await doe('/api/spel', null, gk)).json(); assert.deepEqual(sp.oplossing.goed, ['Gast'])
+assert.ok(fs.existsSync(path.join(map, 'stand.json')))
+console.log('Samen: alles goed'); s.server.close(); process.exit(0)

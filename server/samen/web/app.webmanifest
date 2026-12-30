@@ -1,0 +1,1 @@
+{"name":"{{TITEL}}","short_name":"{{KORT}}","lang":"nl","start_url":"/","display":"standalone","background_color":"#1c2340","theme_color":"#1c2340","icons":[{"src":"/icoon.png","sizes":"512x512","type":"image/png"}]}
