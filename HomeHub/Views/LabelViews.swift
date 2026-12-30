@@ -221,10 +221,13 @@ struct LabelsView: View {
         .pageTitle("Label printen")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { if pdf != nil { Button("Andere pdf") { isPicking = true } } }
-        .fileImporter(isPresented: $isPicking, allowedContentTypes: [.pdf]) { result in
-            guard case .success(let url) = result else { return }
-            if let chosen = SharedPDF(url: url) { pdf = chosen }
-            else { store.alert = AppAlert(title: "Label printen", message: "HomeHub kan dit bestand niet als pdf lezen.") }
+        .sheet(isPresented: $isPicking) {
+            FilePicker(types: [.pdf]) { urls in
+                guard let url = urls.first else { return }
+                if let chosen = SharedPDF(url: url) { pdf = chosen }
+                else { store.alert = AppAlert(title: "Label printen", message: "HomeHub kan dit bestand niet als pdf lezen.") }
+            }
+            .ignoresSafeArea()
         }
     }
 }

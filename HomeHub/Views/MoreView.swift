@@ -14,7 +14,7 @@ struct MoreView: View {
                 CardSection("App") {
                     NavigationLink { ThemeView() } label: { RowLabel("Kleuren en weergave", systemImage: "paintbrush") }
                     Button { router.sheet = .menu } label: { RowLabel("Menu aanpassen", systemImage: "menubar.rectangle") }
-                    NavigationLink { BackupView() } label: { RowLabel("Reservekopie in iCloud", systemImage: "icloud", value: backup.isOn ? "Aan" : "Uit") }
+                    NavigationLink { BackupView() } label: { RowLabel("Reservekopie van de app", systemImage: "lock.doc", value: backup.isOn ? "Aan" : "Uit") }
                     NavigationLink { ServicesView() } label: { RowLabel("Gekoppelde apps", systemImage: "link") }
                     NavigationLink { LoginsView() } label: { RowLabel("Automatisch inloggen", systemImage: "key") }
                     if EmbeddedTailscale.isAvailable { NavigationLink { TailscaleView() } label: { RowLabel("Tailscale", systemImage: "lock.shield") } }

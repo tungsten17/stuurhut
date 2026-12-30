@@ -40,7 +40,7 @@ final class ServicesStore {
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
         if env["HOMEHUB_DEMO"] != nil {
-            for service in [Service.seerr, .paperless, .jellyfin, .sonarr, .radarr, .prowlarr, .bazarr, .calibre, .bindery] { secrets[service] = "geheim" }
+            for service in [Service.seerr, .paperless, .jellyfin, .sonarr, .radarr, .prowlarr, .bazarr, .calibre, .bindery, .mealie] { secrets[service] = "geheim" }
             calibreUser = "martijn"
             if env["HOMEHUB_SCREEN"] == "bookswrong" { secrets[.calibre] = "fout" }
             logins = [SiteLogin.unraid: SiteLogin(user: "root", password: "geheim"), "sonarr": SiteLogin(user: "martijn", password: "geheim"), "prowlarr": SiteLogin(user: "martijn", password: "verkeerd")]
@@ -105,6 +105,10 @@ final class ServicesStore {
     func bindery(_ server: ServerStore) -> Bindery? {
         guard let key = secrets[.bindery], let url = baseURL(.bindery, server) else { return nil }
         return Bindery(base: url, key: key)
+    }
+    func mealie(_ server: ServerStore) -> Mealie? {
+        guard let key = secrets[.mealie], let url = baseURL(.mealie, server) else { return nil }
+        return Mealie(base: url, key: key)
     }
     var homeAssistant: HomeAssistant? {
         guard let url = homeAssistantURL, let token = secrets[.homeAssistant] else { return nil }
@@ -173,6 +177,9 @@ final class ServicesStore {
         case .bindery:
             guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
             try await Bindery(base: url, key: secret).check()
+        case .mealie:
+            guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
+            try await Mealie(base: url, key: secret).check()
         case .calibre:
             guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
             let name = user.trimmingCharacters(in: .whitespaces)
@@ -266,6 +273,11 @@ final class Router {
         case "opslag": tab = .start; extra = .folders
         case "snelheid": tab = .start; extra = .speed
         case "kamers": tab = .start; extra = .rooms
+        case "reizen": tab = .start; extra = .travel
+        case "herinneringen": tab = .start; extra = .reminders
+        case "112": tab = .start; extra = .alarms
+        case "rooster": tab = .start; extra = .roster
+        case "boodschappen": tab = .start; extra = .shopping
         case "media": tab = .media
         case "documenten": tab = .documents
         case "thuis": tab = .home

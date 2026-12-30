@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        deel: [p, q, r, s, ipad]
+        deel: [p]
     runs-on: macos-26-intel
     timeout-minutes: 70
     steps:
@@ -54,9 +54,9 @@ jobs:
           export SIMCTL_CHILD_HOMEHUB_HA=http://127.0.0.1:8123 SIMCTL_CHILD_HOMEHUB_HA_TOKEN=$(cat ha.token 2>/dev/null)
           D=${{ matrix.deel }}; SAVE=$SIMCTL_CHILD_HOMEHUB_HA; sips -s format jpeg -z 540 960 HomeHub/Assets.xcassets/AppIcon.appiconset/icon.png --out shots/beeld.jpg >/dev/null; export SIMCTL_CHILD_HOMEHUB_HA=http://127.0.0.1:8124 SIMCTL_CHILD_HOMEHUB_HA_TOKEN=x
           export SIMCTL_CHILD_HOMEHUB_HOUR=8
-          if [ $D = p ]; then shot root 00-opwarmen 100; shot root 01-start 25; shot startapps 02-start-onder 22; shot rootmedia 20-media 22; shot rootcameras 10-cameras 22; shot deurbel 11-deurbel 22; shot rootdocker 04-docker 20; shot kopie 22-kopie 14; shot rootmessages 12-meldingen 18; fi
-          if [ $D = q ]; then shot root 00-opwarmen 100; shot extra-kamers 50-kamers 22; shot lamp 51-lamp 18; shot extra-uit 52-uit 18; shot extra-winkel 53-winkel 18; shot extra-huis 54-huis 16; shot extra-deur 55-deur 20; shot extra-stuk 56-stuk 16; shot extra-omroep 57-omroep 16; shot extra-stroom 58-stroom 20; fi
-          if [ $D = r ]; then shot root 00-opwarmen 100; shot extra-mappen 60-mappen 20; shot extra-grafiek 61-grafiek 20; shot extra-snel 62-snel 35; shot extra-nacht 63-nacht 25; shot extra-status 64-status 40; shot extra-onder 65-onder 35; shot versies 66-versies 25; shot container 28-container 25; shot log 67-log 25; fi
+          if [ $D = p ]; then shot root 00-opwarmen 100; shot startapps 02-start-onder 45; shot kopie 04-kopie 35; shot extra-rooster 05-rooster 45; shot extra-herinner 07-herinner 45; shot extra-muziek 11-muziek 45; shot extra-winkel 13-winkel 45; fi
+          if [ $D = q ]; then shot root 00-opwarmen 100; shot extra-tv 10-tv 24; shot extra-muziek 11-muziek 22; shot extra-sfeer 12-sfeer 24; shot extra-winkel 13-winkel 24; shot extra-aanbod 14-aanbod 30; shot extra-eten 15-eten 30; shot recept 16-recept 26; fi
+          if [ $D = r ]; then shot root 00-opwarmen 100; shot extra-kijk 20-kijk 35; shot extra-sets 21-sets 18; shot filmset 22-set 30; shot extra-jaar 23-jaar 45; shot rootmedia 24-media 35; shot roothome 25-huis 22; shot rootmanage 26-beheer 16; fi
           if [ $D = s ]; then shot root 00-opwarmen 100; shot rootparcels 09-pakketten 20; shot pakketbij 70-pakketbij 30; shot afhalen 71-afhalen 14; shot rootdocuments 05-documenten 40; shot dubbel 72-dubbel 30; shot belasting 73-belasting 30; shot extra-docs 74-docs 18; shot mediadetail 75-film 35; shot downloads 76-downloads 35; shot zoeken 24-zoeken 18; shot roothome 19-thuis 20; shot rootmanage 18-beheer 16; fi
           if [ $D = z ]; then shot root 00-opwarmen 60; shot rootmedia 20-media 35; shot root 01-start 30; shot rootdocuments 05-documenten 30; fi
           if [ $D = y ]; then shot root 00-opwarmen 60; shot books 20b-boeken 35; shot alles 46-alles 35; shot pages 13-unraid 20; fi
@@ -67,7 +67,7 @@ jobs:
           if [ $D = dash ]; then export SIMCTL_CHILD_HOMEHUB_HA=$SAVE SIMCTL_CHILD_HOMEHUB_HA_TOKEN=$(cat ha.token); shot root 00-opwarmen 60; shot dashboard 29-dashboard 200; shot ha 29c-thuis 15; fi
           if [ $D = ipad ]; then xcrun simctl shutdown "$ID"; ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPad')][0])")
           xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b >/dev/null; xcrun simctl install "$ID" build/Debug-iphonesimulator/HomeHub.app
-          shot root 40-ipad-opwarmen 60; shot root 41-ipad-start 16; shot rootdocker 42-ipad-docker 14; shot rootdocuments 43-ipad-documenten 14; shot deurbel 44-ipad-deurbel 14; shot rootmedia 45-ipad-media 30; shot rootcameras 46-ipad-cameras 25; shot extra-kamers 47-ipad-kamers 25; fi
+          shot root 40-ipad-opwarmen 60; shot root 41-ipad-start 16; shot rootdocker 42-ipad-docker 14; shot rootdocuments 43-ipad-documenten 14; shot deurbel 44-ipad-deurbel 14; shot rootmedia 45-ipad-media 30; shot extra-rooster 46-ipad-rooster 25; shot extra-kijk 47-ipad-kijk 35; fi
           rm shots/beeld.jpg
           grep -E 'ERROR|Traceback' hass.log | tail -20 >> demo.log || true
           cp demo.log shots/demo-$D.log

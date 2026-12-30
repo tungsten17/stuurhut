@@ -36,7 +36,9 @@ struct StartView: View {
                     HeaderButton("Zoek overal", "magnifyingglass") { showSearch = true }
                     HeaderButton("Meldingen", "bell", hasNews: (store.unread?.total ?? 0) > 0) { router.tab = .messages }
                     Menu {
-                        ForEach(Extra.home) { e in Button(e.title, systemImage: e.icon) { router.extra = e } }
+                        Menu("Je dag", systemImage: "sun.max") { ForEach(Extra.day) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
+                        Menu("Je huis", systemImage: "house") { ForEach(Extra.home) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
+                        Menu("Films en series", systemImage: "popcorn") { ForEach(Extra.watch) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
                         Divider()
                         Button("Start aanpassen", systemImage: "slider.horizontal.3") { editsLayout = true }
                         Button("Ververs", systemImage: "arrow.clockwise") { Task { await refresh() } }
@@ -97,6 +99,8 @@ struct StartView: View {
         switch part {
         case .quick: QuickPanel()
         case .today: TodayPanel()
+        case .travel: TravelPanel()
+        case .reminders: RemindersPanel()
         case .actions: actions
         case .attention: attention
         case .watching: WatchingPanel()
@@ -130,6 +134,14 @@ struct StartView: View {
                 ControlTile(title: "Alles uit", icon: "power") { router.extra = .allOff }
                 ControlTile(title: "Vraag je huis", icon: "bubble.left.and.text.bubble.right") { router.extra = .ask }
                 ControlTile(title: "Boodschap", icon: "cart") { router.extra = .shopping }
+                ControlTile(title: "Tv", icon: "appletvremote.gen4") { router.extra = .remote }
+                ControlTile(title: "Muziek", icon: "music.note") { router.extra = .music }
+                ControlTile(title: "Sferen", icon: "paintpalette") { router.extra = .moods }
+                ControlTile(title: "Rooster", icon: "calendar") { router.extra = .roster }
+                ControlTile(title: "Vertrekken", icon: "tram") { router.extra = .travel }
+                ControlTile(title: "Herinner me", icon: "checklist") { router.extra = .reminders }
+                ControlTile(title: "Eten", icon: "fork.knife") { router.extra = .kitchen }
+                ControlTile(title: "112", icon: "light.beacon.max") { router.extra = .alarms }
             }
             ControlTile(title: "Terminal", icon: "terminal") { gui = .terminal }
         }
@@ -429,13 +441,14 @@ struct TodayPanel: View {
     @Environment(Router.self) private var router
     private var coming: [Parcel] { status.parcels.filter { !$0.isDelivered && ($0.from.map { Calendar.current.isDateInToday($0) } ?? false) } }
     var body: some View {
-        let duo = HomePick.duolingo(status.states)
-        if !status.agenda.isEmpty || !coming.isEmpty || duo != nil {
+        let duo = HomePick.duolingo(status.states), picnic = PicnicDelivery.next(status.states)
+        if !status.agenda.isEmpty || !coming.isEmpty || duo != nil || picnic != nil {
             CardSection("Vandaag") {
                 ForEach(status.agenda) { item in
                     line(item.isAllDay ? "sun.max" : "calendar", item.title, [time(item), item.place].compactMap { $0 }.joined(separator: " · "))
                 }
                 ForEach(coming) { p in Button { router.tab = .parcels } label: { line("shippingbox", "Pakket van \(p.title)", p.when().replacingOccurrences(of: "Vandaag ", with: "")) } }
+                if let picnic { Button { router.extra = .shopping } label: { line("cart", "Picnic komt", picnic.text + (picnic.isExact ? "" : ", nog zonder vaste tijd")) } }
                 if let duo { line(duo.today > 0 ? "flame.fill" : "flame", "Duolingo: \(duo.streak) dagen", duo.today > 0 ? "Vandaag geoefend, \(duo.today) XP" : "Vandaag nog niet geoefend") }
             }
         }
@@ -522,7 +535,7 @@ struct SearchScreen: View {
                             ForEach(recent, id: \.self) { r in Button { search = r } label: { RowLabel(r, systemImage: "clock") }.tint(.primary) }.onDelete { gone in var l = recent; l.remove(atOffsets: gone); recentText = l.joined(separator: "\n") }
                             Button("Wis de lijst") { recentText = "" }
                         } header: { Text("Laatst gezocht") }
-                        Section("Snel naar") { ForEach(Extra.home + Extra.server) { e in ExtraRow(extra: e) } }
+                        Section("Snel naar") { ForEach(Extra.day + Extra.home + Extra.watch + Extra.server) { e in ExtraRow(extra: e) } }
                     }
                 } else {
                 ContentUnavailableView("Zoek overal", systemImage: "magnifyingglass", description: Text("Documenten, films, series, boeken, apps, lampen, instellingen en meer.")).frame(maxWidth: .infinity, maxHeight: .infinity)

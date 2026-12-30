@@ -63,6 +63,8 @@ struct ParcelsView: View {
                         }
                     }
                 }
+                MailSection()
+                SentSection()
                 CardSection { Button { showsArchive = true } label: { RowLabel("Bezorgde pakketten", systemImage: "archivebox") } }
             }
             .navigationDestination(isPresented: $showsArchive) { ParcelArchiveView() }

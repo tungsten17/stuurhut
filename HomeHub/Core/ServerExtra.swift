@@ -23,6 +23,7 @@ struct ServerExtra: Decodable, Equatable, Sendable {
     struct Stuck: Decodable, Equatable, Identifiable, Sendable { let app: String; let id: Int; let titel, reden: String; let sinds: Double }
     struct Outage: Decodable, Equatable, Identifiable, Sendable { let van, tot: Double; var id: Double { van } }
     struct Copy: Decodable, Equatable, Sendable { let bezig, gelukt: Bool?; let gestart, klaar: Double? }
+    struct Trouble: Decodable, Equatable, Identifiable, Sendable { let id, titel: String; let tekst, kort, url: String?; let mijn: Bool?; var link: URL? { url.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil } } }
     let op: Double
     let mappen: Folders?
     let apps: [String: App]?
@@ -30,6 +31,10 @@ struct ServerExtra: Decodable, Equatable, Sendable {
     let vast: [Stuck]?
     let uitval: [Outage]?
     let backup: Copy?
+    var storing: [Trouble]? = nil
+    /// Nummer van de laatste reservekopie van de app die binnenkwam, en wanneer die naar Google Drive ging.
+    var kopie: Double? = nil
+    var kopieDrive: Double? = nil
 
     var date: Date { Date(timeIntervalSince1970: op) }
     static func parse(_ text: String) -> ServerExtra? { try? JSONDecoder().decode(ServerExtra.self, from: Data(text.utf8)) }

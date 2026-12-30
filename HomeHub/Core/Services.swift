@@ -5,7 +5,7 @@ import FoundationNetworking
 
 /// De apps op de server die een eigen scherm hebben.
 enum Service: String, CaseIterable, Identifiable, Sendable {
-    case seerr, qbittorrent, jellyfin, sonarr, radarr, prowlarr, bazarr, calibre, bindery, paperless, homeAssistant, scrutiny, labels
+    case seerr, qbittorrent, jellyfin, sonarr, radarr, prowlarr, bazarr, calibre, bindery, paperless, mealie, homeAssistant, scrutiny, labels
 
     var id: String { rawValue }
     var title: String {
@@ -23,6 +23,7 @@ enum Service: String, CaseIterable, Identifiable, Sendable {
         case .scrutiny: return "Scrutiny"
         case .calibre: return "Calibre-Web"
         case .bindery: return "Bindery"
+        case .mealie: return "Mealie"
         }
     }
     /// Werkt zonder sleutel, dus koppelen hoeft niet.
@@ -38,7 +39,7 @@ enum Service: String, CaseIterable, Identifiable, Sendable {
         case .labels: return name.contains("labelprint") || image.contains("labelprint")
         case .homeAssistant: return false
         case .calibre: return image.contains("calibre-web") || name.contains("calibre-web")
-        case .jellyfin, .sonarr, .radarr, .prowlarr, .bazarr, .scrutiny, .bindery:
+        case .jellyfin, .sonarr, .radarr, .prowlarr, .bazarr, .scrutiny, .bindery, .mealie:
             // Alleen de app zelf, dus niet een hulpje met de naam erin zoals "sonarr-exporter".
             let repository = image.split(separator: "/").last.map(String.init) ?? image
             return name == rawValue || repository.split(whereSeparator: { ":@".contains($0) }).first.map(String.init) == rawValue
@@ -364,6 +365,22 @@ struct Seerr: Sendable {
     func list(_ path: String, query: [(String, String)] = []) async throws -> [MediaItem] {
         let page: MediaPage<MediaItem> = try HTTP.decode(name, try await call(path, query: query + [("page", "1"), ("language", "nl")]))
         return page.results.filter { $0.mediaType != "person" && $0.mediaType != "collection" }
+    }
+    func films(_ set: FilmSet) async throws -> [MediaItem] {
+        switch set.source {
+        case .path(let path, let extra):
+            var all: [MediaItem] = []
+            for page in 1...2 {
+                let reply: MediaPage<MediaItem> = try HTTP.decode(name, try await call(path, query: extra.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } + [("page", "\(page)"), ("language", "nl")]))
+                all += reply.results.filter { new in !all.contains { $0.id == new.id } }
+                if reply.results.count < 20 { break }
+            }
+            return all
+        case .collection(let id):
+            struct Parts: Decodable { let parts: [MediaItem] }
+            let reply: Parts = try HTTP.decode(name, try await call("/collection/\(id)", query: [("language", "nl")]))
+            return reply.parts.sorted { ($0.releaseDate ?? "9") < ($1.releaseDate ?? "9") }
+        }
     }
     func search(_ text: String) async throws -> [MediaItem] { try await list("/search", query: [("query", text)]) }
     func details(_ id: Int, tv: Bool) async throws -> MediaDetails {

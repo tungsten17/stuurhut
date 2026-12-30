@@ -128,7 +128,7 @@ check(Backup.log("2026-12-27 03:17:58 klaar MET FOUTEN, zie x")?.succeeded == fa
 let messages = try! JSONDecoder().decode([ServerNotification].self, from: Data(#"[{"id":"1","title":"Google Drive back-up","subject":"Back-up gelukt","description":"","importance":"INFO","timestamp":"2026-12-27T02:18:00Z"},{"id":"2","title":"Google Drive back-up","subject":"Back-up mislukt","description":"","importance":"WARNING","timestamp":"2026-12-20T02:18:00Z"},{"id":"3","title":"Docker","subject":"x","description":"","importance":"INFO","timestamp":"2026-12-28T02:18:00Z"}]"#.utf8))
 check(Backup.server(messages)?.succeeded == true && Backup.server([messages[1]])?.succeeded == false && Backup.server([messages[2]]) == nil, "back-up uit meldingen")
 var layout = StartLayout.load(#"{"parts":["apps","weg","actions"],"hidden":["downloads"],"favorites":["sonarr"],"hiddenApps":["bazarr"]}"#)
-check(Array(layout.parts.prefix(4)) == [.quick, .today, .apps, .actions] && layout.parts.count == StartLayout.Part.allCases.count && !layout.visible.contains(.downloads), "indeling: nieuwe onderdelen komen erbij")
+check(Array(layout.parts.prefix(6)) == [.quick, .travel, .today, .reminders, .apps, .actions] && layout.parts.count == StartLayout.Part.allCases.count && !layout.visible.contains(.downloads), "indeling: nieuwe onderdelen komen erbij")
 check(layout.arrange(["bazarr", "jellyfin", "sonarr"], name: { $0 }) == ["sonarr", "jellyfin"], "indeling: favorieten en verborgen apps")
 layout.toggleHidden("sonarr"); layout.toggleFavorite("bazarr")
 check(StartLayout.load(layout.text) == layout && layout.favorites == ["bazarr"] && layout.hiddenApps == ["sonarr"], "indeling bewaren")
@@ -305,6 +305,53 @@ check(Remembered.load("proef", as: [Int].self)?.value == [1, 2] && Remembered.lo
 let locker = try! JSONDecoder().decode(JSONValue.self, from: Data(#"[{"barcode":"3S9","carrier":"DHL","status":"ready_for_pickup","delivered":false,"pickup":true,"raw":{"shipment":{"pickupCode":"8412"}}}]"#.utf8))
 check(Parcel.all(in: [st("sensor.x_inkomende_pakketten", "1", ["parcels": locker])]).first?.pickupCode == "8412", "afhaalcode")
 
+
+// 5.2
+func num(_ n: Double) -> JSONValue { .number(n) }
+let nlCal = Calendar.current
+func on(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date { nlCal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))! }
+let wed = on(2026, 12, 30, 14, 0) // woensdag
+func said(_ t: String) -> Spoken { ReminderText.parse(t, now: wed) }
+let spoken: [(String, String, Date?, Bool)] = [
+    ("Morgen om 9 uur de tandarts bellen", "De tandarts bellen", on(2026, 12, 31, 9), true), ("melk kopen", "Melk kopen", nil, false), ("Om half tien 's avonds de was", "De was", on(2026, 12, 30, 21, 30), true),
+    ("vrijdag vuilnis buiten zetten", "Vuilnis buiten zetten", on(2027, 1, 1), false), ("over 20 minuten de oven uit", "De oven uit", wed.addingTimeInterval(1200), true), ("vanavond om 8 uur Anne bellen", "Anne bellen", on(2026, 12, 30, 20), true),
+    ("Herinner me eraan om 3 uur te bellen", "Bellen", on(2026, 12, 30, 15), true), ("overmorgen 14:30 kapper", "Kapper", on(2027, 1, 1, 14, 30), true), ("morgenavond sporten", "Sporten", on(2026, 12, 31, 19), true), ("maandag kwart over tien overleg", "Overleg", on(2027, 1, 4, 10, 15), true),
+    ("om 9 uur bellen", "Bellen", on(2026, 12, 30, 21), true), ("over 2 weken paspoort", "Paspoort", on(2027, 1, 13), false)]
+for (t, title, date, timed) in spoken { let r = said(t); check(r.title == title && r.date == date && r.hasTime == timed, "herinnering \"\(t)\": \(r.title) \(r.date.map { "\($0)" } ?? "-") \(r.hasTime)") }
+let work52 = [WorkDay(title: "Thuis | ICT_TelefoonThuis", start: on(2026, 12, 3, 8), end: on(2026, 12, 3, 16, 30)), WorkDay(title: "ICT SK | ICT_Balie", start: on(2026, 12, 31, 7, 30), end: on(2026, 12, 31, 17))]
+let dec = RosterMonth(wed, work52, published: on(2026, 12, 31)), jan = RosterMonth(on(2027, 1, 5), work52, published: on(2026, 12, 31))
+check(dec.blanks == 1 && dec.days.count == 31 && dec.count(\.isHome) == 1 && dec.count(\.isLong) == 1 && dec.days[0].kind == .free && jan.days[0].kind == .unknown && Shift.of("TW | Balie/VB-user Mails") == .balie, "rooster per maand")
+check(Shift.plain("Thuis | ICT_TelefoonThuis") == "Thuiswerk: Telefoon" && Shift.plain("Eten met Anne | 19:00") == "Eten met Anne | 19:00", "naam van een dienst")
+let wet = Rain.parse("000|14:00\r\n000|14:05\r\n109|14:10\n120|14:15\n", now: wed)
+check(wet.count == 4 && abs(wet[2].amount - 1) < 0.001 && Rain.text(wet, now: wed) == "Nu droog, regen vanaf 14:10." && Rain.word(Rain.at(on(2026, 12, 30, 14, 12), wet)!) == "Regen", "regen: \(Rain.text(wet, now: wed))")
+let near = Rain.parse("000|23:55\n000|00:05", now: on(2026, 12, 30, 23, 54)); check(near[1].date == on(2026, 12, 31, 0, 5), "regen rond middernacht")
+let isoF = ISO8601DateFormatter()
+let bus = st("sensor.lijn", "x", ["line_number": .string("8"), "destination": .string("Centrum"), "stop_name": .string("Utrecht, Dorpsweg"), "expected_departure": .string(isoF.string(from: wed.addingTimeInterval(420))), "scheduled_departure": .string(isoF.string(from: wed.addingTimeInterval(300)))])
+let line = Departure.lines([bus], now: wed); check(line.count == 1 && line[0].stop == "Dorpsweg" && line[0].all[0].delay == 2 && line[0].all[0].minutes(wed) == 7, "bus met vertraging")
+let trein = st("sensor.w_vertrek", "x", ["departure_time_planned": .string("14:10"), "departure_time_actual": .string("14:13"), "next": .string("14:25"), "route": .array([.string("A"), .string("Utrecht Centraal")])])
+let trains = Departure.train([trein], now: wed); check(trains.count == 2 && trains[0].delay == 3 && trains[0].goal == "Utrecht Centraal", "trein")
+check(Sent.clean("zooplus.nl Retouren - Katoen Natie Building 46") == "Zooplus.nl" && Sent.clean("Retour") == "Retour" && Sent.clean("H&m") == "H&m", "naam van een ontvanger: \(Sent.clean("zooplus.nl Retouren - Katoen Natie Building 46"))")
+var regs = Regular.learn([], ["Komkommer (1 stuk)", "Halfvolle melk 1 L (2 stuks)"], now: wed); regs = Regular.learn(regs, ["Komkommer (1 stuk)"], now: wed.addingTimeInterval(3600)); check(regs.map(\.count) == [1, 1] && regs.contains { $0.name == "Halfvolle melk 1 L" }, "vaste producten"); regs = Regular.learn(regs, ["Komkommer (3 stuks)"], now: wed.addingTimeInterval(5 * 86400)); check(regs[0].name == "Komkommer" && regs[0].count == 2 && Regular.load(Regular.save(regs)) == regs, "vaste producten tellen")
+for (a, b) in [("200 gram pasta", "pasta"), ("2 kipfilets, in blokjes", "kipfilets"), ("1 el olijfolie", "olijfolie"), ("½ rode ui (gesnipperd)", "rode ui"), ("1 blikje kokosmelk", "kokosmelk"), ("zout", "zout"), ("3 teentjes knoflook", "knoflook")] { check(Mealie.product(a) == b, "ingrediënt \(a): \(Mealie.product(a))") }
+let amber = Shade.warmth(450), blue = Shade.xy(0.16, 0.05); check(amber.red > amber.blue && blue.blue > 0.9 && blue.green < 0.5, "kleuren van Hue")
+let hue = try! JSONDecoder().decode(JSONValue.self, from: Data(#"{"data":{"data":{"full_state":[{"id":"redacted-g1","type":"zone","metadata":{"name":"Bureau"}},{"id":"redacted-s","type":"scene","metadata":{"name":"Rusten"},"group":{"rid":"g1"},"palette":{"color":[],"color_temperature":[{"color_temperature":{"mirek":447}}]},"actions":[]}]}}}"#.utf8))
+check(HueScenes.parse(hue)[HueScenes.key("bureau", "rusten")]?.count == 1, "sferen lezen")
+let block = Data((0..<9000).map { UInt8($0 % 251) }), parts52 = ServerCopy.parts(block, id: 1798647131)!
+check(Data(base64Encoded: parts52.map { $0.split(separator: " ")[3] }.joined()) == block && parts52.allSatisfy { $0.utf8.count < 4096 } && ServerCopy.parts(Data(count: 200_000), id: 1) == nil, "reservekopie in \(parts52.count) stukjes")
+let deal = st("sensor.aanbiedingen_vaste_zoektermen", "1", ["deals": .array([.object(["title": .string("Kaas"), "price_now": num(1.19), "price_was": num(2.39), "deal_text": .string("2 voor 12.00 · 2 voor 12.00")])])]); check(Offer.matched([deal], "vaste_zoektermen").first?.deal == "2 voor 12,00", "tekst van een aanbieding"); check(Offer.matched([deal], "vaste_zoektermen").first?.price == "€ 1,19, was € 2,39", "aanbieding")
+let soon = st("sensor.picnic_begin_van_het_tijdslot_van_de_volgende_bestelling", isoF.string(from: wed.addingTimeInterval(7200))); check(PicnicDelivery.next([soon], now: wed)?.isExact == false && PicnicDelivery.next([soon], now: wed.addingTimeInterval(20000)) == nil, "Picnic")
+let film52 = try! JSONDecoder().decode([Jellyfin.Pick].self, from: Data(#"[{"Id":"1","Name":"A","Type":"Movie","Genres":["Comedy"],"RunTimeTicks":54000000000},{"Id":"2","Name":"B","Type":"Series","Genres":["Drama"]},{"Id":"3","Name":"C","Type":"Movie","Genres":["Komedie"],"RunTimeTicks":90000000000}]"#.utf8))
+check(WatchPick.choose(film52, mood: .laugh, short: true, kind: "Alles").map(\.Id) == ["1"] && WatchPick.choose(film52, mood: .any, short: false, kind: "Series").map(\.Id) == ["2"], "filmkeuze")
+check(StartLayout.load(#"{"parts":["apps","parcels"]}"#).parts.prefix(5) == [.quick, .travel, .today, .reminders, .apps], "startindeling met nieuwe onderdelen")
+if let u = URL(string: "http://127.0.0.1:9925"), ProcessInfo.processInfo.environment["DEMO_HOST"] != nil {
+    let huis = HomeAssistant(base: URL(string: "http://127.0.0.1:\(ProcessInfo.processInfo.environment["DEMO_HA"] ?? "8124")")!, token: "x")
+    do { let todo = try await huis.reminders("todo.homehub_herinneringen"); check(todo.count == 3 && todo[0].hasTime, "herinneringen ophalen") } catch { check(false, "herinneringen: \(error)") }
+    do { let w = try await huis.work("calendar.rooster", from: Date(), to: Date()); check(w.count > 20, "rooster ophalen") } catch { check(false, "rooster: \(error)") }
+    do { let c = try await huis.hueColors(); check(c["woonkamer|dampgolf"]?.count == 3, "sferen ophalen") } catch { check(false, "sferen: \(error)") }
+    let m = Mealie(base: u, key: "geheim")
+    let found = try await m.recipes(), plan = try await m.menu(from: Date(), days: 7), full = try await m.recipe("pasta-pesto")
+    check(found.count == 3 && plan.map(\.name) == ["Pasta pesto met kip", "Pizza"] && full.recipeIngredient?.map(\.product) == ["pasta", "kipfilets", "olijfolie"], "Mealie")
+}
 
 // Tegen een echte Home Assistant en qBittorrent, als die draaien.
 let env = ProcessInfo.processInfo.environment

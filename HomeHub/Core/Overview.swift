@@ -137,11 +137,13 @@ struct Backup: Identifiable, Equatable, Sendable {
 
 struct StartLayout: Codable, Equatable, Sendable {
     enum Part: String, Codable, CaseIterable, Sendable {
-        case quick, actions, today, attention, watching, parcels, backups, documents, apps, downloads
+        case quick, travel, actions, today, reminders, attention, watching, parcels, backups, documents, apps, downloads
         var title: String {
             switch self {
             case .quick: return "Snelle bediening"
             case .today: return "Vandaag"
+            case .travel: return "Vertrekken"
+            case .reminders: return "Herinneringen"
             case .actions: return "Snelknoppen"
             case .attention: return "Aandacht nodig"
             case .watching: return "Verder kijken"
@@ -164,8 +166,8 @@ struct StartLayout: Codable, Equatable, Sendable {
         guard let raw = try? JSONDecoder().decode(Raw.self, from: Data(text.utf8)) else { return StartLayout() }
         var layout = StartLayout()
         let known = (raw.parts ?? []).compactMap(Part.init(rawValue:))
-        // Snelle bediening en Vandaag zijn nieuw en horen bovenaan, ook als je al een eigen indeling had.
-        let first = known.isEmpty ? [] : [Part.quick, .today].filter { !known.contains($0) }
+        // Deze onderdelen zijn later toegevoegd en horen bovenaan, ook als je al een eigen indeling had.
+        let first = known.isEmpty ? [] : [Part.quick, .travel, .today, .reminders].filter { !known.contains($0) }
         layout.parts = first + known + Part.allCases.filter { !known.contains($0) && !first.contains($0) }
         layout.hidden = Set((raw.hidden ?? []).compactMap(Part.init(rawValue:)))
         layout.favorites = raw.favorites ?? []

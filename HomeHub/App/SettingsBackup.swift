@@ -2,19 +2,19 @@ import CommonCrypto
 import CryptoKit
 import SwiftUI
 
-/// Alle instellingen, sleutels en wachtwoorden in één versleuteld bestand in iCloud Drive.
-/// Zonder je wachtwoord kan niemand het lezen, ook Apple niet.
+/// Alle instellingen, sleutels en wachtwoorden in één versleuteld bestand op je eigen server.
+/// Zonder je wachtwoord kan niemand het lezen, ook de server niet.
 @MainActor @Observable
 final class SettingsBackup {
     enum Problem: LocalizedError {
-        case password, unreadable, noFile, tooShort, keychain, noFolder, notInFolder
+        case password, unreadable, noFile, tooShort, keychain, noServer, nothingThere
         var errorDescription: String? {
             switch self {
             case .password: return "Dit wachtwoord past niet bij de reservekopie."
             case .unreadable: return "Dit is geen reservekopie van HomeHub."
             case .noFile: return "Het bestand is niet te openen."
-            case .noFolder: return "Je iPhone geeft HomeHub geen toegang meer tot de map met je reservekopie."
-            case .notInFolder: return "In deze map staat geen reservekopie van HomeHub."
+            case .noServer: return "De server is niet bereikbaar."
+            case .nothingThere: return "Op de server staat nog geen reservekopie."
             case .tooShort: return "Kies een wachtwoord van minstens 8 tekens."
             case .keychain: return "Het wachtwoord kon niet veilig worden bewaard op dit apparaat."
             }
@@ -24,83 +24,96 @@ final class SettingsBackup {
     private struct Content: Codable { var settings: [String: Data]; var secrets: [String: String] }
 
     nonisolated static let filename = "HomeHub reservekopie.homehub"
-    private static let passwordAccount = "backupPassword", bookmarkKey = "backupBookmark", stampKey = "backupStamp", hashKey = "backupHash"
+    private static let passwordAccount = "backupPassword", oldKey = "backupBookmark", onKey = "backupServer", sentKey = "backupSent", stampKey = "backupStamp", hashKey = "backupHash"
     /// Wat alleen bij dit apparaat hoort, gaat niet mee.
     private static let settings = ["server", "customLinks", "qbittorrentUser", "calibreUser", "homeAssistant", "sitesWithLogin", "haDashboard", "startLayout", "documentGrouping", "documentGrid", "hiddenCameras",
                                    "showUnraidMenu", "unraidPages", Theme.presetKey, Theme.ownKey, Theme.modeKey, MenuLayout.key, QuickControls.key, "ownerName", "bellCamera", AppLock.extraKey,
-                                   "energyPrice", "allOffKeep", "announceSpeaker", OwnParcels.key, OwnParcels.postcodeKey, PinnedPapers.favoritesKey, Wish.key, "dockerGroups", "letterName", "letterAddress", "letterPlace", "parcelArchive", "expiryDismissed"]
+                                   "energyPrice", "allOffKeep", "announceSpeaker", OwnParcels.key, OwnParcels.postcodeKey, PinnedPapers.favoritesKey, Wish.key, "dockerGroups", "letterName", "letterAddress", "letterPlace", "parcelArchive", "expiryDismissed", Regular.key, "ahList", "tvApps"]
     private static let rounds = 400_000
 
     private(set) var lastSaved = UserDefaults.standard.object(forKey: stampKey) as? Date
-    private(set) var isOn = UserDefaults.standard.data(forKey: bookmarkKey) != nil
+    private(set) var isOn = UserDefaults.standard.bool(forKey: onKey)
+    /// Tijdstip van de laatste kopie die is verstuurd. De server meldt later dat hij binnen is.
+    private(set) var sent = UserDefaults.standard.integer(forKey: sentKey)
     private(set) var isBusy = false
     var error: String?
     @ObservationIgnored var onRestore: () -> Void = {}
+    /// Hoe het bestand bij de server komt en terug. Dat regelt de app, want die kent de verbinding.
+    @ObservationIgnored var upload: (Data, Int) async throws -> Void = { _, _ in throw Problem.noServer }
+    @ObservationIgnored var download: () async throws -> Data = { throw Problem.noServer }
 
     // MARK: Aanzetten
 
-    /// Maakt een nieuwe reservekopie in de map die je koos. Het wachtwoord gaat in de sleutelhanger, voor het automatisch bijwerken.
-    func create(in folder: URL, password: String) async throws {
+    /// Maakt een nieuwe reservekopie op de server. Het wachtwoord gaat in de sleutelhanger, voor het automatisch bijwerken.
+    func create(password: String) async throws {
         guard password.count >= 8 else { throw Problem.tooShort }
         isBusy = true
         defer { isBusy = false }
-        let content = Self.collect(), data = try await Self.seal(content, password)
-        try await Self.write(data, folder)
-        try attach(folder)
+        let content = Self.collect()
+        try await deliver(try await Self.seal(content, password))
         guard Keychain.write(password, account: Self.passwordAccount) else { throw Problem.keychain }
+        turnOn()
         remember(Self.hash(content), Date())
         error = nil
     }
-    /// Kiest de map opnieuw als iOS de toegang is kwijtgeraakt. Je wachtwoord blijft hetzelfde.
-    func repair(_ folder: URL) async throws {
-        try attach(folder)
-        error = nil
-        await push(force: true)
-        if let error { throw APIError.server(error) }
+    /// Een los bestand om zelf te bewaren, met hetzelfde wachtwoord als je kopie op de server.
+    func export(password: String? = nil) async throws -> URL {
+        guard let password = password ?? Keychain.read(Self.passwordAccount), password.count >= 8 else { throw Problem.tooShort }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(Self.filename)
+        try await Self.seal(Self.collect(), password).write(to: url, options: .atomic)
+        return url
     }
-    /// Onthoudt de map (of bij een oudere kopie het bestand), zodat de app die zelf bijwerkt.
-    /// Een map is betrouwbaarder: het bestand mag vervangen worden zonder dat de toegang verloren gaat.
-    func attach(_ url: URL) throws {
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        guard let mark = try? url.bookmarkData() else { throw Problem.noFolder }
-        UserDefaults.standard.set(mark, forKey: Self.bookmarkKey)
-        isOn = true
+    func restore(file url: URL, password: String) async throws {
+        guard let data = try? Data(contentsOf: url) else { throw Problem.noFile }
+        try await restore(data, password)
     }
-    func restore(_ url: URL, password: String) async throws {
+    func restoreFromServer(password: String) async throws {
+        try await restore(try await download(), password)
+        turnOn()
+    }
+    private func restore(_ data: Data, _ password: String) async throws {
         isBusy = true
         defer { isBusy = false }
-        let file = try await Self.read(url)
+        guard let file = try? JSONDecoder().decode(File.self, from: data) else { throw Problem.unreadable }
         let content = try await Self.open(file, password)
-        try attach(url)
         guard Keychain.write(password, account: Self.passwordAccount) else { throw Problem.keychain }
         apply(content, file.updated)
+        error = nil
+    }
+    private func turnOn() {
+        UserDefaults.standard.set(true, forKey: Self.onKey)
+        UserDefaults.standard.removeObject(forKey: Self.oldKey)
+        isOn = true
     }
     func turnOff() {
-        UserDefaults.standard.removeObject(forKey: Self.bookmarkKey)
+        UserDefaults.standard.removeObject(forKey: Self.onKey)
+        UserDefaults.standard.removeObject(forKey: Self.oldKey)
         Keychain.write(nil, account: Self.passwordAccount)
         isOn = false
         error = nil
+    }
+    private func deliver(_ data: Data) async throws {
+        let id = Int(Date().timeIntervalSince1970)
+        try await upload(data, id)
+        sent = id
+        UserDefaults.standard.set(id, forKey: Self.sentKey)
     }
 
     // MARK: Automatisch bijwerken
 
     /// Haalt nieuwere instellingen op die een ander apparaat heeft bewaard.
     func pull() async {
-        guard isOn, !isBusy, let password = Keychain.read(Self.passwordAccount), let url = place() else { return }
+        guard isOn, !isBusy, let password = Keychain.read(Self.passwordAccount) else { return }
+        // Zonder verbinding is er niets mis met je kopie; dan probeert de app het later weer.
+        guard let data = try? await download(), let file = try? JSONDecoder().decode(File.self, from: data) else { return }
+        guard !isBusy, file.updated > (lastSaved ?? .distantPast).addingTimeInterval(1), Self.hash(Self.collect()) == UserDefaults.standard.string(forKey: Self.hashKey) else { return }
         isBusy = true
         defer { isBusy = false }
-        do {
-            let file = try await Self.read(url)
-            // Heb je hier zelf iets veranderd sinds de laatste keer, dan gaat dat straks eerst naar het bestand.
-            guard file.updated > (lastSaved ?? .distantPast).addingTimeInterval(1), Self.hash(Self.collect()) == UserDefaults.standard.string(forKey: Self.hashKey) else { return }
-            apply(try await Self.open(file, password), file.updated)
-            error = nil
-        } catch { self.error = error.localizedDescription }
+        do { apply(try await Self.open(file, password), file.updated); error = nil } catch { self.error = error.localizedDescription }
     }
     /// Bewaart als er iets veranderd is.
     func push(force: Bool = false) async {
-        guard isOn, !isBusy, let password = Keychain.read(Self.passwordAccount), let url = place() else { return }
+        guard isOn, !isBusy, let password = Keychain.read(Self.passwordAccount) else { return }
         let content = Self.collect(), hash = Self.hash(content)
         // Is het toestel net vergrendeld, dan is de sleutelhanger dicht. Bewaar dan nooit een lege kopie.
         guard content.secrets["apiKey"] != nil else { return }
@@ -110,8 +123,7 @@ final class SettingsBackup {
         let time = UIApplication.shared.beginBackgroundTask()
         defer { isBusy = false; UIApplication.shared.endBackgroundTask(time) }
         do {
-            let data = try await Self.seal(content, password)
-            try await Self.write(data, url)
+            try await deliver(try await Self.seal(content, password))
             remember(hash, Date())
             error = nil
         } catch { self.error = error.localizedDescription }
@@ -121,12 +133,6 @@ final class SettingsBackup {
         lastSaved = date
         UserDefaults.standard.set(date, forKey: Self.stampKey)
         UserDefaults.standard.set(hash, forKey: Self.hashKey)
-    }
-    private func place() -> URL? {
-        var isStale = false
-        guard let mark = UserDefaults.standard.data(forKey: Self.bookmarkKey), let url = try? URL(resolvingBookmarkData: mark, bookmarkDataIsStale: &isStale) else { error = Problem.noFolder.localizedDescription; return nil }
-        if isStale { try? attach(url) }
-        return url
     }
 
     // MARK: Inhoud
@@ -159,7 +165,7 @@ final class SettingsBackup {
         onRestore()
     }
 
-    // MARK: Versleutelen en bestanden
+    // MARK: Versleutelen
 
     nonisolated private static func key(_ password: String, _ salt: Data, _ rounds: Int) throws -> SymmetricKey {
         var bytes = [UInt8](repeating: 0, count: 32)
@@ -183,33 +189,6 @@ final class SettingsBackup {
             let secret = try key(password, file.salt, file.rounds)
             guard let box = try? AES.GCM.SealedBox(combined: file.box), let data = try? AES.GCM.open(box, using: secret) else { throw Problem.password }
             return try JSONDecoder().decode(Content.self, from: data)
-        }.value
-    }
-    nonisolated private static func target(_ url: URL) -> URL {
-        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true || url.hasDirectoryPath ? url.appendingPathComponent(filename) : url
-    }
-    private static func read(_ url: URL) async throws -> File {
-        try await Task.detached {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            let url = target(url)
-            var data: Data?, problem: NSError?
-            // Haalt het bestand zo nodig eerst uit iCloud.
-            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &problem) { data = try? Data(contentsOf: $0) }
-            guard let data else { throw url.lastPathComponent == filename ? Problem.notInFolder : Problem.noFile }
-            guard let file = try? JSONDecoder().decode(File.self, from: data) else { throw Problem.unreadable }
-            return file
-        }.value
-    }
-    private static func write(_ data: Data, _ url: URL) async throws {
-        try await Task.detached {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            guard access || FileManager.default.isWritableFile(atPath: url.path) else { throw Problem.noFolder }
-            let url = target(url)
-            var problem: NSError?, failure: Error?
-            NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &problem) { do { try data.write(to: $0) } catch { failure = error } }
-            if let failure = failure ?? problem { throw failure }
         }.value
     }
 }

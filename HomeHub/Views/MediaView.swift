@@ -137,6 +137,12 @@ struct DiscoverView: View {
                     .padding()
                 } else {
                     LazyVStack(alignment: .leading, spacing: 26) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 10) {
+                                ForEach([Extra.pick, .sets, .year]) { e in Button { router.extra = e } label: { Label(e.title, systemImage: e.icon).font(.system(size: 15, weight: .semibold)).padding(.horizontal, 16).frame(height: 46).background(Theme.card, in: Capsule()).overlay { Capsule().strokeBorder(Theme.line) } }.buttonStyle(PressStyle()) }
+                            }
+                            .padding(.horizontal)
+                        }
                         WishShelf()
                         ForEach(shelves) { shelf in
                             VStack(alignment: .leading, spacing: 12) {
@@ -235,7 +241,7 @@ struct Poster: View {
     }
 }
 
-private struct PosterCard: View {
+struct PosterCard: View {
     let item: MediaItem
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {

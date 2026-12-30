@@ -276,10 +276,20 @@ final class ServerStore {
         if let reply: LogFileReply = try? await fetch(Q.logFile, ["path": .string(ServerExtra.path), "lines": .number(5)]), let new = ServerExtra.parse(reply.logFile.content) { extra = new }
         hasLoadedExtra = true
     }
+    private func ntfy() async throws -> URL {
+        if containers.isEmpty { await loadContainers() }
+        guard let app = containers.first(where: { $0.name.lowercased() == "ntfy" || $0.image.contains("/ntfy") }), let url = webURL(for: app) else { throw APIError.server("De server is niet bereikbaar, of de berichtendienst ntfy draait niet.") }
+        return url
+    }
+    func sendCopy(_ data: Data, _ id: Int) async throws { try await ServerCopy.send(data, id: id, to: try await ntfy()) }
+    /// Leest de reservekopie die op de server staat. Alleen je wachtwoord maakt hem leesbaar.
+    func readCopy() async throws -> Data {
+        guard let reply: LogFileReply = try? await fetch(Q.logFile, ["path": .string(ServerCopy.path), "lines": .number(5)]), reply.logFile.content.contains("salt") else { throw SettingsBackup.Problem.nothingThere }
+        return Data(reply.logFile.content.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
+    }
     /// Geeft het hulpscript een opdracht. Dat kijkt elke twee minuten.
     func order(_ order: ServerOrder) async throws {
-        guard let ntfy = containers.first(where: { $0.name.lowercased() == "ntfy" || $0.image.contains("/ntfy") }), let url = webURL(for: ntfy) else { throw APIError.server("De berichtendienst ntfy is niet gevonden op je server.") }
-        try await order.send(url)
+        try await order.send(try await ntfy())
     }
 
     func loadUnread() async {

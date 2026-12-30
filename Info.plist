@@ -26,6 +26,7 @@
 	<key>NSPhotoLibraryAddUsageDescription</key><string>Om een camerabeeld in je foto's te bewaren.</string>
 	<key>NSMicrophoneUsageDescription</key><string>Om een vraag aan je huis in te spreken.</string>
 	<key>NSSpeechRecognitionUsageDescription</key><string>Om wat je zegt om te zetten in tekst.</string>
+	<key>NSRemindersFullAccessUsageDescription</key><string>Om je herinneringen van Apple te tonen en nieuwe toe te voegen.</string>
 	<key>NSFaceIDUsageDescription</key><string>Hiermee kan alleen jij de app en de voordeur openen.</string>
 	<key>NSLocalNetworkUsageDescription</key><string>Nodig om je server op je thuisnetwerk te bereiken.</string>
 	<key>UILaunchScreen</key><dict><key>UIColorName</key><string>Launch</string></dict>

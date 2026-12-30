@@ -52,6 +52,7 @@ struct ServiceSetupView: View {
         case .jellyfin: return "Open Jellyfin en ga naar Beheer → Dashboard → API-sleutels. Maak daar een nieuwe sleutel met de naam HomeHub."
         case .calibre: return "Gebruik je gewone login van Calibre-Web. De app logt hiermee ook in op de lezer."
         case .bindery: return "Open Bindery en ga naar Instellingen → Algemeen. Kopieer daar de API-sleutel."
+        case .mealie: return "Open Mealie in de browser en log in. Tik op je naam en kies API-tokens. Maak een token met de naam HomeHub en plak het hier."
         case .labels, .scrutiny: return ""
         }
     }

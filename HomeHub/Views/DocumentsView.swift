@@ -201,12 +201,7 @@ struct DocumentsView: View {
             }
             .ignoresSafeArea()
         }
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.pdf, .image, .plainText], allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let urls): Task { await uploads.add(files: urls, client); await library.load(client) }
-            case .failure(let failure): library.error = "Bestand openen lukt niet: \(failure.localizedDescription)"
-            }
-        }
+        .sheet(isPresented: $isImporting) { FilePicker(types: [.pdf, .image, .plainText], several: true) { urls in Task { await uploads.add(files: urls, client); await library.load(client) } }.ignoresSafeArea() }
         #if DEBUG
         .task {
             switch ProcessInfo.processInfo.environment["HOMEHUB_SCREEN"] {

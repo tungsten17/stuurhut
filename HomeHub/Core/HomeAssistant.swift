@@ -134,7 +134,7 @@ struct HomeAssistant: Sendable {
         for row in rows where !["bezorging", "deliver", "schedule"].contains(where: row.entity_id.contains) {
             guard let data = try? await call("/calendars/\(HTTP.encode(row.entity_id))\(range)"), let events = try? JSONDecoder().decode([EventRow].self, from: data) else { continue }
             for e in events {
-                let item = AgendaItem(title: e.summary ?? "Afspraak", start: e.start?.dateTime.flatMap(Format.date), end: e.end?.dateTime.flatMap(Format.date), place: e.location.flatMap { $0.isEmpty ? nil : $0 })
+                let item = AgendaItem(title: e.summary.map(Shift.plain) ?? "Afspraak", start: e.start?.dateTime.flatMap(Format.date), end: e.end?.dateTime.flatMap(Format.date), place: e.location.flatMap { $0.isEmpty ? nil : $0 })
                 // Dezelfde afspraak staat soms in meerdere agenda's.
                 if !found.contains(where: { $0.id == item.id }), item.end.map({ $0 > now }) ?? true { found.append(item) }
             }

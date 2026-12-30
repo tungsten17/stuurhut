@@ -49,7 +49,7 @@ struct SetupView: View {
                 .disabled(isTesting || config.urls.isEmpty || (isFirstRun && key.isEmpty))
             }
             if isFirstRun {
-                Section { NavigationLink { BackupView() } label: { RowLabel("Zet een reservekopie terug", systemImage: "icloud") } } footer: { Text("Heb je HomeHub al op een ander apparaat, of installeer je opnieuw? Dan staan al je gegevens zo weer klaar.") }
+                Section { NavigationLink { BackupView() } label: { RowLabel("Zet een los bestand terug", systemImage: "lock.doc") } } footer: { Text("Heb je zelf een los bestand bewaard? Dan staat alles zo weer klaar. Staat je kopie op de server? Vul dan eerst hierboven het adres en de sleutel in, en kies daarna in Beheer voor Reservekopie van de app.") }
             }
             if !isFirstRun {
                 Section {

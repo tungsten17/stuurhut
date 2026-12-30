@@ -358,6 +358,7 @@ struct StatusView: View {
             case .bazarr: try await services.bazarr(store)?.check()
             case .calibre: _ = try await services.calibre(store)?.page(CalibreWeb.all)
             case .bindery: try await services.bindery(store)?.check()
+            case .mealie: try await services.mealie(store)?.check()
             case .scrutiny: if let url = services.baseURL(s, store) { _ = try await Scrutiny(base: url).drives() }
             case .labels: if let url = services.baseURL(s, store) { _ = try await HTTP.send(s.title, url, "/", timeout: 10) }
             }

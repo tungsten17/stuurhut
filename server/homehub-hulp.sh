@@ -1,4 +1,5 @@
 #!/bin/bash
+# Let op: de versie op de server loopt voor. Die verwerkt ook reservekopie, treinstoringen en regen.
 # HomeHub-hulp: verzamelt gegevens die de app niet zelf kan ophalen, en voert een paar vaste opdrachten uit.
 # De app leest /var/log/homehub.json via de Unraid-API. Sleutels blijven op de server en komen nooit in dat bestand.
 # Weghalen: rm -r /boot/config/plugins/homehub /boot/config/plugins/dynamix/homehub.cron && update_cron

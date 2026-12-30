@@ -338,7 +338,7 @@ struct GlobalResults: View {
         case storage = "Opslag", health = "Schijfgezondheid", machines = "Virtuele machines", notifications = "Meldingen van Unraid", logs = "Logboeken", temperatures = "Temperaturen", terminal = "Terminal",
              documents = "Documenten", labels = "Label printen", cleanup = "Opruimen", indexers = "Zoekbronnen", apps = "Gekoppelde apps", logins = "Automatisch inloggen",
              automations = "Automatiseringen", scripts = "Scripts", scenes = "Scènes", integrations = "Integraties", updates = "Home Assistant-updates", cameras = "Camera's",
-             shop = "Appwinkel", parcels = "Pakketten", messages = "Meldingen", theme = "Kleuren en weergave", copy = "Reservekopie in iCloud", expiry = "Aflopende contracten", mail = "E-mail naar Paperless", energy = "Stroomverbruik"
+             shop = "Appwinkel", parcels = "Pakketten", messages = "Meldingen", theme = "Kleuren en weergave", copy = "Reservekopie van de app", expiry = "Aflopende contracten", mail = "E-mail naar Paperless", energy = "Stroomverbruik"
         var id: String { rawValue }
         var icon: String {
             switch self {
@@ -364,7 +364,7 @@ struct GlobalResults: View {
             case .parcels: return "shippingbox"
             case .messages: return "bell"
             case .theme: return "paintbrush"
-            case .copy: return "icloud"
+            case .copy: return "lock.doc"
             case .expiry: return "calendar"
             case .mail: return "envelope"
             case .energy: return "bolt"

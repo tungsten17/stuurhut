@@ -1,0 +1,82 @@
+import Foundation
+
+/// Recepten en weekmenu uit Mealie.
+struct Mealie: Sendable {
+    let base: URL
+    let key: String
+    private let name = "Mealie"
+    init(base: URL, key: String) { self.base = base; self.key = key }
+
+    struct Recipe: Decodable, Identifiable, Equatable, Hashable, Sendable {
+        let id, slug, name: String
+        let image, totalTime, description: String?
+        let recipeServings: Double?
+        var detail: String { [totalTime, recipeServings.flatMap { $0 > 0 ? "\(Int($0)) personen" : nil }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") }
+    }
+    struct Named: Decodable, Equatable, Sendable { let name: String? }
+    struct Ingredient: Decodable, Equatable, Sendable {
+        let display, note, originalText, title: String?
+        let quantity: Double?
+        let food: Named?
+        var text: String { [display, originalText, note].compactMap { $0 }.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? food?.name ?? "" }
+        /// Waar je in de winkel op zoekt: het product zonder hoeveelheid en bereiding.
+        var product: String { if let f = food?.name, !f.isEmpty { return f }; return Mealie.product(text) }
+    }
+    struct Step: Decodable, Equatable, Sendable { let title: String?; let text: String }
+    struct Full: Decodable, Equatable, Sendable {
+        let id, slug, name: String
+        let description, orgURL, totalTime: String?
+        let recipeServings: Double?
+        let recipeIngredient: [Ingredient]?
+        let recipeInstructions: [Step]?
+    }
+    struct Meal: Decodable, Identifiable, Equatable, Sendable {
+        let id: Int
+        let date: String
+        let entryType, title: String?
+        let recipe: Recipe?
+        var name: String { recipe?.name ?? title ?? "Eten" }
+    }
+    private struct Page<T: Decodable>: Decodable { let items: [T] }
+
+    private func call(_ path: String, query: [(String, String)] = [], method: String = "GET", body: [String: JSONValue]? = nil, timeout: TimeInterval = 25) async throws -> Data {
+        try await HTTP.send(name, base, "/api" + path, query: query, method: method, headers: ["Authorization": "Bearer \(key)"], body: body.map(HTTP.json), type: body == nil ? nil : "application/json", timeout: timeout)
+    }
+    func check() async throws { _ = try await call("/users/self") }
+    func recipes(_ search: String = "") async throws -> [Recipe] {
+        var query = [("page", "1"), ("perPage", "100"), ("orderBy", search.isEmpty ? "created_at" : "name"), ("orderDirection", search.isEmpty ? "desc" : "asc")]
+        if !search.isEmpty { query.append(("search", search)) }
+        let page: Page<Recipe> = try HTTP.decode(name, try await call("/recipes", query: query))
+        return page.items
+    }
+    func recipe(_ slug: String) async throws -> Full { try HTTP.decode(name, try await call("/recipes/\(HTTP.encode(slug))")) }
+    /// Haalt een recept van een website. Geeft de naam in het adres terug.
+    func add(_ link: String) async throws -> String { try HTTP.decode(name, try await call("/recipes/create/url", method: "POST", body: ["url": .string(link)], timeout: 90)) }
+    func menu(from: Date, days: Int, calendar: Calendar = .current) async throws -> [Meal] {
+        let to = calendar.date(byAdding: .day, value: days - 1, to: from) ?? from
+        let page: Page<Meal> = try HTTP.decode(name, try await call("/households/mealplans", query: [("start_date", Self.day(from)), ("end_date", Self.day(to)), ("page", "1"), ("perPage", "100")]))
+        return page.items.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+    }
+    func plan(_ date: Date, recipe: String?, title: String = "") async throws {
+        var body: [String: JSONValue] = ["date": .string(Self.day(date)), "entryType": .string("dinner"), "title": .string(title), "text": .string("")]
+        if let recipe { body["recipeId"] = .string(recipe) }
+        _ = try await call("/households/mealplans", method: "POST", body: body)
+    }
+    func unplan(_ id: Int) async throws { _ = try await call("/households/mealplans/\(id)", method: "DELETE") }
+    func picture(_ id: String) -> URL? { HTTP.url(base, "/api/media/recipes/\(id)/images/min-original.webp") }
+    static func day(_ date: Date, calendar: Calendar = .current) -> String { let c = calendar.dateComponents([.year, .month, .day], from: date); return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0) }
+
+    private static let units = "gram|gr|g|kilo|kg|ml|milliliter|cl|dl|deciliter|liter|l|el|eetlepels?|tl|theelepels?|stuks?|teentjes?|tenen|teen|snuf(je)?s?|blik(je)?s?|zak(je)?s?|pak(je)?s?|bos(je)?s?|takjes?|plak(ken|jes?)?|plak|handvol|scheut(je)?|flinke|potjes?|pot|kopjes?|cups?|tbsp|tsp|oz|bakjes?|bak|kuipjes?|krop(pen)?|stengels?|blaadjes|cm"
+    private static let extra = "grote|groot|kleine|klein|verse|vers|fijngesneden|gesneden|gehakte|gehakt(?= )|gesnipperde?|geraspte?|geperste?|halve|rijpe|middelgrote|biologische|optioneel|naar smaak|ongeveer|ca\\.?"
+    static func product(_ line: String) -> String {
+        var t = " " + line.replacingOccurrences(of: "\\([^)]*\\)", with: " ", options: .regularExpression).split(separator: ",").first.map(String.init).map { $0 + " " }.unsafelyOr(line)
+        for pattern in ["[0-9]+([.,/][0-9]+)?|[½¼¾⅓⅔⅛]|(?<=\\s)-(?=\\s)", "(?<=\\s)(\(units))\\.?(?=\\s)", "(?<=\\s)(\(extra))(?=\\s)"] {
+            t = t.replacingOccurrences(of: pattern, with: " ", options: [.regularExpression, .caseInsensitive])
+        }
+        let clean = t.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: CharacterSet(charactersIn: " .-–"))
+        return clean.isEmpty ? line : clean
+    }
+    /// Dingen die bijna iedereen in huis heeft.
+    static func isBasic(_ product: String) -> Bool { ["zout", "peper", "water", "olijfolie", "olie", "zout en peper", "peper en zout", "suiker", "zwarte peper", "zonnebloemolie"].contains(product.lowercased()) }
+}
+private extension Optional where Wrapped == String { func unsafelyOr(_ other: String) -> String { self ?? other + " " } }

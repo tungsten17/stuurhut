@@ -57,7 +57,7 @@ struct HomeHubApp: App {
             .onChange(of: phase) { _, new in
                 switch new {
                 case .background: lock.lockIfEnabled(); Task { await backup.push() }
-                case .active: Task { await connector.reconnect() }; Task { await backup.pull() }
+                case .active: Task { await connector.reconnect(); await backup.pull() }
                 default: break
                 }
             }
@@ -66,6 +66,8 @@ struct HomeHubApp: App {
                     store.reloadSaved(); services.reloadSaved(); PinnedPapers.shared.reload()
                     Task { await connector.reconnect(); await services.resolveHomeAssistant(); await store.loadContainers() }
                 }
+                backup.upload = { [store] data, id in try await store.sendCopy(data, id) }
+                backup.download = { [store] in try await store.readCopy() }
                 await services.resolveHomeAssistant()
             }
             .task { await followNetwork() }
@@ -196,9 +198,11 @@ private struct PreviewScreen: View {
         case "rootdocker", "rootdocuments", "roothome", "rootparcels", "rootcameras", "rootshop", "rootmessages", "rootmanage", "rootmedia", "indelen", "map", "upload":
             RootView().onAppear { router.tab = AppTab(rawValue: String(name.dropFirst(4))) ?? .documents }
         case "dashboard": RootView().onAppear { router.tab = .dashboard }.task { await services.resolveHomeAssistant() }
-        case "extra-kamers", "extra-uit", "extra-winkel", "extra-huis", "extra-stuk", "extra-deur", "extra-mappen", "extra-grafiek", "extra-snel", "extra-nacht", "extra-status", "extra-docs", "extra-onder", "extra-omroep", "extra-stroom":
-            let all: [String: Extra] = ["kamers": .rooms, "uit": .allOff, "winkel": .shopping, "huis": .ask, "stuk": .broken, "deur": .door, "mappen": .folders, "grafiek": .charts, "snel": .speed, "nacht": .nightly, "status": .status, "docs": .askPapers, "onder": .subtitles, "omroep": .announce, "stroom": .power]
+        case "extra-kamers", "extra-uit", "extra-winkel", "extra-huis", "extra-stuk", "extra-deur", "extra-mappen", "extra-grafiek", "extra-snel", "extra-nacht", "extra-status", "extra-docs", "extra-onder", "extra-omroep", "extra-stroom", "extra-tv", "extra-muziek", "extra-sfeer", "extra-rooster", "extra-reis", "extra-herinner", "extra-eten", "extra-aanbod", "extra-112", "extra-kijk", "extra-sets", "extra-jaar":
+            let all: [String: Extra] = ["kamers": .rooms, "uit": .allOff, "winkel": .shopping, "huis": .ask, "stuk": .broken, "deur": .door, "mappen": .folders, "grafiek": .charts, "snel": .speed, "nacht": .nightly, "status": .status, "docs": .askPapers, "onder": .subtitles, "omroep": .announce, "stroom": .power, "tv": .remote, "muziek": .music, "sfeer": .moods, "rooster": .roster, "reis": .travel, "herinner": .reminders, "eten": .kitchen, "aanbod": .offers, "112": .alarms, "kijk": .pick, "sets": .sets, "jaar": .year]
             RootView().onAppear { router.extra = all[String(name.dropFirst(6))] }
+        case "recept": NavigationStack { RecipeView(slug: "pasta-pesto", title: "Pasta pesto") }.task { await store.loadContainers() }.task { await services.resolveHomeAssistant() }
+        case "filmset": NavigationStack { SetView(set: FilmSet.all[0]) }.task { await store.loadContainers() }
         case "lamp": NavigationStack { LampSheet(id: "light.woonkamer") }.task { await services.resolveHomeAssistant() }
         case "pakketbij": NavigationStack { AddParcelView() }
         case "afhalen": PickupView(parcel: Parcel(id: "3SABCD012345678", carrier: "PostNL", title: "Boeken", status: "Klaar om op te halen", isDelivered: false, needsPickup: true, from: nil, to: nil, deliveredAt: nil, link: nil, pickupPoint: "Primera, Voorbeeldstraat 1", pickupCode: "8412"))

@@ -6,9 +6,15 @@ extension Date {
     var dayAndClock: String { "\(Format.day(self)) \(clock)" }
 }
 
+extension PicnicDelivery {
+    /// Bijvoorbeeld "Morgen tussen 18:00 en 19:00".
+    var text: String { to.map { "\(Format.day(from)) tussen \(from.clock) en \($0.clock)" } ?? "\(Format.day(from)) rond \(from.clock)" }
+}
+
 /// Alle schermen die je vanaf elke plek kunt openen.
 enum Extra: String, Identifiable, CaseIterable {
     case rooms, allOff, shopping, announce, ask, broken, power, door, folders, charts, speed, nightly, status, askPapers, subtitles
+    case remote, music, moods, roster, travel, reminders, kitchen, offers, alarms, pick, sets, year
     var id: Self { self }
     var title: String {
         switch self {
@@ -27,6 +33,18 @@ enum Extra: String, Identifiable, CaseIterable {
         case .status: return "Welke koppelingen werken"
         case .askPapers: return "Vraag je documenten"
         case .subtitles: return "Ondertitels"
+        case .remote: return "Afstandsbediening"
+        case .music: return "Muziek"
+        case .moods: return "Sferen"
+        case .roster: return "Rooster"
+        case .travel: return "Vertrekken"
+        case .reminders: return "Herinneringen"
+        case .kitchen: return "Eten"
+        case .offers: return "Aanbiedingen"
+        case .alarms: return "112-meldingen"
+        case .pick: return "Wat zullen we kijken?"
+        case .sets: return "Filmverzamelingen"
+        case .year: return "Je jaar in cijfers"
         }
     }
     var icon: String {
@@ -46,9 +64,23 @@ enum Extra: String, Identifiable, CaseIterable {
         case .status: return "checkmark.seal"
         case .askPapers: return "text.magnifyingglass"
         case .subtitles: return "captions.bubble"
+        case .remote: return "appletvremote.gen4"
+        case .music: return "music.note"
+        case .moods: return "paintpalette"
+        case .roster: return "calendar"
+        case .travel: return "tram"
+        case .reminders: return "checklist"
+        case .kitchen: return "fork.knife"
+        case .offers: return "tag"
+        case .alarms: return "light.beacon.max"
+        case .pick: return "dice"
+        case .sets: return "rectangle.stack"
+        case .year: return "chart.bar"
         }
     }
-    static let home: [Extra] = [.rooms, .allOff, .ask, .shopping, .announce, .power, .door, .broken]
+    static let home: [Extra] = [.rooms, .moods, .allOff, .remote, .music, .ask, .announce, .power, .door, .broken]
+    static let day: [Extra] = [.roster, .travel, .reminders, .shopping, .offers, .kitchen, .alarms]
+    static let watch: [Extra] = [.pick, .sets, .year]
     static let server: [Extra] = [.charts, .folders, .speed, .nightly, .status]
 }
 
@@ -82,6 +114,18 @@ struct ExtraScreen: View {
         case .status: StatusView()
         case .askPapers: AskPapersView()
         case .subtitles: SubtitlesView()
+        case .remote: RemoteView()
+        case .music: MusicView()
+        case .moods: MoodsView()
+        case .roster: RosterView()
+        case .travel: TravelView()
+        case .reminders: RemindersView()
+        case .kitchen: KitchenView()
+        case .offers: OffersView()
+        case .alarms: AlarmsView()
+        case .pick: WatchPickView()
+        case .sets: SetsView()
+        case .year: YearView()
         }
     }
 }
@@ -320,6 +364,8 @@ struct ShoppingView: View {
     @State private var text = ""
     @State private var isAdding = false
     @State private var hasLoaded = false
+    @State private var sending: String?
+    @AppStorage(Regular.key) private var regularText = ""
     @FocusState private var isFocused: Bool
     private var list: HAState? { HomePick.shoppingList(status.states) }
     private func sensor(_ end: String) -> String? { status.states.first { $0.entity_id.hasPrefix("sensor.picnic") && $0.entity_id.hasSuffix(end) }?.state }
@@ -335,17 +381,43 @@ struct ShoppingView: View {
             if !items.isEmpty {
                 Section("In je winkelwagen") { ForEach(items) { Text($0.summary) } }
             } else if hasLoaded { Text("Je winkelwagen is leeg.").foregroundStyle(Theme.muted) }
+            again
             Section {
                 if let total = sensor("totale_waarde_winkelwagen").flatMap(Double.init), total > 0 { LabeledContent("Totaal", value: PowerUse.money(total, 1)) }
-                if let start = sensor("begin_van_het_tijdslot_van_de_volgende_bestelling").flatMap(Format.date) { LabeledContent("Volgende bezorging", value: start.dayAndClock) }
+                if let next = PicnicDelivery.next(status.states) { LabeledContent("Volgende bezorging", value: next.text) }
                 Button("Open Picnic om te bestellen", systemImage: "arrow.up.forward.app") { openURL(URL(string: "https://picnic.app/nl/")!) }
             } footer: { Text("Weghalen en afrekenen doe je in de Picnic-app.") }
+            offers
         }
         .overlay { if list == nil && !status.states.isEmpty { ContentUnavailableView("Picnic is niet gekoppeld", systemImage: "cart", description: Text("Voeg Picnic toe in Home Assistant bij Instellingen, Apparaten en diensten.")) } }
         .pageTitle("Boodschappen")
         .refreshable { await load() }
         .task(id: "\(services.homeAssistantURL?.absoluteString ?? "")\(list?.id ?? "")") { if status.states.isEmpty { await status.loadHome(services) }; await load() }
         .sensoryFeedback(.success, trigger: items.count) { $1 > $0 }
+    }
+    /// Wat je vaker bestelt en nu nog niet in de wagen hebt.
+    @ViewBuilder private var again: some View {
+        let inCart = Set(items.map { Regular.clean($0.summary) }), list = Regular.load(regularText).filter { !inCart.contains($0.name) }
+        if !list.isEmpty {
+            Section {
+                ForEach(list.prefix(6)) { r in
+                    HStack { Text(r.name).lineLimit(2); Spacer(); if sending == r.name { ProgressView() } else { Button { order(r.name) } label: { Image(systemName: "plus.circle.fill").font(.title2).frame(width: 44, height: 36) }.buttonStyle(.borderless).disabled(sending != nil).accessibilityLabel("Zet \(r.name) in de winkelwagen") } }
+                }
+            } header: { Text("Weer bestellen") }
+        }
+        Section { NavigationLink { RegularsView() } label: { RowLabel("Vaste producten", systemImage: "star") }; NavigationLink { KitchenView() } label: { RowLabel("Recepten en weekmenu", systemImage: "fork.knife") } }
+    }
+    @ViewBuilder private var offers: some View {
+        let mine = (Offer.matched(status.states, "boodschappenlijst") + Offer.matched(status.states, "vaste_zoektermen")).reduce(into: [Offer]()) { r, o in if !r.contains(where: { $0.id == o.id }) { r.append(o) } }
+        Section {
+            ForEach(mine.prefix(6)) { OfferRow(offer: $0) }
+            NavigationLink { OffersView() } label: { RowLabel("Alle aanbiedingen", systemImage: "tag") }
+        } header: { Text("In de aanbieding bij Albert Heijn") } footer: { Text("Picnic geeft zijn aanbiedingen niet door aan andere apps, dus die staan er niet bij.") }
+    }
+    private func order(_ name: String) {
+        guard let client = services.homeAssistant, let list else { return }
+        sending = name
+        Task { defer { sending = nil }; do { try await client.service("todo", "add_item", data: ["entity_id": .string(list.id), "item": .string(name)]); try? await Task.sleep(for: .seconds(1)); await load() } catch { store.show("\(name) toevoegen", error) } }
     }
     private func add() {
         let name = text.trimmingCharacters(in: .whitespaces)
@@ -364,7 +436,7 @@ struct ShoppingView: View {
     private func load() async {
         guard let client = services.homeAssistant, let list else { return }
         try? await client.service("homeassistant", "update_entity", entity: list.id)
-        if let found = try? await client.items(list.id), !Task.isCancelled { items = found.filter { !$0.isDone }; hasLoaded = true }
+        if let found = try? await client.items(list.id), !Task.isCancelled { items = found.filter { !$0.isDone }; hasLoaded = true; regularText = Regular.save(Regular.learn(Regular.load(regularText), items.map(\.summary))) }
         await status.loadHome(services)
     }
 }

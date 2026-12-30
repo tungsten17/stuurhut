@@ -117,6 +117,15 @@ struct Arr: Sendable {
         }
         .sorted { $0.size > $1.size }
     }
+    private struct SeenRow: Decodable { let added: String?; let tags: [Int]?; let hasFile: Bool? }
+    private struct TagRow: Decodable { let id: Int; let label: String? }
+    /// Films die zijn opgeruimd nadat ze bekeken waren. Jellyfin kent die niet meer.
+    func seen(from: Date, to: Date) async throws -> Int {
+        let tags: [TagRow] = try HTTP.decode(service.title, try await call("/tag"))
+        guard let tag = tags.first(where: { $0.label == "bekeken" })?.id else { return 0 }
+        let rows: [SeenRow] = try HTTP.decode(service.title, try await call("/movie"))
+        return rows.filter { r in r.hasFile != true && (r.tags ?? []).contains(tag) && (r.added.flatMap(Format.date).map { $0 >= from && $0 < to } ?? false) }.count
+    }
     func deleteStored(_ id: Int) async throws {
         _ = try await call(service == .sonarr ? "/series/\(id)" : "/movie/\(id)", query: [("deleteFiles", "true")], method: "DELETE")
     }
