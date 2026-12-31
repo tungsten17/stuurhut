@@ -203,10 +203,11 @@ async function receptBlad(slug, voor) {
   k.onclick = async () => { if (await doe('picnic', { producten: x.nodig.filter((_, i) => hok[i].checked).map(g => g.product) }, 'Het gaat in de wagen. Kijk zo even of het klopt.')) dicht() }
   blad(x.foto && h('img.receptfoto', { src: receptFoto(x), alt: '' }), h('h2', {}, x.naam), x.tijd && h('p.stil', {}, x.tijd),
     basis ? h('div.teller', {}, h('button', { 'aria-label': 'Minder personen', onclick: () => zet(n - 1) }, '−'), aantal, h('button', { 'aria-label': 'Meer personen', onclick: () => zet(n + 1) }, '+')) : null,
-    h('div.knoppen', {}, h('button.knop.licht', { onclick: () => bewerkBlad(x, n, deel()) }, '✏️ Bewerk'), fotoKnop(x, () => receptBlad(slug, n))),
+    h('div.knoppen', {}, fotoKnop(x, () => receptBlad(slug, n))),
     x.nodig.length ? [h('h3', {}, 'Nodig'), h('p.stil', { style: { fontSize: '14px' } }, 'Vink aan wat je niet in huis hebt.'), x.nodig.map((g, i) => h('label.nodig', {}, hok[i], regel[i])), h('div.knoppen', {}, k)] : null,
     x.stappen.length ? [h('h3', {}, 'Zo maak je het'), h('ol.stappen', {}, x.stappen.map(s => h('li', {}, s)))] : null,
     h('div.knoppen', {}, x.link && h('a.knop.licht', { href: x.link, target: '_blank', rel: 'noreferrer' }, 'Bekijk de site'), h('button.knop.licht', { onclick: dicht }, 'Sluit')))
+  laag.querySelector('.hoek').prepend(h('button.kruis', { type: 'button', 'aria-label': 'Bewerk dit recept', onclick: () => bewerkBlad(x, n, deel()) }, '✏️'))
   if (basis) zet(n); hok.forEach(c => c.addEventListener('change', tel)); laag.firstChild.scrollTop = 0
 }
 const leeg = link => ({ slug: '', naam: '', tijd: '', personen: 0, link, nodig: [], stappen: [] })
@@ -287,7 +288,7 @@ const meedoen = () => blad(h('h2', {}, 'Hoe heet je?'), (() => { const i = h('in
 async function haalSpel() { try { spel = await vraag('/api/spel') } catch { spel = null } teken() }
 
 // Bladen
-function blad(...k) { laag.replaceChildren(h('div.blad', { role: 'dialog', 'aria-modal': 'true' }, h('button.kruis', { type: 'button', 'aria-label': 'Sluit', onclick: dicht }, '✕'), k)); laag.hidden = false; laag.querySelector('input,textarea,button:not(.kruis)')?.focus({ preventScroll: true }) }
+function blad(...k) { laag.replaceChildren(h('div.blad', { role: 'dialog', 'aria-modal': 'true' }, h('div.hoek', {}, h('button.kruis', { type: 'button', 'aria-label': 'Sluit', onclick: dicht }, '✕')), k)); laag.hidden = false; laag.querySelector('input,textarea,button:not(.kruis)')?.focus({ preventScroll: true }) }
 function dicht() { laag.hidden = true; laag.replaceChildren() }
 laag.addEventListener('click', e => { if (e.target === laag) dicht() }); addEventListener('keydown', e => { if (e.key === 'Escape') dicht() })
 function formulier(titel, velden, actie, begin, zeg, verwijder, om = v => v) {

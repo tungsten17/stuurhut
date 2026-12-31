@@ -99,8 +99,10 @@ label.nodig { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0
 .stappen { padding-left: 22px } .stappen li { margin: 9px 0; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere }
 main label.nodig input, .blad label.nodig input { margin: 1px 0 0; padding: 0; min-height: 0 } main .schuif input { margin: 0; padding: 0 } a.knop { text-decoration: none }
 .lampen .lamp:first-child:nth-last-child(3) { grid-column: 1 / -1 } .lampen .lamp:first-child:nth-last-child(3) .schakel { min-height: 0 }
-.kruis { position: sticky; top: 8px; float: right; z-index: 3; width: 40px; height: 40px; margin: 0 0 6px 10px; border-radius: 50%; font-size: 17px; font-weight: 700; color: var(--tekst); background: color-mix(in srgb, var(--tekst) 14%, var(--kaart)); box-shadow: 0 2px 8px #0003 }
-.kruis:has(+ .receptfoto) { margin: 8px 8px 0 0 } .kruis + .receptfoto { margin-top: -48px; clear: both }
 .teller { display: flex; align-items: center; gap: 14px; margin: 12px 0 } .teller b { min-width: 104px; text-align: center } .teller button { width: 46px; height: 46px; border-radius: 50%; font-size: 24px; font-weight: 600; background: color-mix(in srgb, var(--tekst) 9%, transparent) }
 .teller { margin: 14px 0 } .blad .knoppen .knop { align-self: stretch; margin-top: 0; margin-bottom: 0; font-size: 17px; display: grid; place-items: center } .chips.emojis { margin-bottom: 8px } .chips.emojis button { font-size: 21px; padding: 6px 9px }
 .blad p a { color: inherit }
+
+.hoek { position: sticky; top: 8px; float: right; z-index: 3; display: flex; gap: 9px; margin: 0 0 6px 10px }
+.kruis { width: 42px; height: 42px; border-radius: 50%; font-size: 17px; font-weight: 700; color: var(--tekst); background: color-mix(in srgb, var(--tekst) 14%, var(--kaart)); box-shadow: 0 2px 8px #0003 }
+.hoek:has(+ .receptfoto) { margin: 8px 8px 0 0 } .hoek + .receptfoto { margin-top: -50px; clear: both }
