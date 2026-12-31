@@ -98,6 +98,89 @@ async function veeg(leuk) {
 const filmBlad = (f, match) => blad(h('h2', {}, f.titel), h('p.stil', {}, [f.jaar, f.duur ? `${f.duur} minuten` : null, f.cijfer ? `cijfer ${f.cijfer}` : null].filter(Boolean).join(', ')), h('p', { style: { marginTop: '10px' } }, f.tekst || 'Geen uitleg gevonden. Spannend.'), h('p.stil', { style: { marginTop: '10px' } }, f.thuis ? 'Staat klaar in Jellyfin.' : 'Deze moet nog in huis komen. Dat kan in HomeHub.'),
   h('div.knoppen', {}, match && h('button.knop', { onclick: () => { dicht(); doe('gezien', { film: f.id }, 'Weer een gehad.') } }, 'Gezien'), match && h('button.knop.licht', { onclick: () => { dicht(); doe('terugswipe', { film: f.id }) } }, 'Toch niet'), h('button.knop.licht', { onclick: dicht }, 'Sluit')))
 
+// Huis
+let sleept = false
+/** Stuurt een knop door en laat meteen zien wat je koos. */
+async function knopje(knop, waarde, vast) { vast?.(d.huis); teken(); try { await vraag('/api/doe', { actie: 'bedien', knop, waarde, stil: true }) } catch (e) { meld(e.message); ververs() } }
+function schuif(tekst, knop, nu, vast, max = 100) {
+  return h('label.schuif', {}, h('span', {}, tekst), h('input', { type: 'range', min: '1', max: String(max), value: String(Math.max(nu, 1)), oninput: () => { sleept = true }, onchange: e => { sleept = false; const v = Number(e.target.value); knopje(knop, v, x => vast(x, v)) } }))
+}
+function huis() {
+  const x = d.huis
+  if (!x) return [kaart('Even kijken', h('p.stil', {}, 'Ik vraag het huis hoe het erbij staat. Duurt dit lang, trek de pagina dan omlaag.')), labelkaart()]
+  const lamp = (k, icoon, naam) => { const l = x[k]; return h('div.lamp', { class: `lamp${l.aan ? ' brandt' : ''}` }, h('button.schakel', { 'aria-pressed': String(l.aan), disabled: l.er ? null : '', onclick: () => knopje(k, !l.aan, y => { y[k].aan = !l.aan }) }, h('span.icoon', { 'aria-hidden': 'true' }, icoon), h('b', {}, naam), h('span', {}, !l.er ? 'Niet bereikbaar' : l.aan ? l.fel ? `Aan, ${l.fel}%` : 'Aan' : 'Uit')), l.aan && l.er && schuif('Felheid', k + '_fel', l.fel || 50, (y, v) => { y[k].fel = v })) }
+  const scherm = (k, icoon, naam, extra) => h('div.lamp', { class: `lamp${x[k].aan ? ' brandt' : ''}` }, h('button.schakel', { 'aria-pressed': String(x[k].aan), onclick: () => knopje(k, !x[k].aan, y => { y[k].aan = !x[k].aan }) }, h('span.icoon', { 'aria-hidden': 'true' }, icoon), h('b', {}, naam), h('span', {}, x[k].aan ? 'Aan' : 'Uit')), x[k].aan && extra)
+  const m = x.muziek
+  return [
+    kaart('Haken', h('p.stil', { style: { marginBottom: '12px' } }, x.haken ? 'Het haaklicht staat aan. Tel rustig door.' : 'Fel licht bij de bank, zodat je de steken weer ziet.'), h('div.knoppen', { style: { marginTop: 0 } }, h(x.haken ? 'button.knop.licht' : 'button.knop', { 'aria-pressed': String(x.haken), onclick: () => knopje('haken', true, y => { y.haken = true }) }, '🧶 Anne is aan het haken'), h(x.haken ? 'button.knop' : 'button.knop.licht', { onclick: () => knopje('haken', false, y => { y.haken = false }) }, 'Anne is klaar met haken'))),
+    kaart('Licht', h('div.lampen', {}, lamp('woonkamer', '🛋️', 'Woonkamer'), lamp('plafond', '💡', 'Plafondlamp'), lamp('keuken', '🍳', 'Keukenlamp'))),
+    m && kaart(m.speelt ? 'Er speelt' : 'Muziek op pauze', h('p', { style: { fontWeight: 650, fontSize: '19px', overflowWrap: 'anywhere' } }, m.titel), h('p.stil', {}, [m.artiest, m.op && `op ${m.op}`].filter(Boolean).join(', ')),
+      h('div.speler', {}, h('button', { 'aria-label': 'Vorige', onclick: () => knopje('muziek_vorige') }, '⏮'), h('button.groot', { 'aria-label': m.speelt ? 'Pauze' : 'Speel', onclick: () => knopje('muziek_speel', undefined, y => { y.muziek.speelt = !m.speelt }) }, m.speelt ? '⏸' : '▶'), h('button', { 'aria-label': 'Volgende', onclick: () => knopje('muziek_volgende') }, '⏭')), schuif('Volume', 'muziek_volume', m.volume, (y, v) => { y.muziek.volume = v }, 70)),
+    kaart('Tv', h('div.lampen', {}, scherm('tv', '📺', 'Tv', h('div.knoppen', {}, h('button.knop.klein.licht', { onclick: () => knopje('tv_zachter') }, 'Zachter'), h('button.knop.klein.licht', { onclick: () => knopje('tv_harder') }, 'Harder'))),
+      scherm('apple', '🍏', 'Apple TV', h('div', {}, x.apple.titel && h('p.stil', { style: { marginTop: '8px', overflowWrap: 'anywhere' } }, x.apple.titel), h('div.knoppen', {}, h('button.knop.klein.licht', { onclick: () => knopje('apple_speel', undefined, y => { y.apple.speelt = !x.apple.speelt }) }, x.apple.speelt ? 'Pauze' : 'Speel')))))),
+    labelkaart()]
+}
+
+// Labels
+const labelkaart = () => kaart('Label printen', h('p.stil', {}, 'Kies de pdf van je verzendlabel. Hij wordt vanzelf bijgesneden, en je ziet eerst een voorbeeld.'), h('div.knoppen', {}, h('label.knop', {}, 'Kies een pdf', h('input', { type: 'file', accept: 'application/pdf,.pdf', class: 'verstopt', onchange: e => { const f = e.target.files[0]; e.target.value = ''; if (f) labelBlad(f) } }))))
+async function stuurPdf(pad, f) {
+  const r = await fetch(met(pad), { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: f })
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).fout || 'Er ging iets mis.')
+  return r
+}
+async function labelBlad(f) {
+  if (f.size > 20e6) return meld('Deze pdf is te groot. Maximaal 20 MB.')
+  const vak = h('div.labels', {}, h('p.stil', {}, 'Label maken…')), knop = h('button.knop', { disabled: '' }, 'Print label'), adressen = []
+  const klaar = () => { adressen.forEach(URL.revokeObjectURL); dicht() }
+  blad(h('h2', {}, 'Klopt dit?'), vak, h('div.knoppen', {}, knop, h('button.knop.licht', { onclick: klaar }, 'Annuleer')))
+  try {
+    let n = 1
+    for (let i = 1; i <= n && !laag.hidden; i++) {
+      const r = await stuurPdf(`/api/label/voorbeeld?label=${i}`, f), u = URL.createObjectURL(await r.blob()); adressen.push(u)
+      if (i === 1) { n = Math.min(Number(r.headers.get('X-Labels')) || 1, 20); vak.replaceChildren(); knop.textContent = n === 1 ? 'Print label' : `Print ${n} labels` }
+      vak.append(h('img', { src: u, alt: `Voorbeeld van label ${i}` }))
+    }
+    knop.disabled = false
+    knop.onclick = async () => { knop.disabled = true; knop.textContent = 'Printen…'; try { const j = await (await stuurPdf('/api/label/print', f)).json(); klaar(); meld(j.labels === 1 ? 'Je label ligt bij de printer.' : `Je ${j.labels} labels liggen bij de printer.`) } catch (e) { knop.disabled = false; knop.textContent = 'Probeer opnieuw'; meld(e.message) } }
+  } catch (e) { vak.replaceChildren(h('p.laat', {}, e.message)) }
+}
+
+// Eten: Picnic en recepten
+let kookboek = null, kookfout = ''
+async function haalRecepten() { try { kookboek = await vraag('/api/recepten'); kookfout = '' } catch (e) { kookfout = e.message } if (plek === 'eten' && laag.hidden) teken() }
+function opEten() { haalRecepten(); vraag('/api/doe', { actie: 'picnic', kijk: true, stil: true }).catch(() => {}) }
+function eten() {
+  const p = d.picnic, r = kookboek
+  return [
+    kaart('Picnic', !p ? h('p.stil', {}, 'Ik kijk even in de wagen.') : !p.er ? h('p.stil', {}, 'Picnic geeft even geen antwoord.') : !p.n ? h('p.stil', {}, 'De wagen is leeg. Dat wordt toast.') : [h('p.stil', { style: { marginBottom: '6px' } }, `${p.n === 1 ? 'Er ligt 1 ding' : `Er liggen ${p.n} dingen`} in de wagen${p.totaal ? `, samen €\u00a0${p.totaal.toFixed(2).replace('.', ',')}` : ''}.`), h('ul.wagen', {}, p.items.map(x => h('li', {}, x)), p.n > p.items.length && h('li', {}, `en nog ${p.n - p.items.length}`))],
+      h('div.knoppen', {}, h('button.knop', { onclick: picnicBlad }, 'Zet iets in de wagen')), h('p.stil', { style: { marginTop: '12px', fontSize: '14px' } }, 'Weghalen en bestellen gaat in de Picnic-app.')),
+    kaart('Recepten', kookfout ? h('p.laat', {}, kookfout) : !r ? h('p.stil', {}, 'Ik blader door het kookboek.') : !r.gekoppeld ? (r.zelf ? koppelen() : h('p.stil', {}, `Het kookboek is nog niet gekoppeld. ${d.namen.m} moet dat een keer doen.`)) : [h('div.knoppen', { style: { marginTop: 0, marginBottom: '14px' } }, h('button.knop', { onclick: receptErbij }, 'Voeg een recept toe')), !r.recepten.length && h('p.stil', {}, 'Nog geen recepten. Plak een link en je hebt er een.'),
+      h('div.recepten', {}, r.recepten.map(x => h('button.recept', { onclick: () => receptBlad(x.slug) }, x.foto ? h('img', { src: met('/api/recept/foto?id=' + x.id), alt: '', loading: 'lazy' }) : h('span.icoon', { 'aria-hidden': 'true' }, '🍲'), h('b', {}, x.naam), h('span', {}, [x.tijd, x.personen && `${x.personen} personen`].filter(Boolean).join(', ')))))])]
+}
+function koppelen() {
+  const i = h('input', { type: 'password', id: 'sleutel', autocomplete: 'off', placeholder: 'Sleutel van Mealie' })
+  return h('div', {}, h('p.stil', { style: { marginBottom: '12px' } }, 'Eenmalig: open Mealie, tik op je naam, dan Profiel en API-tokens. Maak er een met de naam Samen en plak hem hier. Hij blijft op je eigen server.'), h('label', { for: 'sleutel' }, 'Sleutel'), i, h('div.knoppen', {}, h('button.knop', { onclick: async () => { try { await vraag('/api/koppel', { sleutel: i.value.trim() }); i.value = ''; meld('Het kookboek is gekoppeld.'); haalRecepten() } catch (e) { meld(e.message) } } }, 'Koppel')))
+}
+function picnicBlad() {
+  const i = h('input', { id: 'product', type: 'text', maxlength: '60', placeholder: 'Bijvoorbeeld halfvolle melk', enterkeyhint: 'done' }), n = h('select', { id: 'aantal' }, [1, 2, 3, 4, 5, 6, 8, 10].map(x => h('option', {}, x)))
+  blad(h('form', { onsubmit: async e => { e.preventDefault(); if (await doe('picnic', { product: i.value, aantal: Number(n.value) }, `${i.value.trim()} gaat in de wagen.`)) dicht() } }, h('h2', {}, 'In de wagen'), h('label', { for: 'product' }, 'Wat heb je nodig?'), i, h('label', { for: 'aantal' }, 'Aantal'), n, h('p.stil', { style: { margin: '12px 0' } }, 'Picnic kiest het eerste product dat past, dus schrijf het precies op en kijk daarna in de lijst.'), h('div.knoppen', {}, h('button.knop', { type: 'submit' }, 'Zet erin'), h('button.knop.licht', { type: 'button', onclick: dicht }, 'Annuleer'))))
+}
+function receptErbij() {
+  const i = h('input', { id: 'link', type: 'url', maxlength: '900', placeholder: 'https://', autocapitalize: 'none' }), k = h('button.knop', { type: 'submit' }, 'Haal op')
+  blad(h('form', { onsubmit: async e => { e.preventDefault(); k.disabled = true; k.textContent = 'Even lezen…'; try { const r = await vraag('/api/recept', { link: i.value }); dicht(); meld(r.al ? 'Deze stond er al in.' : 'Het recept staat erin.'); await haalRecepten(); receptBlad(r.slug) } catch (x) { k.disabled = false; k.textContent = 'Haal op'; meld(x.message) } } }, h('h2', {}, 'Recept toevoegen'), h('label', { for: 'link' }, 'Link van het recept'), i,
+    h('div.knoppen', {}, k, navigator.clipboard?.readText && h('button.knop.licht', { type: 'button', onclick: async () => { try { i.value = (await navigator.clipboard.readText()).trim().slice(0, 900) } catch { meld('Plakken mag niet van je telefoon. Houd het vak ingedrukt.') } } }, 'Plak'), h('button.knop.licht', { type: 'button', onclick: dicht }, 'Annuleer'))))
+}
+async function receptBlad(slug) {
+  let x; try { x = await vraag('/api/recept?naam=' + encodeURIComponent(slug)) } catch (e) { return meld(e.message) }
+  const hok = x.nodig.map(() => h('input', { type: 'checkbox' })), k = h('button.knop', { disabled: '' }, 'Zet in Picnic'), tel = () => { const n = hok.filter(c => c.checked).length; k.disabled = !n; k.textContent = n ? `Zet ${n} in Picnic` : 'Zet in Picnic' }
+  k.onclick = async () => { if (await doe('picnic', { producten: x.nodig.filter((_, i) => hok[i].checked).map(g => g.product) }, 'Het gaat in de wagen. Kijk zo even of het klopt.')) dicht() }
+  blad(x.foto && h('img.receptfoto', { src: met('/api/recept/foto?id=' + x.id), alt: '' }), h('h2', {}, x.naam), h('p.stil', {}, [x.tijd, x.personen && `voor ${x.personen}`].filter(Boolean).join(', ')),
+    x.nodig.length ? [h('h3', {}, 'Nodig'), h('p.stil', { style: { fontSize: '14px' } }, 'Vink aan wat je niet in huis hebt.'), x.nodig.map((g, i) => h('label.nodig', {}, hok[i], h('span', {}, g.tekst))), h('div.knoppen', {}, k)] : null,
+    x.stappen.length ? [h('h3', {}, 'Zo maak je het'), h('ol.stappen', {}, x.stappen.map(s => h('li', {}, s)))] : null,
+    h('div.knoppen', {}, x.link && h('a.knop.licht', { href: x.link, target: '_blank', rel: 'noreferrer' }, 'Bekijk de site'), h('button.knop.licht', { onclick: dicht }, 'Sluit')))
+  hok.forEach(c => c.addEventListener('change', tel)); laag.firstChild.scrollTop = 0
+}
+
 // Uitjes
 function uitjes() {
   const open = d.uitjes.filter(u => !u.geweest), was = d.uitjes.filter(u => u.geweest)
@@ -158,13 +241,13 @@ function formulier(titel, velden, actie, begin, zeg, verwijder, om = v => v) {
 }
 
 // Schermen
-const tabs = [['vandaag', '🏠', 'Vandaag'], ['films', '🎬', 'Films'], ['uitjes', '📍', 'Uitjes'], ['spelen', '🎲', 'Spelen']]
+const tabs = [['vandaag', '✅', 'Vandaag'], ['huis', '🏠', 'Huis'], ['films', '🎬', 'Films'], ['eten', '🍲', 'Eten'], ['uitjes', '📍', 'Uitjes'], ['spelen', '🎲', 'Spelen']]
 function groet() { const u = new Date().getHours(), t = u < 6 ? 'Nog wakker' : u < 12 ? 'Goedemorgen' : u < 18 ? 'Goedemiddag' : 'Goedenavond', n = d.klusjes.filter(k => k.nu).length; return `${t}${tablet ? '' : `, ${naam(d.wie)}`}. ${n ? n === 1 ? 'Er wacht 1 klusje.' : `Er wachten ${n} klusjes.` : 'Alles is gedaan.'}` }
 function teken() {
   if (!d) return
   const y = scrollY, n = d.klusjes.filter(k => k.nu).length
-  const inhoud = tablet ? (d.koken ? [kookkaart()] : vandaag()) : { vandaag, films, uitjes, spelen: () => [spelkaart(), radkaart()] }[plek]()
-  app.replaceChildren(h('header.top', {}, h('div', { style: { maxWidth: tablet ? 'none' : '588px', margin: '0 auto' } }, h('h1', {}, d.titel), h('p', {}, groet()))), h('main', {}, inhoud), h('nav.onder', { 'aria-label': 'Menu' }, tabs.map(([k, i, t]) => h('button', { 'aria-current': plek === k ? 'page' : null, onclick: () => { plek = k; onthoud('plek', k); teken(); scrollTo(0, 0); if (k === 'spelen') haalSpel() } }, h('span', { 'aria-hidden': 'true' }, i), t, k === 'vandaag' && n > 0 && h('i.stip', { style: { fontStyle: 'normal' }, 'aria-label': `${n} klusjes` }, n)))))
+  const inhoud = tablet ? (d.koken ? [kookkaart()] : vandaag()) : { vandaag, huis, films, eten, uitjes, spelen: () => [spelkaart(), radkaart()] }[plek]()
+  app.replaceChildren(h('header.top', {}, h('div', { style: { maxWidth: tablet ? 'none' : '588px', margin: '0 auto' } }, h('h1', {}, d.titel), h('p', {}, groet()))), h('main', {}, inhoud), h('nav.onder', { 'aria-label': 'Menu' }, tabs.map(([k, i, t]) => h('button', { 'aria-current': plek === k ? 'page' : null, onclick: () => { plek = k; onthoud('plek', k); teken(); scrollTo(0, 0); if (k === 'spelen') haalSpel(); if (k === 'eten') opEten() } }, h('span', { 'aria-hidden': 'true' }, i), t, k === 'vandaag' && n > 0 && h('i.stip', { style: { fontStyle: 'normal' }, 'aria-label': `${n} klusjes` }, n)))))
   scrollTo(0, y)
 }
 function inloggen(fout) {
@@ -183,17 +266,39 @@ function live(gast) {
   if (gast) { clearInterval(peil); peil = setInterval(async () => { try { const oud = JSON.stringify(spel); spel = await vraag('/api/spel'); if (JSON.stringify(spel) !== oud) { const y = scrollY; gastscherm(); scrollTo(0, y) } } catch { /* zo weer */ } }, 2500); return }
   bron?.close(); bron = new EventSource(met('/api/live')); bron.onmessage = ververs
 }
-let rust; const ververs = () => { clearTimeout(rust); rust = setTimeout(async () => { if (!laag.hidden || bezig) return; try { d = await vraag('/api/alles'); if (plek === 'spelen' || spel) spel = await vraag('/api/spel').catch(() => null); if (!document.querySelector('.film[style*="none"]')) teken() } catch (e) { if (e.code === 401) inloggen() } }, 350) }
+let rust; const ververs = () => { clearTimeout(rust); rust = setTimeout(async () => { if (!laag.hidden || bezig || sleept || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && app.contains(document.activeElement) && document.activeElement.type !== 'range') return; try { d = await vraag('/api/alles'); if (plek === 'spelen' || spel) spel = await vraag('/api/spel').catch(() => null); if (!document.querySelector('.film[style*="none"]')) teken() } catch (e) { if (e.code === 401) inloggen() } }, 350) }
 async function begin() {
   try { d = await vraag('/api/alles') } catch (e) {
     if (location.pathname === '/spel') { try { spel = await vraag('/api/spel') } catch { spel = null } d = null; gastscherm(); if (spel && !spel.geen) live(true); return }
     if (e.code === 401) return inloggen()
-    app.replaceChildren(h('div.in', {}, h('h1', {}, 'Even geen verbinding'), h('p', {}, 'Ben je thuis op de wifi, of staat Tailscale aan?'), h('button.knop', { style: { background: '#ffc861', color: '#1c2340' }, onclick: begin }, 'Probeer opnieuw'))); return
+    app.replaceChildren(h('div.in', {}, h('h1', {}, 'Even geen verbinding'), h('p', {}, 'Ben je thuis op de wifi, of heb je internet?'), h('button.knop', { style: { background: '#ffc861', color: '#1c2340' }, onclick: begin }, 'Probeer opnieuw'))); return
   }
   if (location.pathname === '/spel') plek = 'spelen'
-  const wil = new URLSearchParams(location.search).get('plek'); if (wil && ['vandaag', 'films', 'uitjes', 'spelen'].includes(wil)) { plek = wil; history.replaceState(null, '', '/') }
+  const wil = new URLSearchParams(location.search).get('plek'); if (wil && ['vandaag', 'huis', 'films', 'eten', 'uitjes', 'spelen'].includes(wil)) { plek = wil; history.replaceState(null, '', '/') }
   if (plek === 'spelen') spel = await vraag('/api/spel').catch(() => null)
-  teken(); live()
+  teken(); live(); if (plek === 'eten') opEten()
+}
+// Omlaag trekken om te verversen. Safari kan dat zelf al, de app op het beginscherm en HomeHub niet.
+if (navigator.standalone || matchMedia('(display-mode: standalone)').matches || !/Safari\//.test(navigator.userAgent) || new URLSearchParams(location.search).has('trek')) {
+  const wiel = h('div.trek', { 'aria-hidden': 'true' }, h('i')); document.body.append(wiel)
+  let y0 = null, x0 = 0, ver = 0, laadt = false
+  const zet = (n, los) => { wiel.style.transition = los ? 'transform .25s, opacity .25s' : 'none'; wiel.style.transform = `translate(-50%, ${n}px)`; wiel.style.opacity = Math.min(n / 50, 1); wiel.firstChild.style.transform = laadt ? '' : `rotate(${n * 3}deg)` }
+  addEventListener('touchstart', e => { y0 = !laadt && scrollY <= 0 && laag.hidden && e.touches.length === 1 && e.target.type !== 'range' ? e.touches[0].clientY : null; x0 = e.touches[0].clientX; ver = 0 }, { passive: true })
+  addEventListener('touchmove', e => {
+    if (y0 === null) return
+    const dy = e.touches[0].clientY - y0, dx = Math.abs(e.touches[0].clientX - x0)
+    if (!ver && (dx > Math.abs(dy) || dy < 0)) { if (dx > 6 || dy < -4) y0 = null; return }
+    if (dy < 8) return
+    ver = Math.min((dy - 8) * .5, 90); if (e.cancelable) e.preventDefault(); zet(ver)
+  }, { passive: false })
+  const los = async () => {
+    if (y0 === null) return
+    y0 = null; if (ver < 48) return zet(0, true)
+    laadt = true; wiel.classList.add('draait'); zet(58, true)
+    try { d = await vraag('/api/alles?vers=1'); if (plek === 'spelen' || spel) spel = await vraag('/api/spel').catch(() => null); if (plek === 'eten') opEten(); teken() } catch (e) { if (e.code === 401) inloggen(); else meld('Verversen lukt niet. Ben je verbonden?') }
+    setTimeout(() => { laadt = false; wiel.classList.remove('draait'); zet(0, true) }, 500)
+  }
+  addEventListener('touchend', los); addEventListener('touchcancel', los)
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && d && d.wie !== 'gast') begin() })
 begin()

@@ -214,6 +214,109 @@ function weekbericht(vandaag) {
   return [stand.bezet?.length ? `${stand.bezet.filter(d => d > vandaag && d <= plus(vandaag, 7)).length} werkdagen` : '', `${komt} klusjes`, tel.length ? tel.map(a => a.titel).join(' en ') : '', w.winnaar ? `${naam(w.winnaar)} wint deze week en kiest de film` : 'het staat gelijk, dus niemand kiest de film'].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()) + '.'
 }
 
+// MARK: Huis
+
+/// Licht, tv en muziek. Home Assistant vertelt de stand en voert alleen uit wat hier en daar op de lijst staat. Geen deur, geen camera's.
+let huis = null, huisGevraagd = 0
+const teller = new Map()
+/// Hooguit n keer per periode, per persoon.
+function mag(sleutel, n, ms) { const l = (teller.get(sleutel) || []).filter(t => nu() - t < ms); if (l.length >= n) return false; l.push(nu()); teller.set(sleutel, l); return true }
+function vraagHuis() { if (nu() - huisGevraagd < 4000) return; huisGevraagd = nu(); meld({ soort: 'bediening', knop: 'stand', waarde: '' }) }
+const AANUIT = ['woonkamer', 'plafond', 'keuken', 'haken', 'tv', 'apple'], FEL = ['woonkamer_fel', 'plafond_fel', 'keuken_fel', 'muziek_volume'], TIK = ['tv_harder', 'tv_zachter', 'apple_speel', 'muziek_speel', 'muziek_volgende', 'muziek_vorige']
+function bedien(b, w) {
+  const k = b.knop; let waarde = ''
+  if (AANUIT.includes(k)) waarde = b.waarde === true ? 'aan' : b.waarde === false ? 'uit' : null
+  else if (FEL.includes(k)) waarde = Number.isFinite(b.waarde) ? String(Math.min(Math.max(Math.round(b.waarde), 1), 100)) : null
+  else if (!TIK.includes(k)) waarde = null
+  if (waarde === null) return false
+  if (!mag('huis' + w, 60, 60e3)) return 'Rustig aan, de lampen worden duizelig. Probeer het zo weer.'
+  // Vast tonen wat je koos; Home Assistant stuurt daarna de echte stand.
+  if (huis) { const [deel, wat] = k.split('_'); if (AANUIT.includes(k)) { if (k === 'haken') huis.haken = waarde === 'aan'; else huis[k].aan = waarde === 'aan' } else if (wat === 'fel') Object.assign(huis[deel], { fel: Number(waarde), aan: true }); else if (k === 'muziek_volume' && huis.muziek) huis.muziek.volume = Number(waarde); else if (k === 'muziek_speel' && huis.muziek) huis.muziek.speelt = !huis.muziek.speelt }
+  meld({ soort: 'bediening', knop: k, waarde })
+}
+/// Alleen bekende velden overnemen, zodat een vreemd bericht niets kan toevoegen.
+function huisBij(t) {
+  let j; try { j = JSON.parse(t) } catch { return }
+  const lamp = x => ({ aan: !!x?.aan, er: x?.er !== false, fel: Math.min(Math.max(Math.round(Number(x?.fel)) || 0, 0), 100) }), m = j.muziek
+  huis = { woonkamer: lamp(j.woonkamer), plafond: lamp(j.plafond), keuken: lamp(j.keuken), haken: !!j.haken, tv: { aan: !!j.tv?.aan }, apple: { aan: !!j.apple?.aan, speelt: !!j.apple?.speelt, titel: tekst(j.apple?.titel, 80) }, muziek: m ? { speelt: !!m.speelt, titel: tekst(m.titel, 80), artiest: tekst(m.artiest, 80), op: tekst(m.op, 40), volume: Math.min(Math.max(Math.round(Number(m.volume)) || 0, 0), 100) } : null }
+  for (const r of luisteraars) r.write('data: nieuw\n\n')
+}
+
+// MARK: Picnic en recepten
+
+/// De winkelwagen van Picnic, via Home Assistant. Erin leggen kan, weghalen en bestellen niet.
+let picnic = null, picnicGevraagd = 0
+function vraagPicnic() { if (nu() - picnicGevraagd < 10000) return; picnicGevraagd = nu(); meld({ soort: 'bediening', knop: 'picnic', waarde: '' }) }
+function picnicBij(t) {
+  let j; try { j = JSON.parse(t) } catch { return }
+  picnic = { er: j.er !== false, n: Math.max(Number(j.n) || 0, 0), totaal: Math.max(Number(j.totaal) || 0, 0), items: (Array.isArray(j.items) ? j.items : []).slice(0, 60).map(x => tekst(x, 80)).filter(Boolean), op: nu() }
+  for (const r of luisteraars) r.write('data: nieuw\n\n')
+}
+function naarPicnic(b, w) {
+  const lijst = (Array.isArray(b.producten) ? b.producten : [b.product]).slice(0, 30).map(x => tekst(x, 60).replace(/[^\p{L}\p{N} .,%&'+-]/gu, ' ').replace(/\s+/g, ' ').trim()).filter(x => /\p{L}/u.test(x))
+  if (!lijst.length) return 'Vul in wat je nodig hebt.'
+  const aantal = Math.min(Math.max(Math.round(Number(b.aantal)) || 1, 1), 10)
+  for (const _ of lijst) if (!mag('picnic' + w, 60, 36e5)) return 'Dat is wel heel veel boodschappen in een uur. Probeer het straks weer.'
+  for (const waarde of lijst) meld({ soort: 'bediening', knop: 'picnic_erbij', waarde, aantal })
+}
+
+const MEALIE = () => inst.mealie?.adres || 'http://192.168.2.63:9925'
+const mealie = (pad, o = {}, sleutel = inst.mealie?.sleutel) => fetch(MEALIE() + '/api' + pad, { ...o, headers: { Authorization: 'Bearer ' + sleutel, ...(o.body ? { 'Content-Type': 'application/json' } : {}) }, signal: AbortSignal.timeout(o.body ? 90000 : 15000) })
+const kaal = t => String(t || '').toLowerCase().replace(/^https?:\/\/(www\.)?|[?#].*$|\/$/g, '')
+const EENHEID = "gram|gr|g|kilo|kg|ml|milliliter|cl|dl|deciliter|liter|l|el|eetlepels?|tl|theelepels?|stuks?|teentjes?|tenen|teen|snuf(?:je)?s?|blik(?:je)?s?|zak(?:je)?s?|pak(?:je)?s?|bos(?:je)?s?|takjes?|plak(?:ken|jes?)?|handvol|scheut(?:je)?|flinke|potjes?|pot|kopjes?|cups?|tbsp|tsp|oz|bakjes?|bak|kuipjes?|krop(?:pen)?|stengels?|blaadjes|cm|grote|groot|kleine|klein|verse|vers|fijngesneden|gesneden|gehakte|gesnipperde?|geraspte?|geperste?|halve|rijpe|middelgrote|biologische|optioneel|naar smaak|ongeveer|ca\\.?"
+/// Waar je in de winkel op zoekt: het product zonder hoeveelheid en bereiding.
+function zoekwoord(regel) { const t = ' ' + String(regel).replace(/\([^)]*\)/g, ' ').split(',')[0] + ' ', uit = t.replace(/\d+([.,/]\d+)?|[½¼¾⅓⅔⅛]|(?<=\s)-(?=\s)/g, ' ').replace(/\s+/g, '  ').replace(new RegExp(`(?<=\\s)(?:${EENHEID})\\.?(?=\\s)`, 'gi'), ' ').replace(/\s+/g, ' ').trim(); return uit || regel }
+async function recepten(req, res, p, u, w, buiten) {
+  if (p === '/api/koppel' && req.method === 'POST') {
+    if (w !== 'm' || buiten) return stuur(res, 404, { fout: 'Onbekend.' })
+    const sleutel = tekst((await lees(req)).sleutel, 600); let r
+    try { r = await mealie('/users/self', {}, sleutel) } catch { return stuur(res, 503, { fout: 'Mealie geeft geen antwoord.' }) }
+    if (!r.ok) return stuur(res, 400, { fout: 'Mealie kent deze sleutel niet.' })
+    inst.mealie = { adres: MEALIE(), sleutel }; const f = path.join(MAP, 'instellingen.json'); fs.writeFileSync(f + '.nieuw', JSON.stringify(inst, null, 1), { mode: 0o600 }); fs.renameSync(f + '.nieuw', f)
+    return stuur(res, 200, { ok: true })
+  }
+  if (!inst.mealie?.sleutel) return stuur(res, 200, { gekoppeld: false, zelf: w === 'm' && !buiten, recepten: [] })
+  try {
+    const lijst = async () => { const r = await mealie('/recipes?page=1&perPage=200&orderBy=created_at&orderDirection=desc'); if (!r.ok) throw Error(r.status === 401 ? 'De sleutel van Mealie werkt niet meer.' : 'Mealie doet het even niet.'); return (await r.json()).items }
+    if (p === '/api/recepten') return stuur(res, 200, { gekoppeld: true, recepten: (await lijst()).map(x => ({ id: x.id, naam: x.name, slug: x.slug, tijd: x.totalTime || '', personen: x.recipeServings || 0, foto: !!x.image })) })
+    if (p === '/api/recept/foto') {
+      const i = u.searchParams.get('id') || ''; if (!/^[0-9a-f-]{36}$/.test(i)) return stuur(res, 404, {})
+      const r = await mealie(`/media/recipes/${i}/images/min-original.webp`); if (!r.ok) return stuur(res, 404, {})
+      res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=86400' }); return res.end(Buffer.from(await r.arrayBuffer()))
+    }
+    const vol = async slug => { const r = await mealie('/recipes/' + encodeURIComponent(slug)); if (!r.ok) return null; const x = await r.json(); return { id: x.id, slug: x.slug, naam: x.name, tijd: x.totalTime || '', personen: x.recipeServings || 0, foto: !!x.image, link: link(x.orgURL), nodig: (x.recipeIngredient || []).map(g => { const t = [g.display, g.originalText, g.note].find(v => v?.trim()) || g.food?.name || ''; return t && { tekst: t, product: g.food?.name || zoekwoord(t) } }).filter(Boolean), stappen: (x.recipeInstructions || []).map(s => s.text).filter(Boolean) } }
+    if (p === '/api/recept' && req.method !== 'POST') { const slug = u.searchParams.get('naam') || '', x = /^[\p{L}\p{N}_-]{1,200}$/u.test(slug) && await vol(slug); return x ? stuur(res, 200, x) : stuur(res, 404, { fout: 'Dit recept is er niet meer.' }) }
+    if (p === '/api/recept') {
+      // Uit gedeelde tekst de link vissen. Alleen echte websites, niets in huis.
+      const url = String((await lees(req)).link || '').match(/https?:\/\/[^\s<>"]+/i)?.[0]?.slice(0, 600); let host; try { host = new URL(url).hostname } catch { return stuur(res, 400, { fout: 'Plak hier de link van een recept, die begint met https.' }) }
+      if (!/\.[a-z]{2,}$/i.test(host) || /\.(local|lan|home|internal|localhost|arpa)$/i.test(host)) return stuur(res, 400, { fout: 'Dit is geen adres van een website.' })
+      if (!mag('recept' + w, 20, 36e5)) return stuur(res, 429, { fout: 'Dat zijn er veel in een uur. Eerst maar eens koken.' })
+      const al = (await lijst()).find(x => kaal(x.orgURL) === kaal(url)); if (al) return stuur(res, 200, { slug: al.slug, al: true })
+      const r = await mealie('/recipes/create/url', { method: 'POST', body: JSON.stringify({ url }) })
+      if (!r.ok) return stuur(res, 400, { fout: /(^|\.)(ah|jumbo)\.nl$/.test(host) ? 'Deze supermarkt laat onze server niet binnen. Stuur de link naar ' + naam('m') + ', dan zet die hem erin.' : 'Op deze pagina is geen recept gevonden.' })
+      const slug = await r.json(); stand.daden.push({ op: nu(), tekst: `een recept erbij gezet door ${naam(w)}` }); bewaar(); return stuur(res, 200, { slug })
+    }
+  } catch (e) { return stuur(res, 503, { fout: /Mealie/.test(e.message) ? e.message : 'Mealie geeft geen antwoord.' }) }
+  return stuur(res, 404, { fout: 'Onbekend.' })
+}
+
+// MARK: Labelprinter
+
+/// Geeft een pdf door aan de labelprinter-app, die zelf bijsnijdt. Eerst een voorbeeld, dan pas printen.
+async function label(req, res, p, u, w) {
+  const stukken = []; let n = 0
+  for await (const c of req) { n += c.length; if (n > 20e6) { stuur(res, 413, { fout: 'Deze pdf is te groot. Maximaal 20 MB.' }); req.destroy(); return } stukken.push(c) }
+  const pdf = Buffer.concat(stukken)
+  if (!pdf.subarray(0, 1024).includes('%PDF-')) return stuur(res, 400, { fout: 'Dit is geen pdf.' })
+  const print = p === '/api/label/print'
+  if (!mag((print ? 'print' : 'proef') + w, print ? 15 : 120, 36e5)) return stuur(res, 429, { fout: 'Dat zijn er veel in een uur. Wacht even.' })
+  const nr = Math.min(Math.max(parseInt(u.searchParams.get('label')) || 1, 1), 20), adres = inst.labelprinter || 'http://192.168.2.63:9180'
+  let r; try { r = await fetch(adres + (print ? '/print' : `/preview?label=${nr}`), { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: pdf, signal: AbortSignal.timeout(90000) }) } catch { return stuur(res, 503, { fout: 'De labelprinter geeft geen antwoord.' }) }
+  if (!r.ok) { const j = await r.json().catch(() => ({})); return stuur(res, r.status === 400 ? 400 : 503, { fout: r.status === 400 ? `Dat lukt niet: ${tekst(j.error, 120) || 'de pdf is niet te lezen'}.` : `De printer meldt: ${tekst(j.error, 120) || 'er ging iets mis'}.` }) }
+  if (print) { const j = await r.json(); stand.daden.push({ op: nu(), tekst: `${j.labels === 1 ? 'een label' : (Number(j.labels) || 1) + ' labels'} geprint voor ${naam(w)}` }); bewaar(); return stuur(res, 200, { ok: true, labels: Number(j.labels) || 1 }) }
+  res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Labels': String(Number(r.headers.get('x-labels')) || 1) }); res.end(Buffer.from(await r.arrayBuffer()))
+}
+
 // MARK: Voorraadkast
 
 /// Zoekt een streepjescode op bij Open Food Facts. Wat jij zelf invulde, gaat voor.
@@ -347,7 +450,7 @@ const zetKoek = (res, n, v, dagen) => res.appendHeader('Set-Cookie', `${n}=${v};
 function alles(w) {
   const vandaag = dag(), swipes = stand.swipes
   return {
-    titel: inst.titel, wie: w, namen: inst.namen, vandaag, klusjes: klusjes(vandaag), gedaan: stand.gedaan.slice(-30).reverse(), wedstrijd: wedstrijd(),
+    titel: inst.titel, wie: w, huis, picnic: w === 'tablet' ? null : picnic, namen: inst.namen, vandaag, klusjes: klusjes(vandaag), gedaan: stand.gedaan.slice(-30).reverse(), wedstrijd: wedstrijd(),
     films: w === 'tablet' ? [] : volgende(w), matches: stand.matches.map(m => ({ ...m, film: films.find(f => f.id === m.id) || m.film })).slice(0, 40), geteld: Object.values(swipes).filter(s => s[w] !== undefined).length,
     uitjes: stand.uitjes, aftellen: stand.aftellen.filter(a => a.op >= plus(vandaag, -1)).map(a => ({ ...a, nog: verschil(vandaag, a.op) })).sort((a, b) => a.op.localeCompare(b.op)),
     raden: stand.raden.map(r => r.soort === 'films' ? { ...r, opties: (stand.matches.length ? stand.matches.map(m => m.film.titel) : films.filter(f => f.thuis).map(f => f.titel)).slice(0, 12) } : r.id === 'eten' && stand.maaltijden.length ? { ...r, opties: stand.maaltijden.slice(0, 14) } : r),
@@ -422,6 +525,7 @@ const acties = {
   koken: b => { const l = v => Array.isArray(v) ? v.slice(0, 60).map(x => tekst(x, 1200)).filter(Boolean) : []; const k = { naam: tekst(b.naam, 120), stappen: l(b.stappen), nodig: l(b.nodig), stap: 0, op: nu() }; if (!k.naam || !k.stappen.length) return false; stand.koken = k },
   kookstap: b => { if (!stand.koken) return false; stand.koken.stap = Math.min(Math.max(Math.round(Number(b.stap)) || 0, 0), stand.koken.stappen.length - 1); stand.koken.op = nu() },
   kookklaar: () => { stand.koken = null },
+  bedien: (b, w) => bedien(b, w), picnic: (b, w) => w === 'tablet' ? false : b.kijk ? void vraagPicnic() : naarPicnic(b, w),
   briefje: (b, w) => { const t = tekst(b.tekst, 300); if (!t) return false; stand.briefjes.unshift({ id: id(), tekst: t, wie: w, op: nu() }); stand.briefjes = stand.briefjes.slice(0, 20) },
   briefjeweg: b => { stand.briefjes = stand.briefjes.filter(x => x.id !== b.id) },
   spel: (b, w) => { if (w === 'tablet') return false; spelActie(b, w) },
@@ -432,7 +536,7 @@ const soorten = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; 
 const stuur = (res, code, body, type = 'application/json') => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); res.end(type === 'application/json' ? JSON.stringify(body) : body) }
 async function lees(req) { let n = 0; const d = []; for await (const c of req) { n += c.length; if (n > 200000) throw new Error('te groot'); d.push(c) } const t = Buffer.concat(d).toString(); return t ? JSON.parse(t) : {} }
 
-const BINNEN = ['/open', '/api/link', '/api/kopie', '/api/dagboek']
+const BINNEN = ['/open', '/api/link', '/api/kopie', '/api/dagboek', '/api/koppel']
 /// Na een paar foute pogingen even op slot, steeds langer. Van buiten geldt er ook een grens voor iedereen samen.
 function opSlot(sleutel, buiten) { return (fouten.get(sleutel)?.tot || 0) > nu() || (buiten && (fouten.get('allen')?.tot || 0) > nu()) }
 function fout(sleutel, grens, buiten) {
@@ -485,7 +589,9 @@ const afhandelen = buiten => async (req, res) => {
 
     if (p.startsWith('/api/')) {
       if (!w) return stuur(res, 401, { fout: 'Log eerst in.' })
-      if (p === '/api/alles') { await laadFilms(); return stuur(res, 200, alles(w)) }
+      if ((p === '/api/label/voorbeeld' || p === '/api/label/print') && req.method === 'POST') return await label(req, res, p, u, w)
+      if (['/api/recepten', '/api/recept', '/api/recept/foto', '/api/koppel'].includes(p)) return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : await recepten(req, res, p, u, w, buiten)
+      if (p === '/api/alles') { if (u.searchParams.has('vers') || !huis) vraagHuis(); await laadFilms(); return stuur(res, 200, alles(w)) }
       if (p === '/api/live') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write('retry: 4000\n\n'); luisteraars.add(res); const slag = setInterval(() => res.write(': \n\n'), 25000); req.on('close', () => { luisteraars.delete(res); clearInterval(slag) }); return }
       if (p === '/api/product') { const c = u.searchParams.get('code') || ''; return /^\d{6,14}$/.test(c) ? stuur(res, 200, await product(c)) : stuur(res, 400, { fout: 'Dit is geen streepjescode van een product.' }) }
       if (p === '/api/kopie' && req.method === 'POST') {
@@ -526,7 +632,7 @@ const afhandelen = buiten => async (req, res) => {
     if (!fs.existsSync(bestand)) return stuur(res, 404, 'Niet gevonden', 'text/plain; charset=utf-8')
     let inhoud = fs.readFileSync(bestand)
     if (/html|webmanifest/.test(bestand)) inhoud = inhoud.toString().replaceAll('{{TITEL}}', inst.titel.replace(/[<>&"]/g, '')).replaceAll('{{KORT}}', (inst.kort || inst.titel).replace(/[<>&"]/g, ''))
-    if (bestand.endsWith('.html')) res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors " + (inst.tabletvan || "'self'"))
+    if (bestand.endsWith('.html')) res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors " + (inst.tabletvan || "'self'"))
     stuur(res, 200, inhoud, soorten[path.extname(bestand)] || 'application/octet-stream')
   } catch (e) { console.log(req.method, req.url.split('?')[0], e.message); if (!res.headersSent) stuur(res, 500, { fout: 'Er ging iets mis.' }); else res.end() }
 }
@@ -548,7 +654,9 @@ async function luister() {
 }
 export function bericht(t) {
   const [wat, ...rest] = String(t).split(' '), over = rest.join(' ')
-  if (wat === 'klaar') klaar(over.trim(), 'm')
+  if (wat === 'huis') huisBij(over)
+  else if (wat === 'picnic') picnicBij(over)
+  else if (wat === 'klaar') klaar(over.trim(), 'm')
   else if (wat === 'morgen' && stand.klusjes.some(k => k.id === over.trim())) { stand.uitstel[over.trim()] = plus(dag(), 1); bewaar() }
   else if (wat === 'daad' && over) { stand.daden.push({ op: nu(), tekst: tekst(over, 120) }); stand.daden = stand.daden.slice(-300); bewaar() }
 }
@@ -560,6 +668,7 @@ if (!TEST) {
   buitenserver.listen(POORT + 1, () => console.log('Ingang van buiten luistert op', POORT + 1))
   setInterval(tik, 60e3); laadFilms(); laadWeer()
   if (inst.ntfy) luister()
+  setTimeout(vraagHuis, 3000); setTimeout(vraagPicnic, 6000)
   if (inst.jellyfin) setInterval(kijkJellyfin, 4000)
   for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { clearTimeout(wacht); schrijf(); process.exit(0) })
 }

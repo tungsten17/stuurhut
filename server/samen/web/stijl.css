@@ -72,3 +72,30 @@ body.tablet{padding-bottom:16px}.tablet nav.onder{display:none}.tablet header.to
 .knop[disabled] { opacity: .4 }
 
 html, body { overflow-x: clip }
+
+.lampen { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 11px }
+.lamp { background: color-mix(in srgb, var(--tekst) 6%, transparent); border-radius: 16px; padding: 4px; min-width: 0 }
+.lamp.brandt { background: color-mix(in srgb, var(--zon) 32%, var(--kaart)) }
+.schakel { display: grid; gap: 2px; width: 100%; text-align: left; padding: 12px; min-height: 104px; align-content: start; border-radius: 13px }
+.schakel .icoon { font-size: 27px; line-height: 1.25 } .lamp:not(.brandt) .icoon { filter: grayscale(1); opacity: .6 }
+.schakel span:last-child { font-size: 14px; color: var(--stil) } .lamp.brandt .schakel span:last-child { color: var(--tekst) }
+.schakel:active { transform: scale(.97) } .lamp .knoppen { margin: 0; padding: 0 8px 10px; gap: 7px } .lamp .knoppen .knop { padding: 7px 9px } .lamp p.stil { padding: 0 12px }
+.schuif { display: grid; gap: 3px; padding: 2px 12px 12px; font-size: 14px; color: var(--stil) } .lamp.brandt .schuif { color: var(--tekst) }
+.schuif input { width: 100%; height: 32px; accent-color: var(--m); margin: 0; touch-action: pan-y } .kaart > .schuif { padding: 8px 0 0 }
+.speler { display: flex; justify-content: center; align-items: center; gap: 20px; margin: 14px 0 4px }
+.speler button { width: 56px; height: 56px; border-radius: 50%; font-size: 23px; background: color-mix(in srgb, var(--tekst) 8%, transparent) } .speler .groot { width: 70px; height: 70px; font-size: 28px; background: var(--tekst); color: var(--kaart) }
+.verstopt { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none } label.knop { position: relative; cursor: pointer } label.knop:focus-within { outline: 3px solid var(--zon); outline-offset: 2px }
+.labels { display: flex; gap: 12px; overflow-x: auto; margin: 14px 0; scroll-snap-type: x mandatory } .labels img { height: min(52dvh, 440px); width: auto; background: #fff; border-radius: 8px; border: 1px solid var(--lijn); flex: none; scroll-snap-align: center; margin: 0 auto }
+.trek { position: fixed; top: calc(env(safe-area-inset-top) - 46px); left: 50%; width: 38px; height: 38px; border-radius: 50%; background: var(--kaart); box-shadow: 0 3px 14px #0005; display: grid; place-items: center; z-index: 20; opacity: 0; transform: translate(-50%, 0); pointer-events: none }
+.trek i { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--m); border-top-color: transparent } .trek.draait i { animation: rond .7s linear infinite } @keyframes rond { to { transform: rotate(360deg) } }
+nav.onder button { font-size: 12px; min-width: 0 }
+@media (prefers-reduced-motion: reduce) { .trek.draait i { animation-duration: 2s } }
+.wagen { list-style: none; padding: 0; margin: 0 } .wagen li { padding: 9px 0; border-top: 1px solid var(--lijn); overflow-wrap: anywhere }
+.recepten { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 13px }
+.recept { text-align: left; display: grid; gap: 3px; align-content: start; min-width: 0 } .recept img, .recept .icoon { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 14px; background: color-mix(in srgb, var(--tekst) 7%, transparent); display: grid; place-items: center; font-size: 38px }
+.recept b { overflow-wrap: anywhere; line-height: 1.25; margin-top: 4px } .recept span:last-child { font-size: 14px; color: var(--stil) }
+.receptfoto { width: 100%; max-height: 230px; object-fit: cover; border-radius: 14px; margin-bottom: 12px } .blad h3 { margin: 18px 0 4px }
+label.nodig { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--lijn); margin: 0; font-weight: 400; color: var(--tekst); font-size: 17px } label.nodig input { width: 22px; height: 22px; flex: none; margin: 1px 0 0 } label.nodig span { min-width: 0; overflow-wrap: anywhere }
+.stappen { padding-left: 22px } .stappen li { margin: 9px 0; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere }
+main label.nodig input, .blad label.nodig input { margin: 1px 0 0; padding: 0; min-height: 0 } main .schuif input { margin: 0; padding: 0 } a.knop { text-decoration: none }
+.lampen .lamp:first-child:nth-last-child(3) { grid-column: 1 / -1 } .lampen .lamp:first-child:nth-last-child(3) .schakel { min-height: 0 }
