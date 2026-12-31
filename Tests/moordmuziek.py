@@ -199,9 +199,9 @@ PAREN='storm-donder jacht-stappen mysterie-deur jacht-glas orgel-klok doosje-deu
 if __name__=='__main__':
     klaar={}
     for naam,f in THEMAS.items():
-        b=f(); b=b/np.sqrt(np.mean(b**2))*10**(-23/20); klaar[naam]=b=np.tanh(b/.75)*.75
+        b=f(); b=b/np.sqrt(np.mean(b**2))*10**(-17.5/20); klaar[naam]=b=np.tanh(b/.8)*.8
         open(UIT+naam+'.mp3','wb').write(mp3(np.tile(b,3))[F*240:2*F*240])
     for p in PAREN:
-        t,g=p.split('-'); b=klaar[t]; a=globals()['st_'+g](); a=a/np.abs(a).max()*(.42 if g!='trom' else .5); lang=np.zeros((2,N)); lang[:,:SL]=a; z=zaal(lang,1.6,.3)[:,:SL]; k=b[:,-SL:]*np.interp(np.arange(SL),(0,SL*.8,SL),(0,1,1))**1.5
+        t,g=p.split('-'); b=klaar[t]; a=globals()['st_'+g](); a=a/np.abs(a).max()*(.8 if g!='trom' else .85); lang=np.zeros((2,N)); lang[:,:SL]=a; z=zaal(lang,1.6,.3)[:,:SL]; k=b[:,-SL:]*np.interp(np.arange(SL),(0,SL*.8,SL),(0,1,1))**1.5*(.45+.55*np.clip((np.arange(SL)/SL-.8)/.2,0,1))
         x=np.concatenate([np.tanh((k*(.0 if g=='trom' else 1)+z)/.85)*.85 if g=='trom' else np.tanh((k+z)/.85)*.85,b[:,:SR*2]],1); open(UIT+p+'.mp3','wb').write(mp3(x)[:334*240])
     print(len(THEMAS),'stukken,',len(PAREN),'aanlopen')

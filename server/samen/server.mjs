@@ -223,7 +223,7 @@ const teller = new Map()
 /// Hooguit n keer per periode, per persoon.
 function mag(sleutel, n, ms) { const l = (teller.get(sleutel) || []).filter(t => nu() - t < ms); if (l.length >= n) return false; l.push(nu()); teller.set(sleutel, l); return true }
 function vraagHuis() { if (nu() - huisGevraagd < 4000) return; huisGevraagd = nu(); meld({ soort: 'bediening', knop: 'stand', waarde: '' }) }
-const AANUIT = ['woonkamer', 'plafond', 'keuken', 'haken', 'tv', 'apple'], FEL = ['woonkamer_fel', 'plafond_fel', 'keuken_fel', 'muziek_volume'], TIK = ['tv_harder', 'tv_zachter', 'apple_speel', 'muziek_speel', 'muziek_volgende', 'muziek_vorige']
+const AANUIT = ['woonkamer', 'plafond', 'keuken', 'haken', 'tv', 'apple'], FEL = ['woonkamer_fel', 'plafond_fel', 'keuken_fel', 'muziek_volume'], TIK = ['tv_harder', 'tv_zachter', 'apple_speel', 'muziek_speel', 'muziek_volgende', 'muziek_vorige', 'spel_zachter', 'spel_harder']
 function bedien(b, w) {
   const k = b.knop; let waarde = ''
   if (AANUIT.includes(k)) waarde = b.waarde === true ? 'aan' : b.waarde === false ? 'uit' : null
@@ -507,7 +507,7 @@ function spelVoor(speler, baas) {
   return { code: s.code, fase: s.fase, stap: s.stap, stappen: STAPPEN.length, ronde: s.ronde, rondes: z.rondes.length, titel: z.titel, intro: z.intro, verteller: tekst_, bij: s.fase === 'ronde' ? z.bij[s.ronde] : null, verdachten: z.verdachten, sinds: s.sinds,
     spelers: s.spelers.map(p => ({ id: p.id, naam: p.naam, koos: s.stemmen[p.id] !== undefined, klaar: s.fase === 'verhoor' ? p.gehoord.filter(g => g.keer === s.verhoor).length >= magHoren(s) : s.fase === 'wending' ? !!p.vermoeden : undefined })),
     ik: ik ? { id: ik.id, naam: ik.naam, kaarten: ik.kaarten.map(hint), nieuw: s.fase === 'ronde' ? ik.kaarten.filter(k => k.ronde === s.ronde).map(hint) : [], gehoord: ik.gehoord.map(g => ({ naam: wie(g.wie), icoon: z.verdachten.find(v => v.id === g.wie)?.icoon, tekst: z.verhoor[g.wie][g.keer], nu: s.fase === 'verhoor' && g.keer === s.verhoor, wie: g.wie })), nogHoren: s.fase === 'verhoor' ? magHoren(s) - ik.gehoord.filter(g => g.keer === s.verhoor).length : 0, opdracht: ik.opdracht, gelukt: !!ik.gelukt, vermoeden: ik.vermoeden || null, stem: s.stemmen[ik.id] ?? null } : null,
-    baas, oplossing: einde ? { dader: z.dader, tekst: z.oplossing, goed: s.spelers.filter(p => s.stemmen[p.id] === z.dader).map(p => p.naam), scores: s.spelers.map(p => ({ naam: p.naam, koos: wie(s.stemmen[p.id]) || null, goed: s.stemmen[p.id] === z.dader, vroeg: p.vermoeden === z.dader, opdracht: p.opdracht, gelukt: !!p.gelukt, punten: punten(s, z, p) })).sort((a, b) => b.punten - a.punten) } : null }
+    baas, geluid: s.geluid, oplossing: einde ? { dader: z.dader, tekst: z.oplossing, goed: s.spelers.filter(p => s.stemmen[p.id] === z.dader).map(p => p.naam), scores: s.spelers.map(p => ({ naam: p.naam, koos: wie(s.stemmen[p.id]) || null, goed: s.stemmen[p.id] === z.dader, vroeg: p.vermoeden === z.dader, opdracht: p.opdracht, gelukt: !!p.gelukt, punten: punten(s, z, p) })).sort((a, b) => b.punten - a.punten) } : null }
 }
 /// Wat er na de oplossing wordt voorgelezen: wie het goed had, wie niet, en wie er wint.
 export function slotwoord(s, z) {
@@ -523,15 +523,17 @@ export function slotwoord(s, z) {
 }
 function spelActie(b, speler) {
   const s = stand.spel
-  if (b.wat === 'proef') { if (mag('proef' + speler, 6, 10 * 60e3)) meld({ soort: 'spel', tekst: 'Dit is een geluidstest. Er is nog niemand vermoord.', effect: 'proef', geluid: '', muziek: muziekAdres('spook-uil') }); return }
+  if (b.wat === 'proef') { if (s && s.fase !== 'lobby') return; if (mag('proef' + speler, 8, 10 * 60e3)) vertel({ geluid: true }, [{ muziek: 'spook' }, { wacht: 9000, muziek: 'spook-uil', na: 9000, tekst: 'Dit is een geluidstest. Als het goed is, hoorde je net een uil. Er is nog niemand vermoord.' }, { wacht: 2000, effect: 'proef' }]); return }
   if (b.wat === 'nieuw') {
     const over = zaken.filter(z => !stand.uitslagen.slice(0, zaken.length - 1).some(u => u.zaak === z.id)), z = zaken.find(z => z.id === b.zaak) || over[crypto.randomInt(over.length)]
     stand.spel = { code: String(crypto.randomInt(1000, 10000)), zaak: z.id, fase: 'lobby', stap: -1, ronde: 0, verhoor: 0, spelers: [], stemmen: {}, geluid: b.geluid !== false, op: nu(), sinds: nu() }
+    // Alvast muziek in de wachtkamer, dan is de JBL Bar wakker als het begint.
+    vertel(stand.spel, [{ muziek: z.muziek[0].split('-')[0] }])
     return
   }
   if (!s) return
   const z = zaken.find(z => z.id === s.zaak)
-  if (b.wat === 'stop') { vertelNr++; if (s.fase !== 'lobby' && s.geluid && !s.schoon) meld({ soort: 'spel', tekst: '', effect: 'einde', geluid: '', muziek: '' }); stand.spel = null; return }
+  if (b.wat === 'stop') { vertelNr++; if (s.geluid && !s.schoon) meld({ soort: 'spel', tekst: '', effect: s.fase === 'lobby' ? 'proef' : 'einde', geluid: '', muziek: '' }); stand.spel = null; return }
   if (b.wat === 'opnieuw') { const t = { proloog: z.intro, ronde: `${z.rondes[s.ronde].tekst} ${z.bij[s.ronde]}`, wending: z.wending, einde: z.oplossing }[s.fase]; if (t && s.geluid && mag('opnieuw', 8, 10 * 60e3)) vertel(s, [{ tekst: t }, ...(s.fase === 'einde' ? [{ tekst: slotwoord(s, z) }] : [])]); return }
   if (b.wat === 'start' ? s.fase !== 'lobby' || s.spelers.length < 2 : b.wat === 'verder' ? s.fase === 'lobby' || s.fase === 'stemmen' || s.fase === 'einde' : b.wat !== 'onthul' || s.fase !== 'stemmen') return
   // Twee keer tikken mag niet twee stappen overslaan.
