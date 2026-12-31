@@ -168,7 +168,7 @@ function teken() {
   scrollTo(0, y)
 }
 function inloggen(fout) {
-  const i = h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'off', maxlength: '8', 'aria-label': 'Pincode' })
+  const i = h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'off', maxlength: '12', 'aria-label': 'Pincode' })
   app.replaceChildren(h('form.in', { onsubmit: async e => { e.preventDefault(); try { await vraag('/api/inloggen', { pin: i.value }); begin() } catch (x) { inloggen(x.message) } } }, h('div', { style: { fontSize: '54px' } }, '🏠'), h('h1', { style: { font: '700 28px/1.2 ui-rounded,system-ui' } }, document.title), h('p', {}, 'Vul de pincode in'), i, h('div.fout', { role: 'alert' }, fout || ''), h('button.knop', { style: { background: '#ffc861', color: '#1c2340' } }, 'Naar binnen')))
   i.focus()
 }

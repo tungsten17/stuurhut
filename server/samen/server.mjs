@@ -330,7 +330,9 @@ const tekenaar = t => crypto.createHmac('sha256', geheim).update(t).digest('hex'
 const gelijk = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y) }
 const koek = (req, n) => (req.headers.cookie || '').split(/; */).map(c => c.split('=')).find(c => c[0] === n)?.[1]
 const versieVan = w => w === 'a' ? String(inst.pinversie || 1) : '1'
-function wie(req) {
+function wie(req, buiten) {
+  // Van buiten kan alleen je partner inloggen. De sleutel van HomeHub en de link van de tablet werken daar niet.
+  if (buiten) { const [w, versie, t] = (koek(req, 'samen') || '').split('.'); return w === 'a' && versie === versieVan('a') && gelijk(t || '', tekenaar(`a.${versie}`)) ? 'a' : null }
   const h = req.headers.authorization
   if (h && gelijk(h, 'Bearer ' + inst.appsleutel)) return 'm'
   // De tablet toont de pagina in een kader van Home Assistant. Daar mogen geen koekjes, dus staat de sleutel in het adres.
@@ -338,7 +340,7 @@ function wie(req) {
   if (k) { const [w, versie, t] = k.split('.'); if (['m', 'a', 'tablet'].includes(w) && versie === versieVan(w) && gelijk(t || '', tekenaar(`${w}.${versie}`))) return w }
   return null
 }
-const zetKoek = (res, n, v, dagen) => res.appendHeader('Set-Cookie', `${n}=${v}; Path=/; Max-Age=${dagen * 86400}; HttpOnly; SameSite=Lax`)
+const zetKoek = (res, n, v, dagen) => res.appendHeader('Set-Cookie', `${n}=${v}; Path=/; Max-Age=${dagen * 86400}; HttpOnly; SameSite=Lax${res.buiten ? '; Secure' : ''}`)
 
 // MARK: Overzicht
 
@@ -423,26 +425,37 @@ const acties = {
   briefje: (b, w) => { const t = tekst(b.tekst, 300); if (!t) return false; stand.briefjes.unshift({ id: id(), tekst: t, wie: w, op: nu() }); stand.briefjes = stand.briefjes.slice(0, 20) },
   briefjeweg: b => { stand.briefjes = stand.briefjes.filter(x => x.id !== b.id) },
   spel: (b, w) => { if (w === 'tablet') return false; spelActie(b, w) },
-  pin: (b, w) => { if (w !== 'm' || !/^\d{4,8}$/.test(b.pin || '')) return false; inst.pin = tekenaar('pin:' + b.pin); inst.pinversie = (inst.pinversie || 1) + 1; fs.writeFileSync(path.join(MAP, 'instellingen.json'), JSON.stringify(inst, null, 1), { mode: 0o600 }) },
+  pin: (b, w) => { if (w !== 'm' || !/^\d{8,12}$/.test(b.pin || '')) return 'De pincode moet minstens 8 cijfers hebben, want de site is straks ook van buiten te bereiken.'; inst.pin = tekenaar('pin:' + b.pin); inst.pinversie = (inst.pinversie || 1) + 1; fs.writeFileSync(path.join(MAP, 'instellingen.json'), JSON.stringify(inst, null, 1), { mode: 0o600 }) },
 }
 
 const soorten = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml' }
 const stuur = (res, code, body, type = 'application/json') => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); res.end(type === 'application/json' ? JSON.stringify(body) : body) }
 async function lees(req) { let n = 0; const d = []; for await (const c of req) { n += c.length; if (n > 200000) throw new Error('te groot'); d.push(c) } const t = Buffer.concat(d).toString(); return t ? JSON.parse(t) : {} }
 
-export const server = http.createServer(async (req, res) => {
+const BINNEN = ['/open', '/api/link', '/api/kopie', '/api/dagboek']
+/// Na een paar foute pogingen even op slot, steeds langer. Van buiten geldt er ook een grens voor iedereen samen.
+function opSlot(sleutel, buiten) { return (fouten.get(sleutel)?.tot || 0) > nu() || (buiten && (fouten.get('allen')?.tot || 0) > nu()) }
+function fout(sleutel, grens, buiten) {
+  const f = fouten.get(sleutel) || { n: 0, tot: 0, keer: 0 }
+  f.n++; if (f.n >= grens) { f.n = 0; f.keer = (f.keer || 0) + 1; f.tot = nu() + Math.min(15 * 2 ** (f.keer - 1), 24 * 60) * 60e3 }
+  fouten.set(sleutel, f)
+  if (buiten) { const a = fouten.get('allen') || { n: 0, tot: 0, sinds: nu() }; if (nu() - a.sinds > 36e5) { a.n = 0; a.sinds = nu() } if (++a.n >= 30) { a.n = 0; a.tot = nu() + 36e5; console.log('Inloggen van buiten staat een uur op slot: te veel foute pogingen.') } fouten.set('allen', a) }
+  if (fouten.size > 5000) for (const k of [...fouten.keys()].slice(0, 1000)) if (k !== 'allen') fouten.delete(k)
+}
+const afhandelen = buiten => async (req, res) => {
   try {
-    const u = new URL(req.url, 'http://x'), p = u.pathname, w = wie(req), ip = req.socket.remoteAddress
+    const u = new URL(req.url, 'http://x'), p = u.pathname, w = wie(req, buiten), ip = (buiten && String(req.headers['cf-connecting-ip'] || '').slice(0, 45)) || req.socket.remoteAddress
+    res.buiten = buiten
+    if (buiten) { res.setHeader('Strict-Transport-Security', 'max-age=31536000'); res.setHeader('X-Robots-Tag', 'noindex, nofollow'); if (BINNEN.includes(p)) return stuur(res, 404, { fout: 'Onbekend.' }) }
     if (p === '/gezond') return stuur(res, 200, { ok: true })
     // Een andere website mag hier niets versturen.
     if (req.method === 'POST' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return stuur(res, 403, { fout: 'Niet toegestaan' })
 
     if (p === '/api/inloggen' && req.method === 'POST') {
-      const f = fouten.get(ip) || { n: 0, tot: 0 }
-      if (f.tot > nu()) return stuur(res, 429, { fout: 'Te vaak geprobeerd. Wacht een kwartier.' })
+      if (opSlot(ip, buiten)) return stuur(res, 429, { fout: 'Te vaak geprobeerd. Wacht een kwartier.' })
       const b = await lees(req)
-      if (inst.pin && gelijk(inst.pin, tekenaar('pin:' + b.pin))) { fouten.delete(ip); const v = `a.${inst.pinversie || 1}`; zetKoek(res, 'samen', `${v}.${tekenaar(v)}`, 400); return stuur(res, 200, { ok: true }) }
-      f.n++; if (f.n >= 6) { f.n = 0; f.tot = nu() + 15 * 60e3 } fouten.set(ip, f)
+      if (inst.pin && gelijk(inst.pin, tekenaar('pin:' + b.pin))) { fouten.delete(ip); const v = `a.${versieVan('a')}`; zetKoek(res, 'samen', `${v}.${tekenaar(v)}`, 400); return stuur(res, 200, { ok: true }) }
+      fout(ip, 6, buiten)
       return stuur(res, 401, { fout: inst.pin ? 'Deze pincode klopt niet.' : 'Er is nog geen pincode ingesteld in HomeHub.' })
     }
     // Vanuit HomeHub en op de tablet: een link die maar kort werkt.
@@ -459,9 +472,9 @@ export const server = http.createServer(async (req, res) => {
       const [pid, pt] = (sp || '').split('.'), speler = pid && gelijk(pt || '', tekenaar('speler:' + pid)) ? pid : null
       const hoortErbij = s && (w === 'm' || w === 'a' || s.spelers.some(x => x.id === speler))
       if (p === '/api/spel/meedoen' && req.method === 'POST') {
-        const b = await lees(req), f = fouten.get('s' + ip) || { n: 0, tot: 0 }
-        if (f.tot > nu()) return stuur(res, 429, { fout: 'Te vaak geprobeerd. Wacht even.' })
-        if (!s || (!w && String(b.code) !== s.code)) { f.n++; if (f.n >= 10) { f.n = 0; f.tot = nu() + 5 * 60e3 } fouten.set('s' + ip, f); return stuur(res, 404, { fout: s ? 'Deze code klopt niet.' : 'Er is nu geen spel.' }) }
+        const b = await lees(req)
+        if (opSlot('s' + ip, buiten)) return stuur(res, 429, { fout: 'Te vaak geprobeerd. Wacht even.' })
+        if (!s || (!w && String(b.code) !== s.code)) { fout('s' + ip, 10, buiten); return stuur(res, 404, { fout: s ? 'Deze code klopt niet.' : 'Er is nu geen spel.' }) }
         if (s.fase !== 'lobby' || s.spelers.length >= 8) return stuur(res, 409, { fout: s.fase !== 'lobby' ? 'Het spel is al begonnen.' : 'Het spel is vol.' })
         const n = tekst(b.naam, 20); if (!n) return stuur(res, 400, { fout: 'Vul je naam in.' })
         const nieuw = id(); s.spelers.push({ id: nieuw, naam: n, kaarten: [] }); zetKoek(res, 'speler', `${nieuw}.${tekenaar('speler:' + nieuw)}`, 1); bewaar(); return stuur(res, 200, spelVoor(nieuw, !!w))
@@ -503,6 +516,7 @@ export const server = http.createServer(async (req, res) => {
         const b = await lees(req), a = Object.hasOwn(acties, b.actie) ? acties[b.actie] : null
         if (!a) return stuur(res, 404, { fout: 'Onbekend.' })
         const uit = a(b, w)
+        if (typeof uit === 'string') return stuur(res, 400, { fout: uit })
         if (uit === false) return stuur(res, 400, { fout: 'Dat lukt zo niet. Kijk na of alles is ingevuld.' })
         bewaar(); return stuur(res, 200, { ok: true, ...(typeof uit === 'object' && uit ? uit : {}), alles: b.stil ? undefined : alles(w) })
       }
@@ -515,7 +529,8 @@ export const server = http.createServer(async (req, res) => {
     if (bestand.endsWith('.html')) res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors " + (inst.tabletvan || "'self'"))
     stuur(res, 200, inhoud, soorten[path.extname(bestand)] || 'application/octet-stream')
   } catch (e) { console.log(req.method, req.url.split('?')[0], e.message); if (!res.headersSent) stuur(res, 500, { fout: 'Er ging iets mis.' }); else res.end() }
-})
+}
+export const server = http.createServer(afhandelen(false)), buitenserver = http.createServer(afhandelen(true))
 
 /// Home Assistant meldt via ntfy wat het deed, en welke knop je in een melding indrukte.
 async function luister() {
@@ -541,6 +556,8 @@ export const toets = { stand: () => stand, zet: s => { stand = { ...leeg(), ...s
 
 if (!TEST) {
   server.listen(POORT, () => console.log('Samen luistert op', POORT))
+  // Alleen bereikbaar voor het verbindingsprogramma op de server zelf, zie samen-buiten.sh.
+  buitenserver.listen(POORT + 1, () => console.log('Ingang van buiten luistert op', POORT + 1))
   setInterval(tik, 60e3); laadFilms(); laadWeer()
   if (inst.ntfy) luister()
   if (inst.jellyfin) setInterval(kijkJellyfin, 4000)

@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>cloudflared-samen</Name>
+  <Repository>cloudflare/cloudflared:latest</Repository>
+  <Registry>https://hub.docker.com/r/cloudflare/cloudflared</Registry>
+  <Network>host</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support/>
+  <Project/>
+  <Overview>Maakt alleen de webapp Samen van buiten bereikbaar, via Cloudflare. Hoort bij HomeHub.</Overview>
+  <Category>Network:Proxy</Category>
+  <WebUI/>
+  <Icon>https://raw.githubusercontent.com/walkxcode/dashboard-icons/main/png/cloudflare.png</Icon>
+  <ExtraParams>--restart=unless-stopped --memory=128m --read-only --cap-drop=ALL --security-opt=no-new-privileges</ExtraParams>
+  <PostArgs>tunnel --no-autoupdate --metrics 127.0.0.1:20299 run</PostArgs>
+  <Config Name="Gegevens" Target="/home/nonroot/.cloudflared" Default="" Mode="ro" Description="" Type="Path" Display="advanced" Required="false" Mask="false">/mnt/user/appdata/cloudflared-samen</Config>
+</Container>

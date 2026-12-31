@@ -40,12 +40,23 @@ await new Promise(k => s.server.listen(0, '127.0.0.1', k)); const basis = `http:
 const doe = (pad, body, h = {}) => fetch(basis + pad, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', ...h }, body: body && JSON.stringify(body), redirect: 'manual' })
 const app = { Authorization: 'Bearer app' }
 assert.equal((await doe('/api/alles')).status, 401); assert.equal((await doe('/api/alles', null, { Authorization: 'Bearer nee' })).status, 401); assert.equal((await doe('/api/alles', null, app)).status, 200)
-assert.equal((await doe('/api/inloggen', { pin: '1234' })).status, 401); assert.equal((await doe('/api/doe', { actie: 'pin', pin: '2580' }, app)).status, 200)
-const in_ = await doe('/api/inloggen', { pin: '2580' }); assert.equal(in_.status, 200); const anne = { Cookie: in_.headers.get('set-cookie').split(';')[0] }
+assert.equal((await doe('/api/inloggen', { pin: '1234' })).status, 401); assert.equal((await doe('/api/doe', { actie: 'pin', pin: '25802580' }, app)).status, 200)
+const in_ = await doe('/api/inloggen', { pin: '25802580' }); assert.equal(in_.status, 200); const anne = { Cookie: in_.headers.get('set-cookie').split(';')[0] }
 const beeld = await (await doe('/api/alles', null, anne)).json(); assert.equal(beeld.wie, 'a'); assert.equal(beeld.pin, undefined)
-assert.equal((await doe('/api/doe', { actie: 'pin', pin: '0000' }, anne)).status, 400); assert.equal((await doe('/api/doe', { actie: 'constructor' }, anne)).status, 404)
+assert.equal((await doe('/api/doe', { actie: 'pin', pin: '00000000' }, anne)).status, 400); assert.equal((await doe('/api/doe', { actie: 'constructor' }, anne)).status, 404)
 assert.equal((await doe('/api/doe', { actie: 'klaar', klus: 'dweilen' }, { ...anne, Origin: 'http://kwaad.nl' })).status, 403)
-for (let i = 0; i < 6; i++) await doe('/api/inloggen', { pin: '9999' }); assert.equal((await doe('/api/inloggen', { pin: '2580' })).status, 429)
+// Van buiten: alleen je partner, met strengere regels
+{ await new Promise(k => s.buitenserver.listen(0, '127.0.0.1', k)); const b2 = `http://127.0.0.1:${s.buitenserver.address().port}`
+  const b = (pad, body, h = {}) => fetch(b2 + pad, { method: body ? 'POST' : 'GET', redirect: 'manual', headers: { 'Content-Type': 'application/json', ...h }, body: body && JSON.stringify(body) })
+  assert.equal((await b('/api/alles', null, app)).status, 401); for (const p of ['/api/dagboek', '/api/link', '/open?k=m.1.x', '/api/kopie']) assert.equal((await b(p, null, app)).status, 404)
+  const tl = await (await doe('/api/link?rol=tablet', null, app)).json(), ts = new URL((await doe(tl.pad)).headers.get('location'), basis).searchParams.get('s'); assert.equal((await b('/api/alles?s=' + ts)).status, 401)
+  const mk = await doe((await (await doe('/api/link', null, app)).json()).pad); assert.equal((await b('/api/alles', null, { Cookie: mk.headers.get('set-cookie').split(';')[0] })).status, 401)
+  const i = await b('/api/inloggen', { pin: '25802580' }, { 'CF-Connecting-IP': '1.1.1.1' }); assert.equal(i.status, 200); assert.match(i.headers.get('set-cookie'), /Secure/); assert.equal((await b('/api/alles', null, { Cookie: i.headers.get('set-cookie').split(';')[0] })).status, 200)
+  assert.equal((await b('/api/inloggen', { pin: '25802580' }, { Origin: 'https://kwaad.nl' })).status, 403)
+  for (let n = 0; n < 6; n++) await b('/api/inloggen', { pin: '1' }, { 'CF-Connecting-IP': '2.2.2.2' }); assert.equal((await b('/api/inloggen', { pin: '25802580' }, { 'CF-Connecting-IP': '2.2.2.2' })).status, 429); assert.equal((await b('/api/inloggen', { pin: '25802580' }, { 'CF-Connecting-IP': '3.3.3.3' })).status, 200)
+  for (let n = 0; n < 30; n++) await b('/api/inloggen', { pin: '1' }, { 'CF-Connecting-IP': '9.9.9.' + n }); assert.equal((await b('/api/inloggen', { pin: '25802580' }, { 'CF-Connecting-IP': '8.8.8.8' })).status, 429)
+  const kort = await doe('/api/doe', { actie: 'pin', pin: '1234' }, app); assert.equal(kort.status, 400); assert.match((await kort.json()).fout, /8 cijfers/) }
+for (let i = 0; i < 6; i++) await doe('/api/inloggen', { pin: '9999' }); assert.equal((await doe('/api/inloggen', { pin: '25802580' })).status, 429)
 assert.equal((await doe('/api/doe', { actie: 'uitje', naam: 'X', link: 'javascript:alert(1)' }, anne)).status, 200); assert.equal(toets.stand().uitjes[0].link, '')
 await doe('/api/doe', { actie: 'stappen', aantal: '12.345' }, anne); assert.equal(toets.stand().stappen.a['2027-01-10'], 12345); assert.equal((await (await doe('/api/alles', null, app)).json()).wedstrijd.deze.a.punten >= 6, true)
 const kort = await (await doe('/api/link', null, app)).json(); const o = await doe(kort.pad); assert.equal(o.status, 302); assert.equal((await doe(kort.pad.replace('m.', 'tablet.'))).status, 403)
