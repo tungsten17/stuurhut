@@ -97,6 +97,29 @@ assert.equal((await doe('/api/doe', { actie: 'klaar', klus: 'dweilen' }, { ...an
   for (let n = 0; n < 6; n++) await b('/api/inloggen', { pin: '1' }, { 'CF-Connecting-IP': '2.2.2.2' }); assert.equal((await b('/api/inloggen', { pin: '25802580' }, { 'CF-Connecting-IP': '2.2.2.2' })).status, 429); assert.equal((await b('/api/inloggen', { pin: '25802580' }, { 'CF-Connecting-IP': '3.3.3.3' })).status, 200)
   for (let n = 0; n < 30; n++) await b('/api/inloggen', { pin: '1' }, { 'CF-Connecting-IP': '9.9.9.' + n }); assert.equal((await b('/api/inloggen', { pin: '25802580' }, { 'CF-Connecting-IP': '8.8.8.8' })).status, 429)
   const kort = await doe('/api/doe', { actie: 'pin', pin: '1234' }, app); assert.equal(kort.status, 400); assert.match((await kort.json()).fout, /8 cijfers/) }
+// Tweede wachtwoord
+{ const zin = 'poes slaapt op de wol', uit = async (b, h) => { const r = await doe('/api/extra', b, h); return [r.status, r.headers.get('set-cookie')] }, in_ = async b => (await doe('/api/inloggen', b)).status
+  assert.equal((await (await doe('/api/ingang')).json()).extra, false); assert.equal((await doe('/api/extra', { nieuw: zin })).status, 401)
+  assert.equal((await uit({ nieuw: 'te kort' }, app))[0], 400); assert.equal((await uit({ nieuw: '123456789012' }, app))[0], 400); assert.equal((await uit({ nieuw: zin, pin: '1' }, anne))[0], 400)
+  const [st, koek] = await uit({ nieuw: zin, pin: '25802580' }, anne); assert.equal(st, 200); const oud = anne.Cookie; assert.equal((await doe('/api/alles', null, { Cookie: oud })).status, 401); anne.Cookie = koek.split(';')[0]; assert.equal((await (await doe('/api/alles', null, anne)).json()).extra, true)
+  assert.equal((await (await doe('/api/ingang')).json()).extra, true); assert.equal(await in_({ pin: '25802580' }), 401); assert.equal(await in_({ pin: '25802580', extra: 'iets anders hier' }), 401); assert.equal(await in_({ pin: '25802580', extra: zin }), 200)
+  const f = fs.readFileSync(path.join(map, 'instellingen.json'), 'utf8'); assert.ok(!f.includes('poes')); assert.equal((await uit({ nieuw: 'een heel andere zin', pin: '25802580', oud: 'fout' }, anne))[0], 400)
+  const [s2, k2] = await uit({ weg: true, pin: '25802580', oud: zin }, anne); assert.equal(s2, 200); anne.Cookie = k2.split(';')[0]; assert.equal(await in_({ pin: '25802580' }), 200) }
+// Galgje
+{ const g = (b, h = anne) => doe('/api/doe', { actie: 'galg', ...b }, h), zie = async h => (await (await doe('/api/alles', null, h)).json()).galg
+  assert.equal((await g({ wat: 'nieuw', woord: 'x1' })).status, 400); assert.equal((await g({ wat: 'nieuw', woord: 'Crème brûlée', hint: 'Toetje' })).status, 200)
+  let z = await zie(app); assert.equal(z.woord, null); assert.equal(z.vakjes.join(''), ' '); assert.equal((await zie(anne)).woord, 'crème brûlée'); assert.equal((await g({ wat: 'letter', letter: 'e' })).status, 400)
+  await g({ wat: 'letter', letter: 'e' }, app); await g({ wat: 'letter', letter: 'z' }, app); z = await zie(app); assert.equal(z.vakjes.join(''), 'èe ée'); assert.equal(z.fout, 1); assert.equal((await g({ wat: 'nieuw' }, app)).status, 400)
+  await g({ wat: 'woord', woord: 'appeltaart' }, app); assert.equal((await zie(app)).fout, 2); await g({ wat: 'woord', woord: 'creme brulee' }, app); z = await zie(app); assert.equal(z.uit, 'gewonnen'); assert.equal(z.woord, 'crème brûlée'); assert.equal(z.stand.m, 1)
+  await g({ wat: 'nieuw', woord: 'aa a a' }); await g({ wat: 'nieuw', woord: 'aap', toch: true }); for (const l of 'bcdefghij') await g({ wat: 'letter', letter: l }, app); z = await zie(app); assert.equal(z.uit, 'verloren'); assert.equal(z.woord, 'aap'); assert.equal(z.stand.a, 1)
+  await g({ wat: 'nieuw' }); assert.ok((await zie(app)).vakjes.length > 3); assert.equal((await zie(app)).woord, null); const { woorden, goedWoord } = await import('./galgje.mjs'); for (const l of Object.values(woorden)) for (const w of l) assert.equal(goedWoord(w), w) }
+// Koelkastfoto
+{ const foto = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), post = (b, h = anne) => fetch(basis + '/api/koelkast', { method: 'POST', headers: { ...h, 'Content-Type': 'image/jpeg' }, body: b }); globalThis.verstuurd = []
+  assert.equal((await post(Buffer.from('<svg>'))).status, 400); assert.equal((await post(foto, {})).status, 401); assert.equal((await fetch(basis + '/koelkast/x.jpg')).status, 404)
+  const p = post(foto); let v; for (let i = 0; i < 50 && !v; i++) { await new Promise(k => setTimeout(k, 4)); v = globalThis.verstuurd.find(x => x.soort === 'koelkast') } assert.ok(v)
+  const kijk = await fetch(basis + `/koelkast/${v.foto}.jpg`); assert.equal(kijk.status, 200); assert.equal((await kijk.arrayBuffer()).byteLength, 7)
+  s.bericht(`vertaald ${v.nummer} 1 1 b${Buffer.from('```json\n{"zie":["ei","kaas"],"gerechten":[{"naam":"Omelet","waarom":"Snel","mist":["bieslook"],"stappen":["Bak"]}]}\n```').toString('base64')}`)
+  assert.equal((await p).status, 200); const k = (await (await doe('/api/alles', null, app)).json()).koelkast; assert.equal(k.gerechten[0].naam, 'Omelet'); assert.deepEqual(k.zie, ['ei', 'kaas']); assert.equal(k.van, 'a'); assert.equal((await fetch(basis + `/koelkast/${v.foto}.jpg`)).status, 404); assert.equal((await post(foto)).status, 503) }
 for (let i = 0; i < 6; i++) await doe('/api/inloggen', { pin: '9999' }); assert.equal((await doe('/api/inloggen', { pin: '25802580' })).status, 429)
 assert.equal((await doe('/api/doe', { actie: 'uitje', naam: 'X', link: 'javascript:alert(1)' }, anne)).status, 200); assert.equal(toets.stand().uitjes[0].link, '')
 await doe('/api/doe', { actie: 'stappen', aantal: '12.345' }, anne); assert.equal(toets.stand().stappen.a['2027-01-10'], 12345); assert.equal((await (await doe('/api/alles', null, app)).json()).wedstrijd.deze.a.punten >= 6, true)

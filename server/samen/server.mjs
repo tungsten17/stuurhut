@@ -6,6 +6,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { zaken } from './moordspel.mjs'
 import { opdrachten, porren } from './moordextra.mjs'
+import * as galg from './galgje.mjs'
 import { ideeen } from './ideeen.mjs'
 
 const MAP = process.env.DATA || '/data', POORT = Number(process.env.POORT || 8377), HIER = import.meta.dirname
@@ -273,12 +274,57 @@ const wachtend = new Map()
 function vertaaldBij(t) {
   const [nr, i, n, stuk = ''] = t.split(' '), v = wachtend.get(nr); if (!v || !(Number(n) <= 40)) return
   v.stukken[Number(i) - 1] = stuk; if (v.stukken.filter(x => x !== undefined).length < Number(n)) return
+  if (v.lees) { try { const t_ = Buffer.from(v.stukken.join('').slice(1), 'base64').toString(); v.klaar(v.lees(JSON.parse(t_.slice(t_.indexOf('{'), t_.lastIndexOf('}') + 1)))) } catch { v.klaar(null) } return }
   try { const tekst_ = Buffer.from(v.stukken.join('').slice(1), 'base64').toString(), lijst = JSON.parse(tekst_.slice(tekst_.indexOf('['), tekst_.lastIndexOf(']') + 1)); v.klaar(Array.isArray(lijst) && lijst.length === v.aantal && lijst.every(x => typeof x === 'string' && x.trim()) ? lijst : null) } catch { v.klaar(null) }
 }
 function vraagVertaling(teksten) {
   const nummer = 'v' + id()
   return new Promise(ja => { const klaar = x => { clearTimeout(slot); wachtend.delete(nummer); ja(x) }, slot = setTimeout(() => klaar(null), TEST ? 200 : 85000); wachtend.set(nummer, { stukken: [], aantal: teksten.length, klaar }); meld({ soort: 'vertaal', nummer, teksten }) })
 }
+// Foto van de koelkast: de AI-dienst in Home Assistant kijkt ernaar, en de uitkomst zien jullie allebei. De foto zelf wordt niet bewaard.
+let koelfoto = null
+const woordlijst = (l, n, max) => (Array.isArray(l) ? l : []).slice(0, n).map(x => tekst(x, max)).filter(Boolean)
+function koelLees(j) { return { zie: woordlijst(j.zie, 40, 40), gerechten: (Array.isArray(j.gerechten) ? j.gerechten : []).slice(0, 4).map(g => ({ naam: tekst(g?.naam, 80), waarom: tekst(g?.waarom, 200), mist: woordlijst(g?.mist, 12, 50), nodig: woordlijst(g?.nodig, 20, 80), stappen: woordlijst(g?.stappen, 8, 300) })).filter(g => g.naam) } }
+async function koelkast(req, res, w) {
+  const stukken = []; let n = 0
+  for await (const c of req) { n += c.length; if (n > 6e6) { stuur(res, 413, { fout: 'Deze foto is te groot.' }); req.destroy(); return } stukken.push(c) }
+  const beeld = Buffer.concat(stukken); if (beeld[0] !== 0xff || beeld[1] !== 0xd8) return stuur(res, 400, { fout: 'Dit is geen foto die ik kan lezen.' })
+  if (koelfoto) return stuur(res, 429, { fout: 'Er wordt al een foto bekeken. Even geduld.' })
+  if (!mag('koelkast' + w, 12, 36e5)) return stuur(res, 429, { fout: 'Twaalf keer in een uur in de koelkast kijken is genoeg.' })
+  const nummer = 'v' + id(); koelfoto = { code: crypto.randomBytes(16).toString('hex'), beeld, op: nu() }
+  try {
+    const r = await new Promise(ja => { const klaar = x => { clearTimeout(slot); wachtend.delete(nummer); ja(x) }, slot = setTimeout(() => klaar(null), TEST ? 300 : 90000); wachtend.set(nummer, { stukken: [], klaar, lees: koelLees }); meld({ soort: 'koelkast', nummer, foto: koelfoto.code, voorraad: stand.voorraad.slice(0, 40).map(v => v.naam).join(', ') }) })
+    if (!r) return stuur(res, 503, { fout: 'Dat lukte niet. Probeer het zo nog eens.' })
+    if (!r.zie.length && !r.gerechten.length) return stuur(res, 400, { fout: 'Ik zie hier geen eten in. Probeer een foto van dichterbij.' })
+    stand.koelkast = { ...r, op: nu(), van: w }; bewaar(); for (const l of luisteraars) l.write('data: nieuw\n\n')
+    return stuur(res, 200, { ok: true })
+  } finally { koelfoto = null }
+}
+
+// Galgje
+function galgVoor(w) {
+  const g = stand.galg; if (!g || w === 'tablet') return null
+  const uit = galg.af(g), kent = uit || g.van === w
+  return { thema: g.thema, van: g.van, voor: g.voor, fout: galg.fouten(g), max: galg.FOUTEN, uit, letters: g.letters, wie: g.wie, woord: kent ? g.woord : null, vakjes: galg.stukjes(g.woord).map(c => /[a-z]/.test(galg.plat(c)) ? uit || g.letters.some(l => l.l === galg.plat(c)) ? c : '' : c), stand: stand.galgstand || {} }
+}
+function galgActie(b, w) {
+  if (!['m', 'a'].includes(w)) return false
+  const g = stand.galg, bezig_ = g && !galg.af(g)
+  if (b.wat === 'nieuw') {
+    if (bezig_ && b.toch !== true) return 'Er loopt nog een spel. Maak dat eerst af.'
+    if (b.woord !== undefined) { const woord = galg.goedWoord(b.woord); if (!woord) return 'Neem een woord van minstens drie letters, zonder cijfers.'; stand.galg = { woord, thema: tekst(b.hint, 60) || 'Zelf bedacht', van: w, voor: w === 'm' ? 'a' : 'm', letters: [], op: nu() } }
+    else { const t = Object.keys(galg.woorden), thema = galg.woorden[b.thema] && Object.hasOwn(galg.woorden, b.thema) ? b.thema : t[crypto.randomInt(t.length)], l = galg.woorden[thema].filter(x => !(stand.galgoud || []).includes(x)), kies_ = l.length ? l : galg.woorden[thema], woord = kies_[crypto.randomInt(kies_.length)]; stand.galgoud = [woord, ...(stand.galgoud || [])].slice(0, 60); stand.galg = { woord, thema, van: null, voor: null, letters: [], op: nu() } }
+    return
+  }
+  if (b.wat === 'weg') { stand.galg = null; return }
+  if (!bezig_) return false
+  if (g.van === w) return 'Jij kent het woord al. Handen op je rug.'
+  if (b.wat === 'letter') { const l = galg.plat(b.letter || ''); if (!/^[a-z]$/.test(l)) return false; if (g.letters.some(x => x.l === l)) return; g.letters.push({ l, w }) }
+  else if (b.wat === 'woord') { const t = galg.plat(tekst(b.woord, 40)).replace(/\s+/g, ' '); if (!t) return 'Vul het hele woord in.'; if (t !== galg.plat(g.woord)) { const over = 'abcdefghijklmnopqrstuvwxyz'.split('').find(l => !g.letters.some(x => x.l === l) && !galg.plat(g.woord).includes(l)); if (over) g.letters.push({ l: over, w, gok: true }); if (!galg.af(g)) { bewaar(); return 'Helaas, dat is het niet. De kat komt dichterbij.' } } else for (const l of new Set(t.replace(/[^a-z]/g, ''))) if (!g.letters.some(x => x.l === l)) g.letters.push({ l, w }) }
+  else return false
+  const uit = galg.af(g); if (uit) { const s = stand.galgstand ||= { m: 0, a: 0, kat: 0 }; if (uit === 'gewonnen') { if (g.van) s[w]++; else { s.samen = (s.samen || 0) + 1 } } else if (g.van) s[g.van]++; else s.kat++ ; g.wie = uit === 'gewonnen' ? w : g.van || 'kat' }
+}
+
 /// Telt woorden die vrijwel alleen in het Nederlands voorkomen.
 export function isNederlands(t) { const w = t.toLowerCase().match(/\p{L}+/gu) || [], n = w.filter(x => /^(het|een|en|van|met|voor|niet|naar|tot|uit|snijd?|snij|voeg|bak|kook|roer|toe|eetlepels?|theelepels?|uur|minuten|ui|uien|teentjes?|peper|zout|boter|melk|eieren|suiker|bloem|kip|kaas|door|meng|verwarm|oven|gram|el|tl|stuks?|op|aan|dan|zijn|of|om)$/.test(x)).length; return !w.length || n / w.length > .16 }
 const bezigVertalen = new Map()
@@ -570,6 +616,29 @@ const geheim = inst.geheim, fouten = new Map()
 const tekenaar = t => crypto.createHmac('sha256', geheim).update(t).digest('hex').slice(0, 32)
 const gelijk = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y) }
 const koek = (req, n) => (req.headers.cookie || '').split(/; */).map(c => c.split('=')).find(c => c[0] === n)?.[1]
+/// Het tweede wachtwoord wordt nooit bewaard, alleen een versleutelde vorm waar je het niet uit kunt halen.
+const hak = (t, zout) => crypto.scryptSync(String(t || '').normalize('NFC').slice(0, 200), zout, 32).toString('hex')
+const klopt = (t, x) => typeof t === 'string' && gelijk(hak(t, x.zout), x.hak)
+const bewaarInst = () => { const f = path.join(MAP, 'instellingen.json'); fs.writeFileSync(f + '.nieuw', JSON.stringify(inst, null, 1), { mode: 0o600 }); fs.renameSync(f + '.nieuw', f) }
+const binnenlaten = res => { const v = `a.${versieVan('a')}`; zetKoek(res, 'samen', `${v}.${tekenaar(v)}`, 400) }
+/// Instellen, wijzigen of weghalen. Iedereen die was ingelogd moet daarna opnieuw, behalve wie het net deed.
+async function extraWachtwoord(req, res, w, ip, buiten) {
+  if (!['m', 'a'].includes(w)) return stuur(res, 403, { fout: 'Niet toegestaan' })
+  const b = await lees(req), nieuw = String(b.nieuw || '')
+  if (w === 'a') {
+    if (opSlot(ip, buiten)) return stuur(res, 429, { fout: 'Te vaak geprobeerd. Wacht een kwartier.' })
+    if (!(inst.pin && gelijk(inst.pin, tekenaar('pin:' + b.pin))) || (inst.extra && !klopt(b.oud, inst.extra))) { fout(ip, 6, buiten); return stuur(res, 400, { fout: inst.extra ? 'De pincode of het oude wachtwoord klopt niet.' : 'De pincode klopt niet.' }) }
+  }
+  if (b.weg === true) delete inst.extra
+  else {
+    if ([...nieuw].length < 12) return stuur(res, 400, { fout: 'Neem minstens 12 tekens. Een zinnetje is het makkelijkst.' })
+    if (nieuw.length > 200) return stuur(res, 400, { fout: 'Dat is wel heel lang. Hooguit 200 tekens.' })
+    if (new Set(nieuw.toLowerCase()).size < 5 || /^\d+$/.test(nieuw)) return stuur(res, 400, { fout: 'Deze is te makkelijk te raden. Neem een paar woorden achter elkaar.' })
+    const zout = crypto.randomBytes(16).toString('hex'); inst.extra = { zout, hak: hak(nieuw, zout) }
+  }
+  inst.pinversie = (inst.pinversie || 1) + 1; bewaarInst(); if (w === 'a') binnenlaten(res)
+  return stuur(res, 200, { ok: true })
+}
 const versieVan = w => w === 'a' ? String(inst.pinversie || 1) : '1'
 function wie(req, buiten) {
   // Van buiten kan alleen je partner inloggen. De sleutel van HomeHub en de link van de tablet werken daar niet.
@@ -592,7 +661,7 @@ function alles(w) {
     films: w === 'tablet' ? [] : volgende(w), matches: stand.matches.map(m => ({ ...m, film: films.find(f => f.id === m.id) || m.film })).slice(0, 40), geteld: Object.values(swipes).filter(s => s[w] !== undefined).length,
     uitjes: stand.uitjes, aftellen: stand.aftellen.filter(a => a.op >= plus(vandaag, -1)).map(a => ({ ...a, nog: verschil(vandaag, a.op) })).sort((a, b) => a.op.localeCompare(b.op)),
     raden: stand.raden.map(r => r.soort === 'films' ? { ...r, opties: (stand.matches.length ? stand.matches.map(m => m.film.titel) : films.filter(f => f.thuis).map(f => f.titel)).slice(0, 12) } : r.id === 'eten' && stand.maaltijden.length ? { ...r, opties: stand.maaltijden.slice(0, 14) } : r),
-    gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, reis: reis(w),
+    gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, extra: w === 'tablet' ? undefined : !!inst.extra, koelkast: w === 'tablet' ? null : stand.koelkast || null, galg: galgVoor(w), reis: reis(w),
     voorraad: w === 'tablet' ? [] : [...stand.voorraad].sort((a, b) => (a.houdbaar || '9').localeCompare(b.houdbaar || '9') || a.naam.localeCompare(b.naam)), verslagtekst: verslag(vandaag), koken: stand.koken, uitslagen: stand.uitslagen.slice(0, 10),
   }
 }
@@ -669,6 +738,7 @@ const acties = {
   koken: b => { const l = v => Array.isArray(v) ? v.slice(0, 60).map(x => tekst(x, 1200)).filter(Boolean) : []; const k = { naam: tekst(b.naam, 120), stappen: l(b.stappen), nodig: l(b.nodig), stap: 0, op: nu() }; if (!k.naam || !k.stappen.length) return false; stand.koken = k },
   kookstap: b => { if (!stand.koken) return false; stand.koken.stap = Math.min(Math.max(Math.round(Number(b.stap)) || 0, 0), stand.koken.stappen.length - 1); stand.koken.op = nu() },
   kookklaar: () => { stand.koken = null },
+  galg: (b, w) => galgActie(b, w), koelkastweg: () => { stand.koelkast = null },
   bedien: (b, w) => bedien(b, w), picnic: (b, w) => w === 'tablet' ? false : b.kijk ? void vraagPicnic() : naarPicnic(b, w),
   taak: (b, w) => {
     const t = tekst(b.tekst, 200); if (!t) return 'Schrijf op wat er moet gebeuren.'
@@ -715,6 +785,8 @@ const afhandelen = buiten => async (req, res) => {
       let i = van; const door = () => { while (i <= tot) { const bron = i < kop.length ? kop : stuk, a = i < kop.length ? i : (i - kop.length) % stuk.length, b = bron.subarray(a, Math.min(a + 65536, bron.length, a + tot - i + 1)); i += b.length; if (!res.write(b)) return res.once('drain', door) } res.end() }
       return door()
     }
+    if (p === '/api/ingang') return stuur(res, 200, { extra: !!inst.extra })
+    if (!buiten && p.startsWith('/koelkast/')) { const f = koelfoto && nu() - koelfoto.op < 5 * 60e3 && gelijk(p, `/koelkast/${koelfoto.code}.jpg`) ? koelfoto.beeld : null; if (!f) return stuur(res, 404, {}); res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'Content-Length': f.length }); return res.end(f) }
     if (p === '/gezond') return stuur(res, 200, { ok: true })
     // Een andere website mag hier niets versturen.
     if (req.method === 'POST' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return stuur(res, 403, { fout: 'Niet toegestaan' })
@@ -722,9 +794,10 @@ const afhandelen = buiten => async (req, res) => {
     if (p === '/api/inloggen' && req.method === 'POST') {
       if (opSlot(ip, buiten)) return stuur(res, 429, { fout: 'Te vaak geprobeerd. Wacht een kwartier.' })
       const b = await lees(req)
-      if (inst.pin && gelijk(inst.pin, tekenaar('pin:' + b.pin))) { fouten.delete(ip); const v = `a.${versieVan('a')}`; zetKoek(res, 'samen', `${v}.${tekenaar(v)}`, 400); return stuur(res, 200, { ok: true }) }
+      const pinGoed = inst.pin && gelijk(inst.pin, tekenaar('pin:' + b.pin)), extraGoed = !inst.extra || klopt(b.extra, inst.extra)
+      if (pinGoed && extraGoed) { fouten.delete(ip); binnenlaten(res); return stuur(res, 200, { ok: true }) }
       fout(ip, 6, buiten)
-      return stuur(res, 401, { fout: inst.pin ? 'Deze pincode klopt niet.' : 'Er is nog geen pincode ingesteld in HomeHub.' })
+      return stuur(res, 401, { fout: !inst.pin ? 'Er is nog geen pincode ingesteld in HomeHub.' : inst.extra ? 'De pincode of het wachtwoord klopt niet.' : 'Deze pincode klopt niet.', extra: !!inst.extra })
     }
     // Vanuit HomeHub en op de tablet: een link die maar kort werkt.
     if (p === '/open') {
@@ -753,6 +826,8 @@ const afhandelen = buiten => async (req, res) => {
 
     if (p.startsWith('/api/')) {
       if (!w) return stuur(res, 401, { fout: 'Log eerst in.' })
+      if (p === '/api/extra' && req.method === 'POST') return await extraWachtwoord(req, res, w, ip, buiten)
+      if (p === '/api/koelkast' && req.method === 'POST') return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : await koelkast(req, res, w)
       if ((p === '/api/label/voorbeeld' || p === '/api/label/print') && req.method === 'POST') return await label(req, res, p, u, w)
       if (['/api/recepten', '/api/recept', '/api/recept/foto', '/api/recept/nieuwefoto', '/api/recept/bewaar', '/api/koppel'].includes(p)) return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : await recepten(req, res, p, u, w, buiten)
       if (p === '/api/alles') { if (u.searchParams.has('vers') || !huis) vraagHuis(); await laadFilms(); return stuur(res, 200, alles(w)) }
