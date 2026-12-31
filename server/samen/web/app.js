@@ -230,7 +230,7 @@ const meedoen = () => blad(h('h2', {}, 'Hoe heet je?'), (() => { const i = h('in
 async function haalSpel() { try { spel = await vraag('/api/spel') } catch { spel = null } teken() }
 
 // Bladen
-function blad(...k) { laag.replaceChildren(h('div.blad', { role: 'dialog', 'aria-modal': 'true' }, k)); laag.hidden = false; laag.querySelector('input,textarea,button')?.focus({ preventScroll: true }) }
+function blad(...k) { laag.replaceChildren(h('div.blad', { role: 'dialog', 'aria-modal': 'true' }, h('button.kruis', { type: 'button', 'aria-label': 'Sluit', onclick: dicht }, '✕'), k)); laag.hidden = false; laag.querySelector('input,textarea,button:not(.kruis)')?.focus({ preventScroll: true }) }
 function dicht() { laag.hidden = true; laag.replaceChildren() }
 laag.addEventListener('click', e => { if (e.target === laag) dicht() }); addEventListener('keydown', e => { if (e.key === 'Escape') dicht() })
 function formulier(titel, velden, actie, begin, zeg, verwijder, om = v => v) {

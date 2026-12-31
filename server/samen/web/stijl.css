@@ -99,3 +99,5 @@ label.nodig { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0
 .stappen { padding-left: 22px } .stappen li { margin: 9px 0; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere }
 main label.nodig input, .blad label.nodig input { margin: 1px 0 0; padding: 0; min-height: 0 } main .schuif input { margin: 0; padding: 0 } a.knop { text-decoration: none }
 .lampen .lamp:first-child:nth-last-child(3) { grid-column: 1 / -1 } .lampen .lamp:first-child:nth-last-child(3) .schakel { min-height: 0 }
+.kruis { position: sticky; top: 8px; float: right; z-index: 3; width: 40px; height: 40px; margin: 0 0 6px 10px; border-radius: 50%; font-size: 17px; font-weight: 700; color: var(--tekst); background: color-mix(in srgb, var(--tekst) 14%, var(--kaart)); box-shadow: 0 2px 8px #0003 }
+.kruis:has(+ .receptfoto) { margin: 8px 8px 0 0 } .kruis + .receptfoto { margin-top: -48px; clear: both }
