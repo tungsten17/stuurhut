@@ -137,7 +137,7 @@ def feest():
 def fade(x,a=.01,z=.05): k=len(x); e=np.ones(k); n=int(a*SR); e[:n]=np.linspace(0,1,n); n=int(z*SR); e[-n:]*=np.linspace(1,0,n); return x*e
 def filt(x,lo,hi):
     f=np.fft.rfftfreq(len(x),1/SR); X=np.fft.rfft(x); X*=1/(1+(f/hi)**4)*(f/lo)**2/(1+(f/lo)**2) ; return np.fft.irfft(X,len(x))
-SL=334*1152
+SL=417*1152  # tien tellen aanloop: eerst stil, dan het effect alleen, dan komt de muziek op
 def leeg(): return np.zeros(SL)
 def leg(b,t,x,g=1): i=int(t*SR); e=min(SL,i+len(x)); b[i:e]+=x[:e-i]*g
 def st_donder():
@@ -189,19 +189,48 @@ def st_hart():
     b=leeg()
     for i in range(9): leg(b,.3+i*.82,bons(46,.4),.5+.07*i); leg(b,.55+i*.82,bons(42,.4),.35+.05*i)
     return b
+# Echte opnames uit ESC-50 (freesound.org), alleen clips die in het publieke domein staan (CC0). Zie geluid/BRONNEN.txt.
+import os
+ESC=os.environ.get('ESC','/tmp/esc/')
+def opname(naam,van=0,tot=5):
+    f=ESC+naam+'.wav'; os.makedirs(ESC,exist_ok=True)
+    if not os.path.exists(f): subprocess.run(['curl','-sSfL','-o',f,'https://raw.githubusercontent.com/karolpiczak/ESC-50/master/audio/'+naam+'.wav'],check=True)
+    x=np.frombuffer(subprocess.run(['ffmpeg','-v','error','-i',f,'-f','f32le','-ac','1','-ar','48000','-'],capture_output=True).stdout,'<f4')[int(van*SR):int(tot*SR)].copy()
+    return fade(x/np.abs(x).max(),.01,.12)
+B=1.2
+def mix(*l):
+    b=leeg()
+    for t,x,g in l: leg(b,B+t,x,g)
+    return b
+synth={n:globals()['st_'+n] for n in('fluit','trom','hart')}
+def later(n): b=leeg(); x=synth[n](); x=x/np.abs(x).max(); k=int((B-.3)*SR); b[k:]=x[:SL-k]; return b
+def st_donder(): return mix((0,opname('4-156993-A-19',.75),1),(3.3,opname('5-156999-A-19',1.05),.9))
+def st_klok(): x=opname('5-219044-A-46',1.45,3.9); return mix((0,x,1),(2.0,x,1),(4.0,x,1))
+def st_stappen(): return mix((0,opname('5-51149-A-25',0,3.9),1),(3.95,opname('5-51149-A-25',.7,2.4),.8))
+def st_deur(): return mix((0,opname('4-107120-A-33',0,2.2),1),(2.6,opname('5-173568-A-33',0,1.0),.8),(3.9,opname('2-133889-A-30',.1,.45),1),(3.9,bons(48,.6),.9))
+def st_glas(): return mix((0,opname('2-112213-A-39',.42,2.4),1),(2.1,opname('2-112213-A-39',2.7,4.5),.8))
+def st_fluit(): b=later('fluit'); leg(b,B,opname('1-88409-A-45'),.35); return b
+def st_alarm(): return mix((0,opname('2-70936-A-42'),1))
+def st_kat(): return mix((0,opname('2-110011-A-5',0,1.4),1),(1.9,opname('5-214759-A-5',0,.95),.8),(3.4,opname('5-256452-A-5',0,1.1),1))
+def st_telefoon(): x=opname('2-102435-A-37',.4,1.7); return mix((0,x,1),(2.1,x,1),(4.2,x,1))
+def st_kraai(): return mix((0,opname('4-138344-A-9',0,2.4),1),(2.5,opname('4-173865-A-9',0,2.8),.7))
+def st_klop(): return mix((0,opname('2-133889-A-30',.1,2.2),1),(2.7,opname('1-81001-A-30',0,1.8),.9))
+def st_lach(): return mix((.2,opname('4-167571-A-26',0,2.4),1))
+def st_trom(): b=later('trom')*.8; leg(b,B+4.9,opname('5-221567-A-22',0,5),.9); return b
+def st_hart(): return later('hart')
 UIT='server/samen/geluid/'
 def mp3(x):
     d=subprocess.run(['ffmpeg','-v','error','-f','f32le','-ar','48000','-ac','2','-i','-','-c:a','libmp3lame','-b:a','80k','-reservoir','0','-write_xing','0','-id3v2_version','0','-f','mp3','-'],input=x.T.astype('<f4').tobytes(),capture_output=True).stdout
     assert all(d[i*240]==0xff for i in range(len(d)//240)); return d
 THEMAS=dict(storm=storm,spannend=spannend,doosje=doosje,trein=trein,spook=spook,nacht=nacht,klok=klok,verhoor=verhoor,jacht=jacht,orgel=orgel,mysterie=mysterie,feest=feest)
 # Welk geluid er bij welke muziek voor de aanloop zit. Klopt met moordspel.mjs, toets.mjs kijkt het na.
-PAREN='storm-donder jacht-stappen mysterie-deur jacht-glas orgel-klok doosje-deur mysterie-telefoon jacht-alarm trein-fluit mysterie-stappen spannend-glas spannend-klok spannend-stappen spook-uil spook-klok orgel-donder spannend-deur spannend-alarm doosje-kat mysterie-kat jacht-telefoon nacht-uil mysterie-uil jacht-donder verhoor-deur verhoor-telefoon klok-hart feest-trom jacht-klok'.split()
+PAREN='storm-donder jacht-stappen mysterie-deur jacht-glas jacht-klok doosje-deur mysterie-telefoon jacht-alarm trein-fluit mysterie-stappen spannend-glas spannend-klok spannend-stappen spook-kraai spook-klok orgel-donder orgel-klok spannend-deur spannend-alarm doosje-kat mysterie-kat jacht-telefoon nacht-kraai mysterie-klop jacht-donder jacht-lach verhoor-klop verhoor-telefoon klok-hart feest-trom spook-donder'.split()
 if __name__=='__main__':
     klaar={}
     for naam,f in THEMAS.items():
         b=f(); b=b/np.sqrt(np.mean(b**2))*10**(-17.5/20); klaar[naam]=b=np.tanh(b/.8)*.8
         open(UIT+naam+'.mp3','wb').write(mp3(np.tile(b,3))[F*240:2*F*240])
     for p in PAREN:
-        t,g=p.split('-'); b=klaar[t]; a=globals()['st_'+g](); a=a/np.abs(a).max()*(.8 if g!='trom' else .85); lang=np.zeros((2,N)); lang[:,:SL]=a; z=zaal(lang,1.6,.3)[:,:SL]; k=b[:,-SL:]*np.interp(np.arange(SL),(0,SL*.8,SL),(0,1,1))**1.5*(.45+.55*np.clip((np.arange(SL)/SL-.8)/.2,0,1))
-        x=np.concatenate([np.tanh((k*(.0 if g=='trom' else 1)+z)/.85)*.85 if g=='trom' else np.tanh((k+z)/.85)*.85,b[:,:SR*2]],1); open(UIT+p+'.mp3','wb').write(mp3(x)[:334*240])
+        t,g=p.split('-'); b=klaar[t]; a=globals()['st_'+g](); a=a/np.abs(a).max()*.92; a=np.tanh(a*1.6)/np.tanh(1.6)*.92*dict(alarm=.38,fluit=.5,klop=.8,kat=.85).get(g,1)
+        k=b[:,-SL:]*np.interp(np.arange(SL)/SR,(0,5.2,8.5,SL/SR),(0,0,1,1))**1.5; x=np.concatenate([np.tanh((k+a)/.95)*.95,b[:,:SR*2]],1); open(UIT+p+'.mp3','wb').write(mp3(x)[:417*240])
     print(len(THEMAS),'stukken,',len(PAREN),'aanlopen')

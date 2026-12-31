@@ -1,0 +1,3 @@
+De muziek is zelf gemaakt met Tests/moordmuziek.py.
+De effecten zijn opnames van freesound.org uit de verzameling ESC-50 (Karol J. Piczak, github.com/karolpiczak/ESC-50), alleen clips in het publieke domein (CC0):
+onweer 156993 en 156999, torenklok 219044, voetstappen 51149, deur 107120 en 173568, glas 112213, trein 88409, sirene 70936, katten 110011, 214759 en 256452, bel 102435, kraaien 138344 en 173865, kloppen 133889 en 81001, lach 167571, applaus 221567.
