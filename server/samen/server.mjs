@@ -523,7 +523,7 @@ export function slotwoord(s, z) {
 }
 function spelActie(b, speler) {
   const s = stand.spel
-  if (b.wat === 'proef') { if (s && s.fase !== 'lobby') return; if (mag('proef' + speler, 8, 10 * 60e3)) vertel({ geluid: true }, [{ muziek: 'spook' }, { wacht: 9000, muziek: 'spook-donder', na: 9500, tekst: 'Dit is een geluidstest. Als het goed is, hoorde je net een flinke donderslag. Er is nog niemand vermoord.' }, { wacht: 2000, effect: 'proef' }]); return }
+  if (b.wat === 'proef') { if (s && s.fase !== 'lobby') return; if (mag('proef' + speler, 8, 10 * 60e3)) vertel({ geluid: true }, [{ muziek: 'spook' }, { wacht: 9000, effect: 'proefstart', muziek: 'spook-donder', na: 13000, tekst: 'Dit is een geluidstest. Als het goed is, hoorde je net een flinke donderslag. Er is nog niemand vermoord.' }, { wacht: 2000, effect: 'proef' }]); return }
   if (b.wat === 'nieuw') {
     const over = zaken.filter(z => !stand.uitslagen.slice(0, zaken.length - 1).some(u => u.zaak === z.id)), z = zaken.find(z => z.id === b.zaak) || over[crypto.randomInt(over.length)]
     stand.spel = { code: String(crypto.randomInt(1000, 10000)), zaak: z.id, fase: 'lobby', stap: -1, ronde: 0, verhoor: 0, spelers: [], stemmen: {}, geluid: b.geluid !== false, op: nu(), sinds: nu() }
