@@ -320,12 +320,18 @@ function spelkaart() {
   if (s.baas) uit.push(h('div.knoppen', {}, h('button.knop.licht', { onclick: () => s.fase === 'einde' || confirm('Het spel stoppen voor iedereen?') ? zet('stop') : 0 }, s.fase === 'einde' ? 'Klaar' : 'Stop het spel')))
   return kaart(`Moordspel: ${s.fase === 'ronde' ? `ronde ${s.ronde + 1}` : FASEN[s.fase].toLowerCase()}`, uit)
 }
-const meedoen = () => blad(h('h2', {}, 'Hoe heet je?'), (() => { const i = h('input', { value: naam(d.wie), maxlength: '20', 'aria-label': 'Je naam' }); return [i, h('div.knoppen', {}, h('button.knop', { onclick: async () => { try { spel = await vraag('/api/spel/meedoen', { naam: i.value }); dicht(); teken() } catch (e) { meld(e.message) } } }, 'Doe mee'))] })())
+const meedoen = () => {
+  const i = h('input', { value: naam(d.wie), maxlength: '20', 'aria-label': 'Je naam', enterkeyhint: 'done', autocomplete: 'off' })
+  blad(h('form', { onsubmit: async e => { e.preventDefault(); try { spel = await vraag('/api/spel/meedoen', { naam: i.value }); dicht(); teken() } catch (x) { meld(x.message) } } }, h('h2', {}, 'Hoe heet je?'), i, h('div.knoppen', {}, h('button.knop', { type: 'submit' }, 'Doe mee'))))
+}
 async function haalSpel() { try { spel = await vraag('/api/spel') } catch { spel = null } teken() }
 
 // Bladen
 function blad(...k) { laag.replaceChildren(h('div.blad', { role: 'dialog', 'aria-modal': 'true' }, h('div.hoek', {}, h('button.kruis', { type: 'button', 'aria-label': 'Sluit', onclick: dicht }, '✕')), k)); laag.hidden = false; laag.querySelector('input,textarea,button:not(.kruis)')?.focus({ preventScroll: true }) }
-function dicht() { laag.hidden = true; laag.replaceChildren() }
+// Het toetsenbord van de iPhone verdwijnt pas als het vak wordt losgelaten. Dus loslaten bij versturen en bij sluiten.
+function losVak() { const e = document.activeElement; if (e && /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)) e.blur() }
+addEventListener('submit', losVak, true)
+function dicht() { losVak(); laag.hidden = true; laag.replaceChildren() }
 laag.addEventListener('click', e => { if (e.target === laag) dicht() }); addEventListener('keydown', e => { if (e.key === 'Escape') dicht() })
 function formulier(titel, velden, actie, begin, zeg, verwijder, om = v => v) {
   const inv = {}, f = h('form', { onsubmit: async e => { e.preventDefault(); const v = { ...begin }; for (const [k, i] of Object.entries(inv)) v[k] = i.type === 'checkbox' ? i.checked : i.value; const r = await doe(actie, om(v), zeg); if (r) dicht() } }, h('h2', {}, titel),
@@ -350,10 +356,10 @@ function inloggen(fout) {
   i.focus()
 }
 /** Een gast bij het moordspel ziet alleen het spel. */
-function gastscherm(fout) {
+function gastscherm(fout, oud = {}) {
   if (spel && !spel.geen) { d ??= { wie: 'gast', namen: {} }; const k = spelkaart(); app.replaceChildren(h('header.top', {}, h('h1', {}, 'Moordspel'), h('p', {}, spel.ik ? `Jij bent ${spel.ik.naam}. Vertrouw niemand.` : '')), h('main', {}, k)); return }
-  const c = h('input', { inputmode: 'numeric', maxlength: '4', 'aria-label': 'Code' }), n = h('input.naam', { maxlength: '20', placeholder: 'Je naam', 'aria-label': 'Je naam' })
-  app.replaceChildren(h('form.in', { onsubmit: async e => { e.preventDefault(); try { spel = await vraag('/api/spel/meedoen', { code: c.value, naam: n.value }); gastscherm(); live(true) } catch (x) { gastscherm(x.message) } } }, h('div', { style: { fontSize: '54px' } }, '🔎'), h('h1', { style: { font: '700 28px/1.2 ui-rounded,system-ui' } }, 'Moordspel'), h('p', {}, 'Vul de code in die op het scherm staat'), c, n, h('div.fout', { role: 'alert' }, fout || ''), h('button.knop', { style: { background: '#ffc861', color: '#1c2340' } }, 'Doe mee')))
+  const c = h('input', { inputmode: 'numeric', maxlength: '4', 'aria-label': 'Code', value: oud.code || '' }), n = h('input.naam', { maxlength: '20', placeholder: 'Je naam', 'aria-label': 'Je naam', enterkeyhint: 'done', autocomplete: 'off', value: oud.naam || '' })
+  app.replaceChildren(h('form.in', { onsubmit: async e => { e.preventDefault(); try { spel = await vraag('/api/spel/meedoen', { code: c.value, naam: n.value }); gastscherm(); live(true) } catch (x) { gastscherm(x.message, { code: c.value, naam: n.value }) } } }, h('div', { style: { fontSize: '54px' } }, '🔎'), h('h1', { style: { font: '700 28px/1.2 ui-rounded,system-ui' } }, 'Moordspel'), h('p', {}, 'Vul de code in die op het scherm staat'), c, n, h('div.fout', { role: 'alert' }, fout || ''), h('button.knop', { style: { background: '#ffc861', color: '#1c2340' } }, 'Doe mee')))
 }
 let bron, peil
 function live(gast) {
