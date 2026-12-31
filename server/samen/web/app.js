@@ -16,7 +16,7 @@ function h(soort, eig = {}, ...kind) {
 async function vraag(pad, body) {
   const r = await fetch(met(pad), body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {})
   const j = await r.json().catch(() => ({}))
-  if (!r.ok) { const e = new Error(j.fout || 'Er ging iets mis.'); e.code = r.status; throw e }
+  if (!r.ok) { const e = new Error(j.fout || 'Er ging iets mis.'); e.code = r.status; e.info = j; throw e }
   return j
 }
 async function doe(actie, eig = {}, zeg) {
@@ -155,7 +155,7 @@ function eten() {
     kaart('Picnic', !p ? h('p.stil', {}, 'Ik kijk even in de wagen.') : !p.er ? h('p.stil', {}, 'Picnic geeft even geen antwoord.') : !p.n ? h('p.stil', {}, 'De wagen is leeg. Dat wordt toast.') : [h('p.stil', { style: { marginBottom: '6px' } }, `${p.n === 1 ? 'Er ligt 1 ding' : `Er liggen ${p.n} dingen`} in de wagen${p.totaal ? `, samen €\u00a0${p.totaal.toFixed(2).replace('.', ',')}` : ''}.`), h('ul.wagen', {}, p.items.map(x => h('li', {}, x)), p.n > p.items.length && h('li', {}, `en nog ${p.n - p.items.length}`))],
       h('div.knoppen', {}, h('button.knop', { onclick: picnicBlad }, 'Zet iets in de wagen')), h('p.stil', { style: { marginTop: '12px', fontSize: '14px' } }, 'Weghalen en bestellen gaat in de Picnic-app.')),
     kaart('Recepten', kookfout ? h('p.laat', {}, kookfout) : !r ? h('p.stil', {}, 'Ik blader door het kookboek.') : !r.gekoppeld ? (r.zelf ? koppelen() : h('p.stil', {}, `Het kookboek is nog niet gekoppeld. ${d.namen.m} moet dat een keer doen.`)) : [h('div.knoppen', { style: { marginTop: 0, marginBottom: '14px' } }, h('button.knop', { onclick: receptErbij }, 'Voeg een recept toe')), !r.recepten.length && h('p.stil', {}, 'Nog geen recepten. Plak een link en je hebt er een.'),
-      h('div.recepten', {}, r.recepten.map(x => h('button.recept', { onclick: () => receptBlad(x.slug) }, x.foto ? h('img', { src: met('/api/recept/foto?id=' + x.id), alt: '', loading: 'lazy' }) : h('span.icoon', { 'aria-hidden': 'true' }, '🍲'), h('b', {}, x.naam), h('span', {}, [x.tijd, x.personen && `${x.personen} personen`].filter(Boolean).join(', ')))))])]
+      h('div.recepten', {}, r.recepten.map(x => h('button.recept', { onclick: () => receptBlad(x.slug) }, x.foto ? h('img', { src: receptFoto(x), alt: '', loading: 'lazy' }) : h('span.icoon', { 'aria-hidden': 'true' }, '🍲'), h('b', {}, x.naam), h('span', {}, [x.tijd, x.personen && `${x.personen} personen`].filter(Boolean).join(', ')))))])]
 }
 function koppelen() {
   const i = h('input', { type: 'password', id: 'sleutel', autocomplete: 'off', placeholder: 'Sleutel van Mealie' })
@@ -167,31 +167,88 @@ function picnicBlad() {
 }
 function receptErbij() {
   const i = h('input', { id: 'link', type: 'url', maxlength: '900', placeholder: 'https://', autocapitalize: 'none' }), k = h('button.knop', { type: 'submit' }, 'Haal op')
-  blad(h('form', { onsubmit: async e => { e.preventDefault(); k.disabled = true; k.textContent = 'Even lezen…'; try { const r = await vraag('/api/recept', { link: i.value }); dicht(); meld(r.al ? 'Deze stond er al in.' : 'Het recept staat erin.'); await haalRecepten(); receptBlad(r.slug) } catch (x) { k.disabled = false; k.textContent = 'Haal op'; meld(x.message) } } }, h('h2', {}, 'Recept toevoegen'), h('label', { for: 'link' }, 'Link van het recept'), i,
-    h('div.knoppen', {}, k, navigator.clipboard?.readText && h('button.knop.licht', { type: 'button', onclick: async () => { try { i.value = (await navigator.clipboard.readText()).trim().slice(0, 900) } catch { meld('Plakken mag niet van je telefoon. Houd het vak ingedrukt.') } } }, 'Plak'), h('button.knop.licht', { type: 'button', onclick: dicht }, 'Annuleer'))))
+  blad(h('form', { onsubmit: async e => { e.preventDefault(); k.disabled = true; k.textContent = 'Even lezen…'; try { const r = await vraag('/api/recept', { link: i.value }); dicht(); meld(r.al ? 'Deze stond er al in.' : 'Het recept staat erin.'); await haalRecepten(); receptBlad(r.slug) } catch (x) { meld(x.message); if (x.info?.plakken) return bewerkBlad(leeg(x.info.link), 0, 1); k.disabled = false; k.textContent = 'Haal op' } } }, h('h2', {}, 'Recept toevoegen'), h('label', { for: 'link' }, 'Link van het recept'), i,
+    h('div.knoppen', {}, k, navigator.clipboard?.readText && h('button.knop.licht', { type: 'button', onclick: async () => { try { i.value = (await navigator.clipboard.readText()).trim().slice(0, 900) } catch { meld('Plakken mag niet van je telefoon. Houd het vak ingedrukt.') } } }, 'Plak'), h('button.knop.licht', { type: 'button', onclick: dicht }, 'Annuleer')), h('p.stil', { style: { marginTop: '16px' } }, 'Geen link, of werkt hij niet? Plak dan de tekst, of typ het recept zelf.'), h('div.knoppen', {}, h('button.knop.licht', { type: 'button', onclick: () => bewerkBlad(leeg(''), 0, 1) }, 'Plak tekst of typ zelf'))))
 }
-async function receptBlad(slug) {
+const receptFoto = x => met(`/api/recept/foto?id=${x.id}&v=${encodeURIComponent(x.foto)}`)
+// Hoeveelheden omrekenen: alleen het getal vooraan de regel, en netjes met breuken.
+const BREUK = { '½': 1 / 2, '¼': 1 / 4, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 1 / 8 }, GETAL = '(?:\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d+\\s?[½¼¾⅓⅔⅛]|\\d+[.,]\\d+|\\d+|[½¼¾⅓⅔⅛])'
+const waarde = t => t.replace(/[½¼¾⅓⅔⅛]/g, c => ' ' + BREUK[c]).trim().split(/\s+/).reduce((n, d) => { const [a, b] = d.replace(',', '.').split('/').map(Number); return n + (b ? a / b : a) }, 0)
+function mooi(n) { if (n >= 100) return String(Math.round(n / 5) * 5); if (n >= 10) return String(Math.round(n)); const heel = Math.floor(n + .04), rest = n - heel; if (heel && Math.abs(rest) <= .04) return String(heel); const b = Object.entries(BREUK).find(([, v]) => Math.abs(v - rest) < .035); return b ? (heel || '') + b[0] : String(Math.max(Math.round(n * 10) / 10, .1)).replace('.', ',') }
+function schaal(t, f) {
+  if (f === 1) return t
+  const vlak = t.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, c => '⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c)).replace(/[₀-₉]/g, c => c.charCodeAt(0) - 0x2080).replace(/⁄/g, '/')
+  return vlak.replace(new RegExp(`^(\\s*(?:ca\\.?|circa|ongeveer|about)?\\s*)(${GETAL})(?:(\\s*(?:-|–|tot|to)\\s*)(${GETAL}))?(?![\\d%/.,])`, 'i'), (_, voor, a, streep, b) => voor + mooi(waarde(a) * f) + (b ? streep + mooi(waarde(b) * f) : ''))
+}
+async function kleiner(f) {
+  const u = URL.createObjectURL(f)
+  try {
+    const i = new Image(); i.src = u; await i.decode(); const s = Math.min(1600 / Math.max(i.naturalWidth, i.naturalHeight), 1), c = document.createElement('canvas'); c.width = Math.round(i.naturalWidth * s); c.height = Math.round(i.naturalHeight * s); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height)
+    return await new Promise((ja, nee) => c.toBlob(b => b ? ja(b) : nee(), 'image/jpeg', .85))
+  } catch { throw new Error('Deze foto kan ik niet lezen.') } finally { URL.revokeObjectURL(u) }
+}
+/** Een foto kiezen of maken, en meteen bij het recept zetten. */
+function fotoKnop(x, klaar) {
+  const t = h('span', {}, x.foto ? '📷 Andere foto' : '📷 Voeg een foto toe')
+  return h('label.knop.licht', {}, t, h('input.verstopt', { type: 'file', accept: 'image/*', onchange: async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return; const eerst = t.textContent; t.textContent = 'Foto opslaan…'
+    try { const r = await fetch(met('/api/recept/nieuwefoto?naam=' + encodeURIComponent(x.slug)), { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: await kleiner(f) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).fout || 'Er ging iets mis.'); meld('De foto staat erbij.'); haalRecepten(); klaar() } catch (y) { t.textContent = eerst; meld(y.message) }
+  } }))
+}
+async function receptBlad(slug, voor) {
   let x; try { x = await vraag('/api/recept?naam=' + encodeURIComponent(slug)) } catch (e) { return meld(e.message) }
-  const hok = x.nodig.map(() => h('input', { type: 'checkbox' })), k = h('button.knop', { disabled: '' }, 'Zet in Picnic'), tel = () => { const n = hok.filter(c => c.checked).length; k.disabled = !n; k.textContent = n ? `Zet ${n} in Picnic` : 'Zet in Picnic' }
+  let n = voor || x.personen; const basis = x.personen, deel = () => basis ? n / basis : 1
+  const hok = x.nodig.map(() => h('input', { type: 'checkbox' })), regel = x.nodig.map(g => h('span', {}, g.tekst)), k = h('button.knop', { disabled: '' }, 'Zet in Picnic'), tel = () => { const n = hok.filter(c => c.checked).length; k.disabled = !n; k.textContent = n ? `Zet ${n} in Picnic` : 'Zet in Picnic' }
+  const aantal = h('b', { 'aria-live': 'polite' }), zet = m => { n = Math.min(Math.max(m, 1), 50); aantal.textContent = n === 1 ? '1 persoon' : `${n} personen`; regel.forEach((r, i) => { r.textContent = schaal(x.nodig[i].tekst, deel()) }) }
   k.onclick = async () => { if (await doe('picnic', { producten: x.nodig.filter((_, i) => hok[i].checked).map(g => g.product) }, 'Het gaat in de wagen. Kijk zo even of het klopt.')) dicht() }
-  blad(x.foto && h('img.receptfoto', { src: met('/api/recept/foto?id=' + x.id), alt: '' }), h('h2', {}, x.naam), h('p.stil', {}, [x.tijd, x.personen && `voor ${x.personen}`].filter(Boolean).join(', ')),
-    x.nodig.length ? [h('h3', {}, 'Nodig'), h('p.stil', { style: { fontSize: '14px' } }, 'Vink aan wat je niet in huis hebt.'), x.nodig.map((g, i) => h('label.nodig', {}, hok[i], h('span', {}, g.tekst))), h('div.knoppen', {}, k)] : null,
+  blad(x.foto && h('img.receptfoto', { src: receptFoto(x), alt: '' }), h('h2', {}, x.naam), x.tijd && h('p.stil', {}, x.tijd),
+    basis ? h('div.teller', {}, h('button', { 'aria-label': 'Minder personen', onclick: () => zet(n - 1) }, '−'), aantal, h('button', { 'aria-label': 'Meer personen', onclick: () => zet(n + 1) }, '+')) : null,
+    h('div.knoppen', {}, h('button.knop.licht', { onclick: () => bewerkBlad(x, n, deel()) }, '✏️ Bewerk'), fotoKnop(x, () => receptBlad(slug, n))),
+    x.nodig.length ? [h('h3', {}, 'Nodig'), h('p.stil', { style: { fontSize: '14px' } }, 'Vink aan wat je niet in huis hebt.'), x.nodig.map((g, i) => h('label.nodig', {}, hok[i], regel[i])), h('div.knoppen', {}, k)] : null,
     x.stappen.length ? [h('h3', {}, 'Zo maak je het'), h('ol.stappen', {}, x.stappen.map(s => h('li', {}, s)))] : null,
     h('div.knoppen', {}, x.link && h('a.knop.licht', { href: x.link, target: '_blank', rel: 'noreferrer' }, 'Bekijk de site'), h('button.knop.licht', { onclick: dicht }, 'Sluit')))
-  hok.forEach(c => c.addEventListener('change', tel)); laag.firstChild.scrollTop = 0
+  if (basis) zet(n); hok.forEach(c => c.addEventListener('change', tel)); laag.firstChild.scrollTop = 0
+}
+const leeg = link => ({ slug: '', naam: '', tijd: '', personen: 0, link, nodig: [], stappen: [] })
+/** Haalt uit gekopieerde tekst de ingrediënten en stappen. Je kijkt het daarna zelf na. */
+function ontleed(t) {
+  const r = t.split('\n').map(s => s.replace(/^[\s•▢☐*·-]+(?=\S)/, '').replace(/\s+/g, ' ').trim()).filter(Boolean), zoek = (re, van = 0) => r.findIndex((s, i) => i >= van && s.length < 45 && re.test(s))
+  const a = zoek(/^(ingredi[eë]nten|ingredients|dit heb je nodig|benodigdheden|nodig)\b/i), b = zoek(/^(bereiding|bereidingswijze|aan de slag|zo maak je|instructies|werkwijze|instructions|directions|method|preparation)/i, a + 1), c = b < 0 ? -1 : zoek(/^(voedingswaarden?|voeding|nutrition|tips?|variatietip|combinatietip|bewaartip|reacties|beoordelingen|comments|notes|ook lekker|meer recepten|dit vind je)\b/i, b + 1)
+  const maat = new RegExp(`^${GETAL}\\s*(gram|gr|g|kg|ml|cl|dl|l|liter|el|tl|eetlepels?|theelepels?|stuks?|teen|teentjes?|blik(je)?s?|zak(je)?s?|pak(je)?s?|bos(je)?s?|takjes?|snuf(je)?)?$`, 'i'), ruis = /^(\d+\s*(personen|pers\.?|porties|servings?)|personen|min(der)?|plus|meer|[-+]|voeg .*toe.*|zet .*lijst.*|alles selecteren|bestel.*|bekijk.*|aanbieding|bonus)$/i
+  const nodig = []; let los = ''; for (const s of a < 0 ? [] : r.slice(a + 1, b < 0 ? undefined : b)) { if (ruis.test(s)) continue; if (maat.test(s)) { los = s; continue } nodig.push(los ? `${los} ${s}` : s); los = '' }
+  const stappen = b < 0 ? [] : r.slice(b + 1, c < 0 ? undefined : c).filter(s => !/^(stap\s*)?\d+\.?$/i.test(s) && s.length > 3).map(s => s.replace(/^(stap\s*)?\d+[.):]\s*/i, ''))
+  const p = t.match(/(\d+)\s*(personen|pers\b|porties|servings)/i), m = t.match(/(\d+)\s*(min\b|minuten|minutes)/i)
+  return { naam: a > 0 ? r.slice(0, a).find(s => s.length > 5 && s.length < 90 && !/\d+\s*(min|pers|kcal|uur)|^(home|recepten|menu|inloggen|zoeken|allerhande)/i.test(s)) || '' : '', nodig: nodig.slice(0, 60), stappen: stappen.slice(0, 40), personen: p?.[1] || '', tijd: m ? `${m[1]} minuten` : '' }
+}
+function bewerkBlad(x, n, deel) {
+  const veld = (id, naam, e, uitleg) => { e.id = id; return [h('label', { for: id }, naam), uitleg && h('p.stil', { style: { fontSize: '14px', margin: '0 0 6px' } }, uitleg), e] }
+  const nodig = x.nodig.map(g => schaal(g.tekst, deel)), hoog = (l, breed) => Math.min(Math.max(l.reduce((s, t) => s + Math.ceil((t.length + 1) / breed), 1), 4), 16)
+  const naam = h('input', { type: 'text', maxlength: '150' }), pers = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '50' }), tijd = h('input', { type: 'text', maxlength: '60', placeholder: 'Bijvoorbeeld 30 minuten' })
+  const ing = h('textarea', { rows: String(hoog(nodig, 34)) }), stap = h('textarea', { rows: String(hoog(x.stappen.flatMap(s => [s, '']), 34)) }), k = h('button.knop', { type: 'submit' }, 'Bewaar')
+  naam.value = x.naam; pers.value = n || ''; tijd.value = x.tijd; ing.value = nodig.join('\n'); stap.value = x.stappen.map(s => s.replace(/\n\s*\n/g, '\n')).join('\n\n')
+  const eerst = [ing.value, stap.value], nieuw = !x.slug, plak = nieuw && h('textarea', { rows: '3', placeholder: 'Plak hier alles tegelijk', oninput: () => { const o = ontleed(plak.value); if (!o.nodig.length && !o.stappen.length) return; naam.value ||= o.naam; pers.value ||= o.personen; tijd.value ||= o.tijd; ing.value = o.nodig.join('\n'); stap.value = o.stappen.join('\n\n'); for (const [v, l] of [[ing, o.nodig], [stap, o.stappen.flatMap(s => [s, ''])]]) v.rows = hoog(l, 34); meld('Ingevuld. Kijk even of het klopt.') } })
+  blad(h('form', { onsubmit: async e => {
+    e.preventDefault(); k.disabled = true
+    const b = { slug: x.slug, naam: naam.value, personen: Number(pers.value) || 0, tijd: tijd.value, link: nieuw ? x.link : undefined }
+    if (deel !== 1 || ing.value !== eerst[0]) b.nodig = ing.value.split('\n')
+    if (stap.value !== eerst[1]) b.stappen = stap.value.split(/\n\s*\n/)
+    try { const r = await vraag('/api/recept/bewaar', b); meld('Bewaard.'); haalRecepten(); receptBlad(r.slug) } catch (y) { k.disabled = false; meld(y.message) }
+  } }, h('h2', {}, nieuw ? 'Nieuw recept' : 'Recept bewerken'), nieuw && veld('rx', 'Tekst van de pagina', plak, 'Open het recept, houd de tekst ingedrukt, kies Selecteer alles en Kopieer. Ik verdeel het over de vakken hieronder.'), nieuw && x.link && h('p', {}, h('a', { href: x.link, target: '_blank', rel: 'noreferrer' }, 'Open het recept')), veld('rn', 'Titel', naam), veld('rp', 'Personen', pers), veld('rt', 'Tijd', tijd), veld('ri', 'Ingrediënten', ing, 'Elk ingrediënt op een eigen regel.'), veld('rs', 'Zo maak je het', stap, 'Laat een lege regel tussen de stappen.'),
+  h('div.knoppen', {}, k, h('button.knop.licht', { type: 'button', onclick: () => nieuw ? dicht() : receptBlad(x.slug, n) }, 'Annuleer'))))
+  document.activeElement?.blur(); laag.firstChild.scrollTop = 0
 }
 
 // Uitjes
 function uitjes() {
   const open = d.uitjes.filter(u => !u.geweest), was = d.uitjes.filter(u => u.geweest)
-  const rij = u => { const c = Object.values(u.cijfers || {}); return h('button.rij', { onclick: () => uitjeBlad(u) }, h('span.icoon', { 'aria-hidden': 'true' }, u.soort === 'Eten' ? '🍽️' : u.soort === 'Reis' ? '🧳' : u.soort === 'Cultuur' ? '🏛️' : '📍'), h('div.tekst', {}, h('b', {}, u.naam), h('span.stil', {}, u.geweest ? `Geweest op ${nl({ day: 'numeric', month: 'long' }, u.geweest)}` : u.notitie || u.adres || u.soort)), c.length ? h('b', {}, (c.reduce((a, b) => a + b, 0) / c.length).toFixed(1).replace('.', ',')) : null) }
+  const rij = u => { const c = Object.values(u.cijfers || {}); return h('button.rij', { onclick: () => uitjeBlad(u) }, h('span.icoon', { 'aria-hidden': 'true' }, u.emoji || (u.soort === 'Eten' ? '🍽️' : u.soort === 'Reis' ? '🧳' : u.soort === 'Cultuur' ? '🏛️' : '📍')), h('div.tekst', {}, h('b', {}, u.naam), h('span.stil', {}, u.geweest ? `Geweest op ${nl({ day: 'numeric', month: 'long' }, u.geweest)}` : u.notitie || u.adres || u.soort)), c.length ? h('b', {}, (c.reduce((a, b) => a + b, 0) / c.length).toFixed(1).replace('.', ',')) : null) }
   return [
     kaart('Verras ons', verras ? h('div', {}, h('h3', { style: { fontSize: '21px' } }, verras.titel), h('p', { style: { margin: '7px 0' } }, verras.tekst), h('p.stil', {}, `${wanneer(verras.op)}${verras.weer ? `, ${verras.weer.max} graden en ${verras.weer.regen}% kans op regen` : ''}. ${verras.tip}`)) : h('p.stil', {}, 'Kiest een dagje uit dat past bij het weer en jullie vrije dagen. Tegenspraak is mogelijk maar zinloos.'),
       h('div.knoppen', {}, h('button.knop', { onclick: async () => { try { verras = await vraag('/api/verras'); teken() } catch (e) { meld(e.message) } } }, verras ? 'Iets anders' : 'Verras ons'), verras && h('button.knop.licht', { onclick: () => doe('aftellen', { titel: verras.titel, op: verras.op, icoon: '🎒' }, 'Afgesproken. Het aftellen loopt.') }, 'Doen we'))),
     kaart('Willen we nog doen', !open.length && h('p.stil', {}, 'Nog leeg. Iemand moet de eerste zijn.'), open.map(rij), h('div.knoppen', {}, h('button.knop.licht', { onclick: () => uitjeForm({}) }, 'Voeg een activiteit toe'))),
     was.length ? kaart('Geweest', was.map(rij)) : null]
 }
-const uitjeForm = u => formulier(u.id ? 'Activiteit aanpassen' : 'Nieuwe activiteit', [['naam', 'Hoe heet het?'], ['soort', 'Wat is het?', ['Eten', 'Uitje', 'Cultuur', 'Reis']], ['adres', 'Waar is het? (mag leeg)'], ['link', 'Link (mag leeg)', 'url'], ['notitie', 'Waarom willen jullie erheen? (mag leeg)', 'textarea'], ['binnen', 'Ook leuk als het regent', 'checkbox']], 'uitje', u, 'Staat erop.', u.id && (() => doe('uitjeweg', { id: u.id })))
+const uitjeForm = u => formulier(u.id ? 'Activiteit aanpassen' : 'Nieuwe activiteit', [['naam', 'Hoe heet het?'], ['emoji', 'Emoji (leeg is vanzelf)', 'emoji'], ['soort', 'Wat is het?', ['Eten', 'Uitje', 'Cultuur', 'Reis']], ['adres', 'Waar is het? (mag leeg)'], ['link', 'Link (mag leeg)', 'url'], ['notitie', 'Waarom willen jullie erheen? (mag leeg)', 'textarea'], ['binnen', 'Ook leuk als het regent', 'checkbox']], 'uitje', u, 'Staat erop.', u.id && (() => doe('uitjeweg', { id: u.id })))
 const uitjeBlad = u => blad(h('h2', {}, u.naam), u.adres && h('p', {}, u.adres), u.notitie && h('p.stil', { style: { marginTop: '8px' } }, u.notitie),
   h('div.knoppen', {}, u.link && h('a.knop.licht', { href: u.link, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, 'Open de site'), h('a.knop.licht', { href: `https://maps.apple.com/?q=${encodeURIComponent(u.adres || u.naam)}`, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, 'Op de kaart')),
   !tablet && [h('label', {}, 'Jouw cijfer'), h('div.chips', {}, [4, 5, 6, 7, 8, 9, 10].map(n => h('button', { 'aria-pressed': String(u.cijfers?.[d.wie] === n), onclick: () => { dicht(); doe('cijfer', { id: u.id, cijfer: n }, n > 7 ? 'Die gaan we onthouden.' : 'Streng, maar eerlijk.') } }, n))), h('div.knoppen', {}, h('button.knop.licht', { onclick: () => uitjeForm(u) }, 'Pas aan'), h('button.knop.licht', { onclick: dicht }, 'Sluit'))])
@@ -235,7 +292,7 @@ function dicht() { laag.hidden = true; laag.replaceChildren() }
 laag.addEventListener('click', e => { if (e.target === laag) dicht() }); addEventListener('keydown', e => { if (e.key === 'Escape') dicht() })
 function formulier(titel, velden, actie, begin, zeg, verwijder, om = v => v) {
   const inv = {}, f = h('form', { onsubmit: async e => { e.preventDefault(); const v = { ...begin }; for (const [k, i] of Object.entries(inv)) v[k] = i.type === 'checkbox' ? i.checked : i.value; const r = await doe(actie, om(v), zeg); if (r) dicht() } }, h('h2', {}, titel),
-    velden.map(([k, t, soort]) => { const w = begin[k] ?? ''; const i = Array.isArray(soort) ? h('select', { id: 'v' + k }, soort.map(o => h('option', { selected: o === w }, o))) : soort === 'textarea' ? h('textarea', { id: 'v' + k, rows: k === 'opties' ? '7' : '3' }, w) : h('input', { id: 'v' + k, type: soort || 'text', inputmode: soort === 'number' ? 'numeric' : null }); if (soort === 'checkbox') i.checked = !!w; else if (!Array.isArray(soort) && soort !== 'textarea') i.value = w; inv[k] = i; return soort === 'checkbox' ? h('label.vink', {}, i, t) : [h('label', { for: 'v' + k }, t), i] }),
+    velden.map(([k, t, soort]) => { const w = begin[k] ?? ''; const i = Array.isArray(soort) ? h('select', { id: 'v' + k }, soort.map(o => h('option', { selected: o === w }, o))) : soort === 'textarea' ? h('textarea', { id: 'v' + k, rows: k === 'opties' ? '7' : '3' }, w) : h('input', { id: 'v' + k, type: soort || 'text', inputmode: soort === 'number' ? 'numeric' : null }); if (soort === 'emoji') { i.type = 'text'; i.value = w; inv[k] = i; const kies = () => rij.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.textContent === i.value))), rij = h('div.chips.emojis', {}, ['🍣', '🍕', '🍷', '☕', '🎡', '🎢', '🐾', '🌳', '🏖️', '🚲', '🎭', '🎵', '🖼️', '🏰', '🛍️', '🧶', '✈️', '🗾'].map(o => h('button', { type: 'button', onclick: () => { i.value = i.value === o ? '' : o; kies() } }, o))); i.placeholder = 'Of kies er een van je toetsenbord'; i.oninput = kies; kies(); return [h('label', { for: 'v' + k }, t), rij, i] } if (soort === 'checkbox') i.checked = !!w; else if (!Array.isArray(soort) && soort !== 'textarea') i.value = w; inv[k] = i; return soort === 'checkbox' ? h('label.vink', {}, i, t) : [h('label', { for: 'v' + k }, t), i] }),
     h('div.knoppen', {}, h('button.knop', { type: 'submit' }, 'Bewaar'), h('button.knop.licht', { type: 'button', onclick: dicht }, 'Annuleer')), verwijder && h('div.knoppen', {}, h('button.knop.licht.laat', { type: 'button', onclick: () => { if (confirm('Echt weg?')) { dicht(); verwijder() } } }, 'Verwijder')))
   blad(f)
 }

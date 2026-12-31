@@ -266,6 +266,7 @@ const kaal = t => String(t || '').toLowerCase().replace(/^https?:\/\/(www\.)?|[?
 const EENHEID = "gram|gr|g|kilo|kg|ml|milliliter|cl|dl|deciliter|liter|l|el|eetlepels?|tl|theelepels?|stuks?|teentjes?|tenen|teen|snuf(?:je)?s?|blik(?:je)?s?|zak(?:je)?s?|pak(?:je)?s?|bos(?:je)?s?|takjes?|plak(?:ken|jes?)?|handvol|scheut(?:je)?|flinke|potjes?|pot|kopjes?|cups?|tbsp|tsp|oz|tablespoons?|teaspoons?|ounces?|pounds?|lbs?|cloves?|pinch(?:es)?|cans?|bakjes?|bak|kuipjes?|krop(?:pen)?|stengels?|blaadjes|cm|grote|groot|kleine|klein|verse|vers|fijngesneden|gesneden|gehakte|gesnipperde?|geraspte?|geperste?|halve|rijpe|middelgrote|biologische|optioneel|naar smaak|ongeveer|ca\\.?"
 /// Waar je in de winkel op zoekt: het product zonder hoeveelheid en bereiding.
 function zoekwoord(regel) { const t = ' ' + String(regel).replace(/\([^)]*\)/g, ' ').split(',')[0] + ' ', uit = t.replace(/\d+([.,/]\d+)?|[½¼¾⅓⅔⅛]|(?<=\s)-(?=\s)/g, ' ').replace(/\s+/g, '  ').replace(new RegExp(`(?<=\\s)(?:${EENHEID})\\.?(?=\\s)`, 'gi'), ' ').replace(/\s+/g, ' ').trim(); return uit || regel }
+const GOED = t => /^[\p{L}\p{N}_-]{1,200}$/u.test(String(t || '')), regelVan = g => tekst([g.display, g.originalText, g.note].find(v => v?.trim()) || g.food?.name || '', 300)
 async function recepten(req, res, p, u, w, buiten) {
   if (p === '/api/koppel' && req.method === 'POST') {
     if (w !== 'm' || buiten) return stuur(res, 404, { fout: 'Onbekend.' })
@@ -278,14 +279,47 @@ async function recepten(req, res, p, u, w, buiten) {
   if (!inst.mealie?.sleutel) return stuur(res, 200, { gekoppeld: false, zelf: w === 'm' && !buiten, recepten: [] })
   try {
     const lijst = async () => { const r = await mealie('/recipes?page=1&perPage=200&orderBy=created_at&orderDirection=desc'); if (!r.ok) throw Error(r.status === 401 ? 'De sleutel van Mealie werkt niet meer.' : 'Mealie doet het even niet.'); return (await r.json()).items }
-    if (p === '/api/recepten') return stuur(res, 200, { gekoppeld: true, recepten: (await lijst()).map(x => ({ id: x.id, naam: x.name, slug: x.slug, tijd: x.totalTime || '', personen: x.recipeServings || 0, foto: !!x.image })) })
+    if (p === '/api/recepten') return stuur(res, 200, { gekoppeld: true, recepten: (await lijst()).map(x => ({ id: x.id, naam: x.name, slug: x.slug, tijd: x.totalTime || '', personen: x.recipeServings || 0, foto: String(x.image || '') })) })
     if (p === '/api/recept/foto') {
       const i = u.searchParams.get('id') || ''; if (!/^[0-9a-f-]{36}$/.test(i)) return stuur(res, 404, {})
       const r = await mealie(`/media/recipes/${i}/images/min-original.webp`); if (!r.ok) return stuur(res, 404, {})
       res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=86400' }); return res.end(Buffer.from(await r.arrayBuffer()))
     }
-    const vol = async slug => { const r = await mealie('/recipes/' + encodeURIComponent(slug)); if (!r.ok) return null; const x = await r.json(); return { id: x.id, slug: x.slug, naam: x.name, tijd: x.totalTime || '', personen: x.recipeServings || 0, foto: !!x.image, link: link(x.orgURL), nodig: (x.recipeIngredient || []).map(g => { const t = [g.display, g.originalText, g.note].find(v => v?.trim()) || g.food?.name || ''; return t && { tekst: t, product: g.food?.name || zoekwoord(t) } }).filter(Boolean), stappen: (x.recipeInstructions || []).map(s => s.text).filter(Boolean) } }
-    if (p === '/api/recept' && req.method !== 'POST') { const slug = u.searchParams.get('naam') || '', x = /^[\p{L}\p{N}_-]{1,200}$/u.test(slug) && await vol(slug); return x ? stuur(res, 200, x) : stuur(res, 404, { fout: 'Dit recept is er niet meer.' }) }
+    const vol = async slug => { const r = await mealie('/recipes/' + encodeURIComponent(slug)); if (!r.ok) return null; const x = await r.json(); return { id: x.id, slug: x.slug, naam: x.name, tijd: x.totalTime || '', personen: x.recipeServings || 0, foto: String(x.image || ''), link: link(x.orgURL), nodig: (x.recipeIngredient || []).map(g => { const t = regelVan(g); return t && { tekst: t, product: g.food?.name || zoekwoord(t) } }).filter(Boolean), stappen: (x.recipeInstructions || []).map(s => s.text).filter(Boolean) } }
+    if (p === '/api/recept' && req.method !== 'POST') { const slug = u.searchParams.get('naam') || '', x = GOED(slug) && await vol(slug); return x ? stuur(res, 200, x) : stuur(res, 404, { fout: 'Dit recept is er niet meer.' }) }
+    // Bewerken: wat niet veranderd is, blijft precies zoals Mealie het had.
+    if (p === '/api/recept/bewaar' && req.method === 'POST') {
+      const b = await lees(req), naam_ = tekst(b.naam, 150), regels = (v, max) => (Array.isArray(v) ? v : []).slice(0, 100).map(t => tekst(t, max)).filter(Boolean)
+      if (!naam_) return stuur(res, 400, { fout: 'Geef het recept een naam.' })
+      const nieuw = !b.slug
+      if (nieuw) {
+        if (!mag('recept' + w, 20, 36e5)) return stuur(res, 429, { fout: 'Dat zijn er veel in een uur. Eerst maar eens koken.' })
+        const m = await mealie('/recipes', { method: 'POST', body: JSON.stringify({ name: naam_ }) }); if (!m.ok) return stuur(res, 400, { fout: 'Mealie wil dit recept niet maken.' }); b.slug = await m.json()
+      }
+      if (!GOED(b.slug)) return stuur(res, 404, { fout: 'Dit recept is er niet meer.' })
+      const o = await mealie('/recipes/' + encodeURIComponent(b.slug)); if (!o.ok) return stuur(res, 404, { fout: 'Dit recept is er niet meer.' })
+      const oud = await o.json(), pak = (lijst, van) => { const over = [...(lijst || [])]; return t => { const i = over.findIndex(x => van(x) === t); return i < 0 ? null : over.splice(i, 1)[0] } }
+      const g = pak(oud.recipeIngredient, regelVan), st = pak(oud.recipeInstructions, x => tekst(x.text, 4000)), body = { name: naam_ }
+      if (b.nodig) body.recipeIngredient = regels(b.nodig, 300).map(t => g(t) || { note: t, quantity: 0 })
+      if (b.stappen) body.recipeInstructions = regels(b.stappen, 4000).map(t => st(t) || { text: t })
+      if (b.personen !== undefined) body.recipeServings = Math.min(Math.max(Math.round(Number(b.personen)) || 0, 0), 50)
+      if (nieuw) { body.orgURL = link(b.link); body.recipeIngredient ||= []; body.recipeInstructions ||= [] }
+      if (typeof b.tijd === 'string') body.totalTime = tekst(b.tijd, 60)
+      const r = await mealie('/recipes/' + encodeURIComponent(b.slug), { method: 'PATCH', body: JSON.stringify(body) })
+      if (!r.ok && nieuw) await mealie('/recipes/' + encodeURIComponent(b.slug), { method: 'DELETE' })
+      else if (r.ok && nieuw) { stand.daden.push({ op: nu(), tekst: `een recept erbij gezet door ${naam(w)}` }); bewaar() }
+      if (!r.ok) return stuur(res, 400, { fout: 'Mealie wil dit niet bewaren. Bestaat er al een recept met deze naam?' })
+      return stuur(res, 200, { slug: (await r.json()).slug })
+    }
+    if (p === '/api/recept/nieuwefoto' && req.method === 'POST') {
+      const slug = u.searchParams.get('naam') || '', stukken = []; let n = 0; if (!GOED(slug)) return stuur(res, 404, { fout: 'Dit recept is er niet meer.' })
+      for await (const c of req) { n += c.length; if (n > 8e6) { stuur(res, 413, { fout: 'Deze foto is te groot.' }); req.destroy(); return } stukken.push(c) }
+      const foto = Buffer.concat(stukken); if (foto[0] !== 0xff || foto[1] !== 0xd8) return stuur(res, 400, { fout: 'Dit is geen foto die ik kan lezen.' })
+      if (!mag('foto' + w, 30, 36e5)) return stuur(res, 429, { fout: 'Dat zijn er veel in een uur. Wacht even.' })
+      const f = new FormData(); f.append('extension', 'jpg'); f.append('image', new Blob([foto], { type: 'image/jpeg' }), 'recept.jpg')
+      const r = await fetch(`${MEALIE()}/api/recipes/${encodeURIComponent(slug)}/image`, { method: 'PUT', headers: { Authorization: 'Bearer ' + inst.mealie.sleutel }, body: f, signal: AbortSignal.timeout(60000) })
+      return r.ok ? stuur(res, 200, { ok: true }) : stuur(res, 400, { fout: 'Mealie wil deze foto niet.' })
+    }
     if (p === '/api/recept') {
       // Uit gedeelde tekst de link vissen. Alleen echte websites, niets in huis.
       const url = String((await lees(req)).link || '').match(/https?:\/\/[^\s<>"]+/i)?.[0]?.slice(0, 600); let host; try { host = new URL(url).hostname } catch { return stuur(res, 400, { fout: 'Plak hier de link van een recept, die begint met https.' }) }
@@ -293,7 +327,7 @@ async function recepten(req, res, p, u, w, buiten) {
       if (!mag('recept' + w, 20, 36e5)) return stuur(res, 429, { fout: 'Dat zijn er veel in een uur. Eerst maar eens koken.' })
       const al = (await lijst()).find(x => kaal(x.orgURL) === kaal(url)); if (al) return stuur(res, 200, { slug: al.slug, al: true })
       const r = await mealie('/recipes/create/url', { method: 'POST', body: JSON.stringify({ url }) })
-      if (!r.ok) return stuur(res, 400, { fout: /(^|\.)(ah|jumbo)\.nl$/.test(host) ? 'Deze supermarkt laat onze server niet binnen. Stuur de link naar ' + naam('m') + ', dan zet die hem erin.' : 'Op deze pagina is geen recept gevonden.' })
+      if (!r.ok) return stuur(res, 400, { plakken: true, link: url, fout: /(^|\.)ah\.nl$/.test(host) ? 'Albert Heijn laat onze server niet binnen. Plak de tekst van de pagina.' : 'Hier kan ik geen recept uit halen. Plak de tekst van de pagina.' })
       const slug = await r.json(); stand.daden.push({ op: nu(), tekst: `een recept erbij gezet door ${naam(w)}` }); bewaar(); return stuur(res, 200, { slug })
     }
   } catch (e) { return stuur(res, 503, { fout: /Mealie/.test(e.message) ? e.message : 'Mealie geeft geen antwoord.' }) }
@@ -474,6 +508,8 @@ function reis(w) {
 const tekst = (v, n = 200) => typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, n) : ''
 const link = v => { const t = tekst(v, 600); return /^https?:\/\//i.test(t) ? t : '' }
 const isDag = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))
+/// Precies één emoji, anders niets.
+const emoji = v => { const e = [...new Intl.Segmenter('nl').segment(tekst(v, 40))][0]?.segment || ''; return /\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|\u20e3/u.test(e) ? e : '' }
 const acties = {
   klaar: (b, w) => klaar(tekst(b.klus, 40), ['m', 'a'].includes(b.wie) ? b.wie : w === 'tablet' ? 'm' : w),
   ongedaan: b => { stand.gedaan = stand.gedaan.filter(g => g.id !== b.id) },
@@ -493,7 +529,7 @@ const acties = {
   terugswipe: (b, w) => { const s = stand.swipes[b.film]; if (s) delete s[w]; stand.matches = stand.matches.filter(m => m.id !== b.film) },
   gezien: b => { stand.matches = stand.matches.filter(m => m.id !== b.film) },
   uitje: (b, w) => {
-    const u = { id: tekst(b.id, 40) || id(), naam: tekst(b.naam, 80), link: link(b.link), adres: tekst(b.adres, 200), notitie: tekst(b.notitie, 500), soort: tekst(b.soort, 30) || 'Uitje', binnen: typeof b.binnen === 'boolean' ? b.binnen : undefined, geweest: isDag(b.geweest) ? b.geweest : null, door: w, op: nu(), cijfers: {}, plek: b.plek && Number.isFinite(b.plek.lat) && Number.isFinite(b.plek.lon) ? { lat: b.plek.lat, lon: b.plek.lon } : null }
+    const u = { id: tekst(b.id, 40) || id(), emoji: emoji(b.emoji), naam: tekst(b.naam, 80), link: link(b.link), adres: tekst(b.adres, 200), notitie: tekst(b.notitie, 500), soort: tekst(b.soort, 30) || 'Uitje', binnen: typeof b.binnen === 'boolean' ? b.binnen : undefined, geweest: isDag(b.geweest) ? b.geweest : null, door: w, op: nu(), cijfers: {}, plek: b.plek && Number.isFinite(b.plek.lat) && Number.isFinite(b.plek.lon) ? { lat: b.plek.lat, lon: b.plek.lon } : null }
     if (!u.naam) return false
     const i = stand.uitjes.findIndex(x => x.id === u.id); if (i < 0) stand.uitjes.unshift(u); else stand.uitjes[i] = { ...stand.uitjes[i], ...u, door: stand.uitjes[i].door, op: stand.uitjes[i].op, cijfers: stand.uitjes[i].cijfers, plek: u.plek || stand.uitjes[i].plek }
   },
@@ -590,7 +626,7 @@ const afhandelen = buiten => async (req, res) => {
     if (p.startsWith('/api/')) {
       if (!w) return stuur(res, 401, { fout: 'Log eerst in.' })
       if ((p === '/api/label/voorbeeld' || p === '/api/label/print') && req.method === 'POST') return await label(req, res, p, u, w)
-      if (['/api/recepten', '/api/recept', '/api/recept/foto', '/api/koppel'].includes(p)) return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : await recepten(req, res, p, u, w, buiten)
+      if (['/api/recepten', '/api/recept', '/api/recept/foto', '/api/recept/nieuwefoto', '/api/recept/bewaar', '/api/koppel'].includes(p)) return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : await recepten(req, res, p, u, w, buiten)
       if (p === '/api/alles') { if (u.searchParams.has('vers') || !huis) vraagHuis(); await laadFilms(); return stuur(res, 200, alles(w)) }
       if (p === '/api/live') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write('retry: 4000\n\n'); luisteraars.add(res); const slag = setInterval(() => res.write(': \n\n'), 25000); req.on('close', () => { luisteraars.delete(res); clearInterval(slag) }); return }
       if (p === '/api/product') { const c = u.searchParams.get('code') || ''; return /^\d{6,14}$/.test(c) ? stuur(res, 200, await product(c)) : stuur(res, 400, { fout: 'Dit is geen streepjescode van een product.' }) }
