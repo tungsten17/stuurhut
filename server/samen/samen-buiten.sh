@@ -19,7 +19,7 @@ maken)
   docker rm -f cloudflared-inloggen >/dev/null 2>&1 || true
   # Deze sleutel mag het hele domein aanpassen en is hierna niet meer nodig.
   rm -f "$M/cert.pem"
-  php -r '$_SERVER["DOCUMENT_ROOT"]="/usr/local/emhttp"; require_once "/usr/local/emhttp/plugins/dynamix.docker.manager/include/DockerClient.php"; require_once "/usr/local/emhttp/plugins/dynamix.docker.manager/include/Helpers.php"; [$c]=xmlToCommand("/boot/config/plugins/dockerMan/templates-user/my-cloudflared-samen.xml",false); echo $c;' | sed 's#docker create#docker run -d#' > /tmp/cfs; docker rm -f cloudflared-samen >/dev/null 2>&1 || true; bash /tmp/cfs; rm -f /tmp/cfs
+  php /boot/config/plugins/homehub/startcommando.php /boot/config/plugins/dockerMan/templates-user/my-cloudflared-samen.xml | sed 's#docker create#docker run -d#' > /tmp/cfs; grep -q 'docker run' /tmp/cfs || { echo 'Startcommando mislukt'; exit 1; }; docker rm -f cloudflared-samen >/dev/null 2>&1 || true; bash /tmp/cfs; rm -f /tmp/cfs
   grep -qx cloudflared-samen /var/lib/docker/unraid-autostart || echo cloudflared-samen >> /var/lib/docker/unraid-autostart
   sleep 6; docker logs --tail 5 cloudflared-samen 2>&1;;
 *) sed -n 2,5p "$0";;
