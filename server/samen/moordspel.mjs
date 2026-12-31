@@ -1,8 +1,9 @@
 // Zelfbedachte zaken. Elke ronde krijgt iedere speler eigen aanwijzingen; samen kom je eruit.
-// muziek: een van de stukken in geluid/. geluiden: een geluidje van de Echo bij de start en bij ronde twee en drie.
+// De rest (verhoren, wendingen, muziek) staat in moordextra.mjs.
+import { extra } from './moordextra.mjs'
 export const zaken = [
   {
-    id: 'vuurtoren', muziek: 'storm', geluiden: ['halloween_wind', 'halloween_footsteps', 'amzn_sfx_church_bell_1x_02'], titel: 'Het licht ging uit',
+    id: 'vuurtoren', titel: 'Het licht ging uit',
     intro: 'Eiland Schorrel, een stormachtige avond. Om tien over negen gaat het licht van de vuurtoren uit. Als het weer aanspringt, ligt vuurtorenwachter Barend Kolk onderaan de trap. Zijn sleutelbos is weg. Vijf mensen waren op het eiland. De boot vaart pas morgen weer.',
     verdachten: [
       { id: 'mina', naam: 'Mina Kolk', wie: 'De zus van Barend, eigenaar van het pension', icoon: '🧶' }, { id: 'rutger', naam: 'Rutger Staal', wie: 'Schipper van de veerboot', icoon: '⚓️' }, { id: 'eva', naam: 'Eva Winter', wie: 'Vogelonderzoeker', icoon: '🔭' },
@@ -15,7 +16,7 @@ export const zaken = [
     oplossing: 'Schipper Rutger Staal smokkelde sigaretten met zijn veerboot. Barend zag het vanuit de toren en wilde naar de douane. Rutger draaide het licht uit, gaf hem een duw en gooide de sleutels in de haven. Maar hij vergat zijn natte jas.',
   },
   {
-    id: 'taart', muziek: 'doosje', geluiden: ['amzn_sfx_doorbell_01', 'clock_01', 'horror_10'], titel: 'De laatste taart van mevrouw Appelman',
+    id: 'taart', titel: 'De laatste taart van mevrouw Appelman',
     intro: 'Bakkerij Appelman bestaat vandaag honderd jaar. Om drie uur zou mevrouw Appelman haar geheime recept onthullen. Om vijf voor drie ligt ze in de koelcel, naast een aangesneden taart. Het recept is verdwenen. De deur van de winkel zat op slot. De dader is dus nog binnen.',
     verdachten: [
       { id: 'floor', naam: 'Floor Appelman', wie: 'De kleindochter die de zaak zou erven', icoon: '🧁' }, { id: 'gijs', naam: 'Gijs de Boer', wie: 'Al dertig jaar de meesterbakker', icoon: '🥖' }, { id: 'loretta', naam: 'Loretta Prins', wie: 'Bekend van het kookprogramma op tv', icoon: '📺' },
@@ -28,7 +29,7 @@ export const zaken = [
     oplossing: 'Loretta Prins had een nieuw recept nodig om haar programma te redden. Mevrouw Appelman bleef weigeren. Loretta sloot haar op in de koelcel, proefde of de taart het waard was en verstopte het recept in haar poederdoos. De lippenstift op de vork verraadde haar. Overigens leeft mevrouw Appelman nog. Ze is vooral boos over de taart.',
   },
   {
-    id: 'trein', muziek: 'trein', geluiden: ['halloween_wind', 'amzn_sfx_dog_med_bark_1x_02', 'clock_01'], titel: 'Moord in de stiltecoupé',
+    id: 'trein', titel: 'Moord in de stiltecoupé',
     intro: 'De nachttrein naar Wenen, ergens in de sneeuw. In coupé zeven wordt Victor Lans gevonden, handelaar in zeldzame postzegels. Zijn koffer is open. De duurste postzegel ter wereld is weg. En het ergste van alles: iemand heeft in de stiltecoupé gepraat.',
     verdachten: [
       { id: 'conducteur', naam: 'Otto Zwart', wie: 'De conducteur', icoon: '🎫' }, { id: 'gravin', naam: 'Gravin Isolde', wie: 'Reist met een hondje en zonder kaartje', icoon: '🐩' }, { id: 'dokter', naam: 'Dokter Vermeer', wie: 'Gepensioneerd chirurg', icoon: '🩺' },
@@ -41,7 +42,7 @@ export const zaken = [
     oplossing: 'Noor Bakker is de kleindochter van de man die ooit voor tien gulden werd opgelicht. Ze leende de loper en een schort, bracht Victor thee met een slaapmiddel en nam de postzegel terug. Het middel was te sterk. Ze praatte daarna hardop tegen de foto van haar opa. In de stiltecoupé nog wel.',
   },
   {
-    id: 'oudjaar', muziek: 'spannend', geluiden: ['clock_01', 'halloween_footsteps', 'amzn_sfx_church_bell_1x_02'], titel: 'Vijf voor twaalf',
+    id: 'oudjaar', titel: 'Vijf voor twaalf',
     intro: 'Oudejaarsavond in de villa van juwelier Ferdinand Goudsmit. Om vijf voor twaalf valt het licht uit. Iedereen telt gewoon af in het donker, want traditie is traditie. Als het licht weer aangaat, ligt Ferdinand in de wijnkelder. Het beroemde collier De Blauwe Ster is weg. En niemand heeft nog trek in oliebollen.',
     verdachten: [
       { id: 'beatrix', naam: 'Beatrix Goudsmit', wie: 'De vrouw van Ferdinand', icoon: '👑' }, { id: 'olaf', naam: 'Olaf Brandsma', wie: 'Zijn zakenpartner', icoon: '💼' }, { id: 'kiki', naam: 'DJ Kiki', wie: 'Draait de muziek', icoon: '🎧' },
@@ -54,7 +55,7 @@ export const zaken = [
     oplossing: 'Zakenpartner Olaf Brandsma verkocht stiekem de echte stenen en legde er glas voor in de plaats. Op twee januari zou de accountant erachter komen. Olaf deed het licht uit, volgde Ferdinand naar de kelder en pakte het laatste echte collier. Maar hij genoot van vuurwerk dat er niet was. Tante Truus had het overigens allang geroken.',
   },
   {
-    id: 'kasteel', muziek: 'spook', geluiden: ['holiday_halloween_ghost', 'halloween_wolf', 'halloween_crows'], titel: 'Het spook van Ravenstijn',
+    id: 'kasteel', titel: 'Het spook van Ravenstijn',
     intro: 'Kasteel Ravenstijn, drie uur in de nacht. Er rammelen kettingen en er klinkt een ijzige schreeuw. De volgende ochtend ligt baron Ravenstijn in de bibliotheek, onder een omgevallen harnas. Volgens de legende slaat het spook één keer in de honderd jaar toe. Volgens de verzekering bestaat het spook niet.',
     verdachten: [
       { id: 'clara', naam: 'Clara Muis', wie: 'De archivaris', icoon: '📜' }, { id: 'baltus', naam: 'Baltus', wie: 'De tuinman', icoon: '🌿' }, { id: 'isabel', naam: 'Isabel van Ravenstijn', wie: 'De dochter van de baron', icoon: '🏹' },
@@ -67,7 +68,7 @@ export const zaken = [
     oplossing: 'Meneer Pluim was zelf het spook. Met visdraad, lichtgevend poeder en een luidspreker maakte hij elk kasteel beroemd, en zichzelf erbij. De baron had hem door en wachtte hem op. Pluim knipte de ketting door en liet het harnas vallen. Zijn snor verraadde hem. Het echte spook van Ravenstijn is diep beledigd.',
   },
   {
-    id: 'museum', muziek: 'spannend', geluiden: ['halloween_footsteps', 'camera_01', 'amzn_sfx_scifi_alarm_01'], titel: 'De dame met de haring',
+    id: 'museum', titel: 'De dame met de haring',
     intro: 'In het Stadsmuseum hangt De dame met de haring, het beroemdste schilderij van het land. Morgen viert het museum feest. Maar vannacht om half twaalf ligt directeur Van Zuylen in zaal vier, precies onder het doek. Er is niets gestolen. Wel is het schilderij nat. En dat is gek, voor een werk van driehonderdvijftig jaar oud.',
     verdachten: [
       { id: 'tess', naam: 'Tess de Wit', wie: 'Restaurator van schilderijen', icoon: '🖌️' }, { id: 'harm', naam: 'Harm', wie: 'De nachtwaker', icoon: '🔦' }, { id: 'quist', naam: 'Professor Quist', wie: 'De grootste kenner van De dame', icoon: '🧐' },
@@ -80,7 +81,7 @@ export const zaken = [
     oplossing: 'De dame met de haring is nep. Professor Quist had dertig jaar geleden plechtig verklaard dat zij echt was, en het horloge over het hoofd gezien. De directeur ontdekte het en riep hem bij zich. Quist gaf hem een duw en probeerde het horloge snel weg te schilderen. Het was dus geen jus.',
   },
   {
-    id: 'kattencafe', muziek: 'doosje', geluiden: ['amzn_sfx_cat_meow_1x_01', 'boing_01', 'amzn_sfx_cat_meow_1x_01'], titel: 'Waar is Generaal Snor?',
+    id: 'kattencafe', titel: 'Waar is Generaal Snor?',
     intro: 'In kattencafé Het Negende Leven is niemand dood. Het is veel erger. Generaal Snor is verdwenen, de mooiste en dikste kater van het land. Om vier uur viel er een melkkan om. Iedereen keek die kant op. Behalve de dader. De andere katten weten precies wie het was, maar ze zeggen niets. Zo zijn katten.',
     verdachten: [
       { id: 'wilma', naam: 'Wilma', wie: 'Eigenaar van het café', icoon: '🐈' }, { id: 'dirk', naam: 'Dirk', wie: 'De dierenarts', icoon: '💉' }, { id: 'yara', naam: 'Yara', wie: 'Maakt de koffie', icoon: '☕️' },
@@ -93,7 +94,7 @@ export const zaken = [
     oplossing: 'Yara kon het niet aanzien dat Generaal Snor naar Hollywood moest. Ze trok met een touwtje de melkkan om, zette hem in een koffiezak en nam hem mee in de tram. Wilma was opgelucht en verscheurde het contract. De Generaal woont nu half bij Yara en half in het café. Hij vindt dat hij alles zelf heeft bedacht.',
   },
   {
-    id: 'camping', muziek: 'nacht', geluiden: ['amzn_sfx_rooster_crow_01', 'halloween_footsteps', 'horror_10'], titel: 'Bingo op camping De Dennen',
+    id: 'camping', titel: 'Bingo op camping De Dennen',
     intro: 'Camping De Dennen, een warme zomeravond. Het is de finale van de grote bingo. Hoofdprijs: een caravan met luifel. Om negen uur wacht iedereen op campingbaas Ton. Hij komt niet. Om half tien wordt hij gevonden naast het zwembad. In zijn vuist zit een bingoballetje geklemd: nummer drieëndertig.',
     verdachten: [
       { id: 'ria', naam: 'Ria', wie: 'Staat al dertig jaar op plek twaalf', icoon: '🎲' }, { id: 'koos', naam: 'Koos', wie: 'Kampioen barbecueën', icoon: '🍖' }, { id: 'linda', naam: 'Linda', wie: 'Van het animatieteam', icoon: '🎤' },
@@ -106,3 +107,4 @@ export const zaken = [
     oplossing: 'Ria maakte haar bingoballetjes zwaarder met visloodjes, zodat haar nummers altijd vielen. Ton woog ze na en ontdekte het bedrog. Bij het zwembad pakte hij haar balletje af, en zij gaf hem een duw. Ze keek die avond geen tv, want er was geen stroom. De caravan met luifel gaat naar Bas. Hij heeft eindelijk een dak.',
   },
 ]
+for (const z of zaken) Object.assign(z, extra[z.id])

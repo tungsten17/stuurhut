@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { zaken } from './moordspel.mjs'
+import { opdrachten, porren } from './moordextra.mjs'
 import { ideeen } from './ideeen.mjs'
 
 const MAP = process.env.DATA || '/data', POORT = Number(process.env.POORT || 8377), HIER = import.meta.dirname
@@ -465,36 +466,100 @@ async function kijkJellyfin() {
 
 // MARK: Moordspel
 
+/// De avond in stappen. Bij een ronde of verhoor staat welke het is.
+const STAPPEN = [['proloog'], ['ronde', 0], ['verhoor', 0], ['ronde', 1], ['wending'], ['verhoor', 1], ['ronde', 2], ['stemmen'], ['einde']]
+const hint = k => typeof k === 'string' ? k : k.tekst
+function deel(s, z) {
+  // Elke ronde krijgt iedereen eigen aanwijzingen; samen hebben jullie ze allemaal.
+  const hints = z.rondes[s.ronde].hints, geef = (p, tekst) => p.kaarten.push({ tekst, ronde: s.ronde })
+  if (s.spelers.length >= hints.length) s.spelers.forEach((p, i) => geef(p, hints[i % hints.length]))
+  else hints.forEach((h, i) => geef(s.spelers[(i + s.ronde) % s.spelers.length], h))
+}
+const magHoren = s => s.spelers.length <= 3 ? 2 : 1
+const en = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' en ' + l.at(-1)
+function punten(s, z, p) { return (s.stemmen[p.id] === z.dader ? 3 : 0) + (p.vermoeden === z.dader ? 1 : 0) + (p.gelukt ? 1 : 0) }
+function ranglijst() { const t = {}; for (const u of stand.uitslagen) for (const [n, p] of Object.entries(u.punten || Object.fromEntries((u.goed || []).map(n => [n, 3])))) { t[n] ??= { naam: n, punten: 0, zaken: 0 }; t[n].punten += p; t[n].zaken++ } return Object.values(t).sort((a, b) => b.punten - a.punten).slice(0, 8) }
+
+// Vertellen: de muziek start op de JBL Bar, daarna leest de Echo in stukjes voor. Amazon weigert opdrachten die te snel na elkaar komen, dus er zit altijd rust tussen.
+let vertelNr = 0, laatstGezegd = 0
+const muziekAdres = n => `${inst.eigenadres || 'http://192.168.2.63:8377'}/geluid/${n}.mp3`
+export function stukjes(t, max = 420) { const uit = ['']; for (const z of t.match(/[^.!?]+[.!?]+\s*|[^.!?]+$/g) || []) { if (uit.at(-1) && uit.at(-1).length + z.length > max) uit.push(''); uit[uit.length - 1] += z } return uit.map(x => x.trim()).filter(Boolean) }
+async function vertel(s, rij) {
+  const nr = ++vertelNr; if (!s.geluid) return
+  const wacht = ms => TEST ? null : new Promise(k => setTimeout(k, ms))
+  for (const x of rij) {
+    if (x.wacht) await wacht(x.wacht)
+    if (nr !== vertelNr) return
+    if (x.effect === 'einde') s.schoon = true
+    if (x.effect || x.muziek) { meld({ soort: 'spel', tekst: '', effect: x.effect || '', geluid: '', muziek: x.muziek ? muziekAdres(x.muziek) : '' }); if (x.tekst) await wacht(x.na ?? 6500) }
+    for (const t of x.tekst ? stukjes(x.tekst) : []) {
+      if (!TEST && nu() - laatstGezegd < 7000) await wacht(7000 - (nu() - laatstGezegd))
+      if (nr !== vertelNr) return
+      laatstGezegd = nu(); meld({ soort: 'spel', tekst: t, effect: '', geluid: '', muziek: '' }); await wacht(t.length / 13 * 1000 + 3500)
+    }
+  }
+}
 function spelVoor(speler, baas) {
   const s = stand.spel
   if (!s) return null
-  const z = zaken.find(z => z.id === s.zaak), ik = s.spelers.find(p => p.id === speler)
-  return { code: s.code, fase: s.fase, ronde: s.ronde, titel: z.titel, intro: z.intro, rondes: z.rondes.length, verteller: s.fase === 'ronde' ? z.rondes[s.ronde].tekst : s.fase === 'lobby' ? null : z.intro, verdachten: z.verdachten, spelers: s.spelers.map(p => ({ id: p.id, naam: p.naam, koos: s.stemmen[p.id] !== undefined })), ik: ik ? { id: ik.id, naam: ik.naam, kaarten: ik.kaarten, stem: s.stemmen[ik.id] ?? null } : null,
-    baas, oplossing: s.fase === 'einde' ? { dader: z.dader, tekst: z.oplossing, goed: s.spelers.filter(p => s.stemmen[p.id] === z.dader).map(p => p.naam) } : null }
+  const z = zaken.find(z => z.id === s.zaak), ik = s.spelers.find(p => p.id === speler), wie = id => z.verdachten.find(v => v.id === id)?.naam, einde = s.fase === 'einde'
+  const tekst_ = { lobby: null, proloog: z.intro, ronde: z.rondes[s.ronde].tekst, verhoor: s.verhoor ? 'Het tweede verhoor. Nu weten jullie meer. Wie moet er nog eens komen uitleggen hoe het zit?' : 'Tijd voor het verhoor. Kies wie jij wilt ondervragen. Alleen jij hoort het antwoord.', wending: z.wending, stemmen: 'Wie heeft het gedaan?', einde: null }[s.fase]
+  return { code: s.code, fase: s.fase, stap: s.stap, stappen: STAPPEN.length, ronde: s.ronde, rondes: z.rondes.length, titel: z.titel, intro: z.intro, verteller: tekst_, bij: s.fase === 'ronde' ? z.bij[s.ronde] : null, verdachten: z.verdachten, sinds: s.sinds,
+    spelers: s.spelers.map(p => ({ id: p.id, naam: p.naam, koos: s.stemmen[p.id] !== undefined, klaar: s.fase === 'verhoor' ? p.gehoord.filter(g => g.keer === s.verhoor).length >= magHoren(s) : s.fase === 'wending' ? !!p.vermoeden : undefined })),
+    ik: ik ? { id: ik.id, naam: ik.naam, kaarten: ik.kaarten.map(hint), nieuw: s.fase === 'ronde' ? ik.kaarten.filter(k => k.ronde === s.ronde).map(hint) : [], gehoord: ik.gehoord.map(g => ({ naam: wie(g.wie), icoon: z.verdachten.find(v => v.id === g.wie)?.icoon, tekst: z.verhoor[g.wie][g.keer], nu: s.fase === 'verhoor' && g.keer === s.verhoor, wie: g.wie })), nogHoren: s.fase === 'verhoor' ? magHoren(s) - ik.gehoord.filter(g => g.keer === s.verhoor).length : 0, opdracht: ik.opdracht, gelukt: !!ik.gelukt, vermoeden: ik.vermoeden || null, stem: s.stemmen[ik.id] ?? null } : null,
+    baas, oplossing: einde ? { dader: z.dader, tekst: z.oplossing, goed: s.spelers.filter(p => s.stemmen[p.id] === z.dader).map(p => p.naam), scores: s.spelers.map(p => ({ naam: p.naam, koos: wie(s.stemmen[p.id]) || null, goed: s.stemmen[p.id] === z.dader, vroeg: p.vermoeden === z.dader, opdracht: p.opdracht, gelukt: !!p.gelukt, punten: punten(s, z, p) })).sort((a, b) => b.punten - a.punten) } : null }
 }
-function deel(s, z) {
-  // Elke ronde krijgt iedereen eigen aanwijzingen; samen hebben jullie ze allemaal.
-  const hints = z.rondes[s.ronde].hints
-  if (s.spelers.length >= hints.length) s.spelers.forEach((p, i) => p.kaarten.push(hints[i % hints.length]))
-  else hints.forEach((h, i) => s.spelers[(i + s.ronde) % s.spelers.length].kaarten.push(h))
+/// Wat er na de oplossing wordt voorgelezen: wie het goed had, wie niet, en wie er wint.
+export function slotwoord(s, z) {
+  const goed = s.spelers.filter(p => s.stemmen[p.id] === z.dader).map(p => p.naam), fout = s.spelers.filter(p => s.stemmen[p.id] !== z.dader), wie = id => z.verdachten.find(v => v.id === id)?.naam
+  const uit = [goed.length === s.spelers.length ? `En jullie hadden het allemaal goed! Een applaus voor ${en(goed)}.` : goed.length ? `Goed geraden door ${en(goed)}. Knap gespeurd.` : 'Niemand had het goed. De dader lacht het laatst.']
+  for (const p of fout) uit.push(s.stemmen[p.id] ? `${p.naam} dacht aan ${wie(s.stemmen[p.id])}. Fout, maar wel met overtuiging.` : `${p.naam} heeft niemand aangewezen. Voorzichtig, of in slaap gevallen.`)
+  const vroeg = s.spelers.filter(p => p.vermoeden === z.dader).map(p => p.naam); if (vroeg.length) uit.push(`${en(vroeg)} rook halverwege al onraad. Dat is een punt extra.`)
+  const op = s.spelers.filter(p => p.gelukt); for (const p of op) uit.push(`De geheime opdracht van ${p.naam} was: ${p.opdracht} En dat is gelukt.`)
+  const l = s.spelers.map(p => [p.naam, punten(s, z, p)]).sort((a, b) => b[1] - a[1]), top = l.filter(x => x[1] === l[0][1]).map(x => x[0])
+  uit.push(`De eindstand. ${l.map(([n, p]) => `${n}: ${p} ${p === 1 ? 'punt' : 'punten'}.`).join(' ')}`)
+  uit.push(l[0][1] === 0 ? 'Er is vanavond geen winnaar. Behalve de dader dan.' : top.length === 1 ? `De beste speurder van vanavond is ${top[0]}. Gefeliciteerd.` : `Gelijkspel tussen ${en(top)}. Dan moeten jullie nog een zaak doen.`)
+  return uit.join(' ')
 }
-const muziekAdres = n => `${inst.eigenadres || 'http://192.168.2.63:8377'}/geluid/${n}.mp3`
 function spelActie(b, speler) {
   const s = stand.spel
-  if (b.wat === 'proef') { if (mag('proef' + speler, 6, 10 * 60e3)) meld({ soort: 'spel', tekst: 'Dit is een geluidstest. Er is nog niemand vermoord.', effect: 'proef', geluid: 'halloween_wind', muziek: muziekAdres('spook') }); return }
+  if (b.wat === 'proef') { if (mag('proef' + speler, 6, 10 * 60e3)) meld({ soort: 'spel', tekst: 'Dit is een geluidstest. Er is nog niemand vermoord.', effect: 'proef', geluid: '', muziek: muziekAdres('spook-uil') }); return }
   if (b.wat === 'nieuw') {
     const over = zaken.filter(z => !stand.uitslagen.slice(0, zaken.length - 1).some(u => u.zaak === z.id)), z = zaken.find(z => z.id === b.zaak) || over[crypto.randomInt(over.length)]
-    stand.spel = { code: String(crypto.randomInt(1000, 10000)), zaak: z.id, fase: 'lobby', ronde: 0, spelers: [], stemmen: {}, geluid: b.geluid !== false, op: nu() }
+    stand.spel = { code: String(crypto.randomInt(1000, 10000)), zaak: z.id, fase: 'lobby', stap: -1, ronde: 0, verhoor: 0, spelers: [], stemmen: {}, geluid: b.geluid !== false, op: nu(), sinds: nu() }
     return
   }
   if (!s) return
   const z = zaken.find(z => z.id === s.zaak)
-  const vertel = (tekst, effect, geluid = '', muziek) => { if (s.geluid) meld({ soort: 'spel', tekst, effect, geluid, muziek: muziek ? muziekAdres(muziek) : '' }) }
-  if (b.wat === 'start' && s.fase === 'lobby' && s.spelers.length >= 2) { s.fase = 'ronde'; s.ronde = 0; deel(s, z); vertel(z.intro + ' ' + z.rondes[0].tekst, 'start', z.geluiden[0], z.muziek) }
-  else if (b.wat === 'verder' && s.fase === 'ronde') {
-    if (s.ronde + 1 < z.rondes.length) { s.ronde++; deel(s, z); vertel(z.rondes[s.ronde].tekst, 'schrik', z.geluiden[s.ronde]) } else { s.fase = 'stemmen'; vertel('Het is tijd. Wijs in stilte de dader aan.', 'stil', 'clock_01', 'klok') }
-  } else if (b.wat === 'onthul' && s.fase === 'stemmen') { s.fase = 'einde'; stand.uitslagen.unshift({ zaak: z.id, op: nu(), goed: s.spelers.filter(p => s.stemmen[p.id] === z.dader).map(p => p.naam) }); stand.uitslagen = stand.uitslagen.slice(0, 50); vertel(`De dader is ${z.verdachten.find(v => v.id === z.dader).naam}. ${z.oplossing}`, 'einde', 'amzn_sfx_trumpet_bugle_04') }
-  else if (b.wat === 'stop') { if (s.fase !== 'lobby') meld({ soort: 'spel', tekst: '', effect: 'einde' }); stand.spel = null }
+  if (b.wat === 'stop') { vertelNr++; if (s.fase !== 'lobby' && s.geluid && !s.schoon) meld({ soort: 'spel', tekst: '', effect: 'einde', geluid: '', muziek: '' }); stand.spel = null; return }
+  if (b.wat === 'opnieuw') { const t = { proloog: z.intro, ronde: `${z.rondes[s.ronde].tekst} ${z.bij[s.ronde]}`, wending: z.wending, einde: z.oplossing }[s.fase]; if (t && s.geluid && mag('opnieuw', 8, 10 * 60e3)) vertel(s, [{ tekst: t }, ...(s.fase === 'einde' ? [{ tekst: slotwoord(s, z) }] : [])]); return }
+  if (b.wat === 'start' ? s.fase !== 'lobby' || s.spelers.length < 2 : b.wat === 'verder' ? s.fase === 'lobby' || s.fase === 'stemmen' || s.fase === 'einde' : b.wat !== 'onthul' || s.fase !== 'stemmen') return
+  // Twee keer tikken mag niet twee stappen overslaan.
+  if (Number.isInteger(b.stap) && b.stap !== s.stap) return
+  const [fase, nr] = STAPPEN[++s.stap]; s.fase = fase; s.sinds = nu()
+  if (fase === 'ronde') { s.ronde = nr; deel(s, z) } else if (fase === 'verhoor') s.verhoor = nr
+  if (fase === 'proloog') { const l = [...opdrachten].sort(() => crypto.randomInt(3) - 1); s.spelers.forEach((p, i) => { p.opdracht = l[i % l.length] }) }
+  const por = { wacht: 4 * 60e3, tekst: porren[crypto.randomInt(porren.length)] }
+  if (fase === 'proloog') vertel(s, [{ effect: 'start', muziek: z.muziek[0], na: 8000, tekst: `Goedenavond. Welkom bij het moordspel. De speurders van vanavond zijn ${en(s.spelers.map(p => p.naam))}. Deze zaak heet: ${z.titel}.` }, { tekst: z.intro }, { tekst: z.voorstel }, { tekst: 'Eén van hen heeft het gedaan. Vertrouw niemand. Ook elkaar niet, want iedereen heeft een geheime opdracht op zijn telefoon. Zijn jullie er klaar voor? Dan beginnen we met het onderzoek.' }])
+  else if (fase === 'ronde') vertel(s, [{ effect: 'schrik', muziek: z.muziek[[1, 2, 4][nr]], na: 8000, tekst: z.rondes[nr].tekst }, { tekst: z.bij[nr] }, { tekst: ['Er staan nieuwe aanwijzingen op jullie telefoon. Vertel elkaar wat je weet, of wat je wilt dat de ander denkt.', 'Kijk op je telefoon voor nieuwe aanwijzingen.', 'Dit zijn de laatste aanwijzingen. Daarna moeten jullie kiezen.'][nr] }, por])
+  else if (fase === 'verhoor') vertel(s, [{ effect: 'verhoor', muziek: ['verhoor-deur', 'verhoor-telefoon'][nr], na: 8000, tekst: nr ? 'Het tweede verhoor. Wie moet er nog eens komen uitleggen hoe het zit? Kies op je telefoon. Let op wat iemand zegt, en vooral op wat iemand per ongeluk zegt.' : 'Tijd voor het verhoor. Kies op je telefoon wie jij wilt ondervragen. Alleen jij krijgt het antwoord te lezen. Wat je ermee doet, moet je zelf weten.' }, por])
+  else if (fase === 'wending') vertel(s, [{ effect: 'schrik', muziek: z.muziek[3], na: 8000, tekst: z.wending }, { tekst: 'Wie verdenk jij op dit moment? Geef het stiekem door op je telefoon. Heb je het nu al goed, dan krijg je straks een extra punt.' }])
+  else if (fase === 'stemmen') vertel(s, [{ effect: 'stil', muziek: 'klok-hart', na: 8000, tekst: `Het is tijd. Er is genoeg gepraat. ${en(z.verdachten.map(v => v.naam))}. Wijs in stilte de dader aan op je telefoon. En vertel eerlijk of je geheime opdracht is gelukt.` }])
+  else if (fase === 'einde') {
+    stand.uitslagen.unshift({ zaak: z.id, op: nu(), goed: s.spelers.filter(p => s.stemmen[p.id] === z.dader).map(p => p.naam), punten: Object.fromEntries(s.spelers.map(p => [p.naam, punten(s, z, p)])) }); stand.uitslagen = stand.uitslagen.slice(0, 200)
+    vertel(s, [{ effect: 'stil', muziek: 'feest-trom', na: 3800, tekst: `De dader is... ${z.verdachten.find(v => v.id === z.dader).naam}!` }, { tekst: z.oplossing }, { effect: 'feest', tekst: slotwoord(s, z), na: 500 }, { wacht: 75e3, effect: 'einde' }])
+  }
+}
+/// Wat een speler op zijn eigen telefoon kiest.
+function spelKeuze(wat, b, speler) {
+  const s = stand.spel, p = s?.spelers.find(x => x.id === speler), z = s && zaken.find(z => z.id === s.zaak), kan = z?.verdachten.some(v => v.id === b.wie); if (!p) return false
+  if (wat === 'stem' && s.fase === 'stemmen' && kan) s.stemmen[speler] = b.wie
+  else if (wat === 'vermoeden' && s.fase === 'wending' && kan) p.vermoeden = b.wie
+  else if (wat === 'opdracht' && s.fase === 'stemmen') p.gelukt = b.gelukt === true
+  else if (wat === 'hoor' && s.fase === 'verhoor' && kan && !p.gehoord.some(g => g.wie === b.wie && g.keer === s.verhoor) && p.gehoord.filter(g => g.keer === s.verhoor).length < magHoren(s)) p.gehoord.push({ wie: b.wie, keer: s.verhoor })
+  else return false
+  bewaar(); for (const l of luisteraars) l.write('data: nieuw\n\n')
+  return true
 }
 
 // MARK: Wie ben je
@@ -634,14 +699,14 @@ const afhandelen = buiten => async (req, res) => {
     if (buiten && (req.headers['x-forwarded-proto'] === 'http' || /"scheme":"http"/.test(req.headers['cf-visitor'] || '')) && /^[a-z0-9.-]+$/i.test(req.headers.host || '')) { res.writeHead(301, { Location: `https://${req.headers.host}${p.replace(/^\/+/, '/')}` }); return res.end() }
     if (buiten) { res.setHeader('Strict-Transport-Security', 'max-age=31536000'); res.setHeader('X-Robots-Tag', 'noindex, nofollow'); if (BINNEN.includes(p)) return stuur(res, 404, { fout: 'Onbekend.' }) }
     // Achtergrondmuziek voor het moordspel. Eén stukje dat naadloos doorloopt, als één lang bestand voor de JBL Bar.
-    const lied = !buiten && p.match(/^\/geluid\/([a-z]{3,12})\.mp3$/)?.[1]
+    const lied = !buiten && p.match(/^\/geluid\/([a-z]{3,12}(?:-[a-z]{3,12})?)\.mp3$/)?.[1]
     if (lied) {
       const f = path.join(HIER, 'geluid', lied + '.mp3'); if (!fs.existsSync(f)) return stuur(res, 404, { fout: 'Onbekend.' })
-      const stuk = fs.readFileSync(f), heel = stuk.length * 60, m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || ''), van = m ? Number(m[1]) : 0, tot = m?.[2] ? Math.min(Number(m[2]), heel - 1) : heel - 1
+      const kop = lied.includes('-') ? fs.readFileSync(f) : Buffer.alloc(0), stuk = lied.includes('-') ? fs.readFileSync(path.join(HIER, 'geluid', lied.split('-')[0] + '.mp3')) : fs.readFileSync(f), heel = kop.length + stuk.length * 60, m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || ''), van = m ? Number(m[1]) : 0, tot = m?.[2] ? Math.min(Number(m[2]), heel - 1) : heel - 1
       if (van > tot) { res.writeHead(416, { 'Content-Range': `bytes */${heel}` }); return res.end() }
       res.writeHead(m ? 206 : 200, { 'Content-Type': 'audio/mpeg', 'Content-Length': tot - van + 1, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', ...(m ? { 'Content-Range': `bytes ${van}-${tot}/${heel}` } : {}) })
       if (req.method === 'HEAD') return res.end()
-      let i = van; const door = () => { while (i <= tot) { const a = i % stuk.length, b = stuk.subarray(a, Math.min(a + 65536, stuk.length, a + tot - i + 1)); i += b.length; if (!res.write(b)) return res.once('drain', door) } res.end() }
+      let i = van; const door = () => { while (i <= tot) { const bron = i < kop.length ? kop : stuk, a = i < kop.length ? i : (i - kop.length) % stuk.length, b = bron.subarray(a, Math.min(a + 65536, bron.length, a + tot - i + 1)); i += b.length; if (!res.write(b)) return res.once('drain', door) } res.end() }
       return door()
     }
     if (p === '/gezond') return stuur(res, 200, { ok: true })
@@ -674,10 +739,10 @@ const afhandelen = buiten => async (req, res) => {
         if (!s || (!w && String(b.code) !== s.code)) { fout('s' + ip, 10, buiten); return stuur(res, 404, { fout: s ? 'Deze code klopt niet.' : 'Er is nu geen spel.' }) }
         if (s.fase !== 'lobby' || s.spelers.length >= 8) return stuur(res, 409, { fout: s.fase !== 'lobby' ? 'Het spel is al begonnen.' : 'Het spel is vol.' })
         const n = tekst(b.naam, 20); if (!n) return stuur(res, 400, { fout: 'Vul je naam in.' })
-        const nieuw = id(); s.spelers.push({ id: nieuw, naam: n, kaarten: [] }); zetKoek(res, 'speler', `${nieuw}.${tekenaar('speler:' + nieuw)}`, 1); bewaar(); return stuur(res, 200, spelVoor(nieuw, !!w))
+        const nieuw = id(); s.spelers.push({ id: nieuw, naam: n, kaarten: [], gehoord: [], opdracht: '', gelukt: false, vermoeden: null }); zetKoek(res, 'speler', `${nieuw}.${tekenaar('speler:' + nieuw)}`, 1); bewaar(); return stuur(res, 200, spelVoor(nieuw, !!w))
       }
-      if (p === '/api/spel/stem' && req.method === 'POST') { const b = await lees(req), z = s && zaken.find(z => z.id === s.zaak); if (!s || s.fase !== 'stemmen' || !s.spelers.some(x => x.id === speler) || !z.verdachten.some(v => v.id === b.wie)) return stuur(res, 400, { fout: 'Stemmen kan nu niet.' }); s.stemmen[speler] = b.wie; bewaar(); return stuur(res, 200, spelVoor(speler, !!w)) }
-      if (p === '/api/spel') return stuur(res, 200, hoortErbij ? spelVoor(speler, w === 'm' || w === 'a') : { geen: true, bezig: !!s, zaken: w ? zaken.map(z => ({ id: z.id, titel: z.titel, gespeeld: stand.uitslagen.some(u => u.zaak === z.id) })) : undefined })
+      if (/^\/api\/spel\/(stem|hoor|vermoeden|opdracht)$/.test(p) && req.method === 'POST') return spelKeuze(p.split('/')[3], await lees(req), speler) ? stuur(res, 200, spelVoor(speler, w === 'm' || w === 'a')) : stuur(res, 400, { fout: 'Dat kan nu niet.' })
+      if (p === '/api/spel') return stuur(res, 200, hoortErbij ? spelVoor(speler, w === 'm' || w === 'a') : { geen: true, bezig: !!s, zaken: w ? zaken.map(z => ({ id: z.id, titel: z.titel, gespeeld: stand.uitslagen.some(u => u.zaak === z.id) })) : undefined, ranglijst: w ? ranglijst() : undefined })
     }
 
     if (p.startsWith('/api/')) {
