@@ -478,8 +478,10 @@ function deel(s, z) {
   if (s.spelers.length >= hints.length) s.spelers.forEach((p, i) => p.kaarten.push(hints[i % hints.length]))
   else hints.forEach((h, i) => s.spelers[(i + s.ronde) % s.spelers.length].kaarten.push(h))
 }
+const muziekAdres = n => `${inst.eigenadres || 'http://192.168.2.63:8377'}/geluid/${n}.mp3`
 function spelActie(b, speler) {
   const s = stand.spel
+  if (b.wat === 'proef') { if (mag('proef' + speler, 6, 10 * 60e3)) meld({ soort: 'spel', tekst: 'Dit is een geluidstest. Er is nog niemand vermoord.', effect: 'proef', geluid: 'halloween_wind', muziek: muziekAdres('spook') }); return }
   if (b.wat === 'nieuw') {
     const over = zaken.filter(z => !stand.uitslagen.slice(0, zaken.length - 1).some(u => u.zaak === z.id)), z = zaken.find(z => z.id === b.zaak) || over[crypto.randomInt(over.length)]
     stand.spel = { code: String(crypto.randomInt(1000, 10000)), zaak: z.id, fase: 'lobby', ronde: 0, spelers: [], stemmen: {}, geluid: b.geluid !== false, op: nu() }
@@ -487,11 +489,11 @@ function spelActie(b, speler) {
   }
   if (!s) return
   const z = zaken.find(z => z.id === s.zaak)
-  const vertel = (tekst, effect) => { if (s.geluid) meld({ soort: 'spel', tekst, effect }) }
-  if (b.wat === 'start' && s.fase === 'lobby' && s.spelers.length >= 2) { s.fase = 'ronde'; s.ronde = 0; deel(s, z); vertel(z.intro + ' ' + z.rondes[0].tekst, 'start') }
+  const vertel = (tekst, effect, geluid = '', muziek) => { if (s.geluid) meld({ soort: 'spel', tekst, effect, geluid, muziek: muziek ? muziekAdres(muziek) : '' }) }
+  if (b.wat === 'start' && s.fase === 'lobby' && s.spelers.length >= 2) { s.fase = 'ronde'; s.ronde = 0; deel(s, z); vertel(z.intro + ' ' + z.rondes[0].tekst, 'start', z.geluiden[0], z.muziek) }
   else if (b.wat === 'verder' && s.fase === 'ronde') {
-    if (s.ronde + 1 < z.rondes.length) { s.ronde++; deel(s, z); vertel(z.rondes[s.ronde].tekst, 'schrik') } else { s.fase = 'stemmen'; vertel('Het is tijd. Wijs in stilte de dader aan.', 'stil') }
-  } else if (b.wat === 'onthul' && s.fase === 'stemmen') { s.fase = 'einde'; stand.uitslagen.unshift({ zaak: z.id, op: nu(), goed: s.spelers.filter(p => s.stemmen[p.id] === z.dader).map(p => p.naam) }); stand.uitslagen = stand.uitslagen.slice(0, 50); vertel(`De dader is ${z.verdachten.find(v => v.id === z.dader).naam}. ${z.oplossing}`, 'einde') }
+    if (s.ronde + 1 < z.rondes.length) { s.ronde++; deel(s, z); vertel(z.rondes[s.ronde].tekst, 'schrik', z.geluiden[s.ronde]) } else { s.fase = 'stemmen'; vertel('Het is tijd. Wijs in stilte de dader aan.', 'stil', 'clock_01', 'klok') }
+  } else if (b.wat === 'onthul' && s.fase === 'stemmen') { s.fase = 'einde'; stand.uitslagen.unshift({ zaak: z.id, op: nu(), goed: s.spelers.filter(p => s.stemmen[p.id] === z.dader).map(p => p.naam) }); stand.uitslagen = stand.uitslagen.slice(0, 50); vertel(`De dader is ${z.verdachten.find(v => v.id === z.dader).naam}. ${z.oplossing}`, 'einde', 'amzn_sfx_trumpet_bugle_04') }
   else if (b.wat === 'stop') { if (s.fase !== 'lobby') meld({ soort: 'spel', tekst: '', effect: 'einde' }); stand.spel = null }
 }
 
@@ -523,7 +525,7 @@ function alles(w) {
     films: w === 'tablet' ? [] : volgende(w), matches: stand.matches.map(m => ({ ...m, film: films.find(f => f.id === m.id) || m.film })).slice(0, 40), geteld: Object.values(swipes).filter(s => s[w] !== undefined).length,
     uitjes: stand.uitjes, aftellen: stand.aftellen.filter(a => a.op >= plus(vandaag, -1)).map(a => ({ ...a, nog: verschil(vandaag, a.op) })).sort((a, b) => a.op.localeCompare(b.op)),
     raden: stand.raden.map(r => r.soort === 'films' ? { ...r, opties: (stand.matches.length ? stand.matches.map(m => m.film.titel) : films.filter(f => f.thuis).map(f => f.titel)).slice(0, 12) } : r.id === 'eten' && stand.maaltijden.length ? { ...r, opties: stand.maaltijden.slice(0, 14) } : r),
-    gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, reis: reis(w),
+    gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, reis: reis(w),
     voorraad: w === 'tablet' ? [] : [...stand.voorraad].sort((a, b) => (a.houdbaar || '9').localeCompare(b.houdbaar || '9') || a.naam.localeCompare(b.naam)), verslagtekst: verslag(vandaag), koken: stand.koken, uitslagen: stand.uitslagen.slice(0, 10),
   }
 }
@@ -597,6 +599,13 @@ const acties = {
   kookstap: b => { if (!stand.koken) return false; stand.koken.stap = Math.min(Math.max(Math.round(Number(b.stap)) || 0, 0), stand.koken.stappen.length - 1); stand.koken.op = nu() },
   kookklaar: () => { stand.koken = null },
   bedien: (b, w) => bedien(b, w), picnic: (b, w) => w === 'tablet' ? false : b.kijk ? void vraagPicnic() : naarPicnic(b, w),
+  taak: (b, w) => {
+    const t = tekst(b.tekst, 200); if (!t) return 'Schrijf op wat er moet gebeuren.'
+    const l = (stand.taken ||= []), nieuw = { tekst: t, voor: ['m', 'a'].includes(b.voor) ? b.voor : '', op: isDag(b.op) ? b.op : '' }, oud = l.find(x => x.id === b.id)
+    if (oud) Object.assign(oud, nieuw); else if (l.filter(x => !x.af).length >= 200) return 'Tweehonderd taken is wel genoeg. Doe er eerst een paar.'; else l.push({ id: id(), ...nieuw, van: w, sinds: nu(), af: 0 })
+  },
+  taakaf: (b, w) => { const t = (stand.taken || []).find(x => x.id === b.id); if (!t) return false; t.af = b.af === false ? 0 : nu(); t.door = w; stand.taken = stand.taken.filter(x => !x.af || nu() - x.af < 30 * 864e5) },
+  taakweg: b => { stand.taken = (stand.taken || []).filter(x => x.id !== b.id) },
   briefje: (b, w) => { const t = tekst(b.tekst, 300); if (!t) return false; stand.briefjes.unshift({ id: id(), tekst: t, wie: w, op: nu() }); stand.briefjes = stand.briefjes.slice(0, 20) },
   briefjeweg: b => { stand.briefjes = stand.briefjes.filter(x => x.id !== b.id) },
   spel: (b, w) => { if (w === 'tablet') return false; spelActie(b, w) },
@@ -622,6 +631,17 @@ const afhandelen = buiten => async (req, res) => {
     const u = new URL(req.url, 'http://x'), p = u.pathname, w = wie(req, buiten), ip = (buiten && String(req.headers['cf-connecting-ip'] || '').slice(0, 45)) || req.socket.remoteAddress
     res.buiten = buiten
     if (buiten) { res.setHeader('Strict-Transport-Security', 'max-age=31536000'); res.setHeader('X-Robots-Tag', 'noindex, nofollow'); if (BINNEN.includes(p)) return stuur(res, 404, { fout: 'Onbekend.' }) }
+    // Achtergrondmuziek voor het moordspel. Eén stukje dat naadloos doorloopt, als één lang bestand voor de JBL Bar.
+    const lied = !buiten && p.match(/^\/geluid\/([a-z]{3,12})\.mp3$/)?.[1]
+    if (lied) {
+      const f = path.join(HIER, 'geluid', lied + '.mp3'); if (!fs.existsSync(f)) return stuur(res, 404, { fout: 'Onbekend.' })
+      const stuk = fs.readFileSync(f), heel = stuk.length * 60, m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || ''), van = m ? Number(m[1]) : 0, tot = m?.[2] ? Math.min(Number(m[2]), heel - 1) : heel - 1
+      if (van > tot) { res.writeHead(416, { 'Content-Range': `bytes */${heel}` }); return res.end() }
+      res.writeHead(m ? 206 : 200, { 'Content-Type': 'audio/mpeg', 'Content-Length': tot - van + 1, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', ...(m ? { 'Content-Range': `bytes ${van}-${tot}/${heel}` } : {}) })
+      if (req.method === 'HEAD') return res.end()
+      let i = van; const door = () => { while (i <= tot) { const a = i % stuk.length, b = stuk.subarray(a, Math.min(a + 65536, stuk.length, a + tot - i + 1)); i += b.length; if (!res.write(b)) return res.once('drain', door) } res.end() }
+      return door()
+    }
     if (p === '/gezond') return stuur(res, 200, { ok: true })
     // Een andere website mag hier niets versturen.
     if (req.method === 'POST' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return stuur(res, 403, { fout: 'Niet toegestaan' })
@@ -655,7 +675,7 @@ const afhandelen = buiten => async (req, res) => {
         const nieuw = id(); s.spelers.push({ id: nieuw, naam: n, kaarten: [] }); zetKoek(res, 'speler', `${nieuw}.${tekenaar('speler:' + nieuw)}`, 1); bewaar(); return stuur(res, 200, spelVoor(nieuw, !!w))
       }
       if (p === '/api/spel/stem' && req.method === 'POST') { const b = await lees(req), z = s && zaken.find(z => z.id === s.zaak); if (!s || s.fase !== 'stemmen' || !s.spelers.some(x => x.id === speler) || !z.verdachten.some(v => v.id === b.wie)) return stuur(res, 400, { fout: 'Stemmen kan nu niet.' }); s.stemmen[speler] = b.wie; bewaar(); return stuur(res, 200, spelVoor(speler, !!w)) }
-      if (p === '/api/spel') return stuur(res, 200, hoortErbij ? spelVoor(speler, w === 'm' || w === 'a') : { geen: true, bezig: !!s })
+      if (p === '/api/spel') return stuur(res, 200, hoortErbij ? spelVoor(speler, w === 'm' || w === 'a') : { geen: true, bezig: !!s, zaken: w ? zaken.map(z => ({ id: z.id, titel: z.titel, gespeeld: stand.uitslagen.some(u => u.zaak === z.id) })) : undefined })
     }
 
     if (p.startsWith('/api/')) {

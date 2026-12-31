@@ -106,3 +106,5 @@ main label.nodig input, .blad label.nodig input { margin: 1px 0 0; padding: 0; m
 .hoek { position: sticky; top: 8px; float: right; z-index: 3; display: flex; gap: 9px; margin: 0 0 6px 10px }
 .kruis { width: 42px; height: 42px; border-radius: 50%; font-size: 17px; font-weight: 700; color: var(--tekst); background: color-mix(in srgb, var(--tekst) 14%, var(--kaart)); box-shadow: 0 2px 8px #0003 }
 .hoek:has(+ .receptfoto) { margin: 8px 8px 0 0 } .hoek + .receptfoto { margin-top: -50px; clear: both }
+.taak { display: flex; gap: 12px; align-items: flex-start; border-top: 1px solid var(--lijn); padding: 11px 0 } .taak input { width: 25px; height: 25px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--m) } .taak button { flex: 1; min-width: 0; text-align: left; display: grid; gap: 1px; overflow-wrap: anywhere; font-size: 17px } .taak button span + span { font-size: 14px } .taak.af button span:first-child { text-decoration: line-through; opacity: .5 }
+.erbij { display: flex; gap: 9px; margin-top: 10px } .erbij input { flex: 1; min-width: 0; margin: 0 } .erbij .knop { flex: none; width: 52px; font-size: 24px; padding: 0 }
