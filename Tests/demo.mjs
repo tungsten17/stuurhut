@@ -318,7 +318,7 @@ serve(9925, (q, path, query, body, json) => {
   fs.writeFileSync(pad.join(map, 'instellingen.json'), JSON.stringify({ titel: 'Test x Test', kort: 'Test', namen: { m: 'Mo', a: 'An' }, geheim: 'g', appsleutel: 'app', meldpunt: 'x', thuisnet: '192.168.2.', jellyfin: { adres: 'http://127.0.0.1:9', sleutel: 'x' }, seerr: { adres: 'http://127.0.0.1:9', sleutel: 'x' } }));
   process.env.DATA = map; process.env.TEST = '1';
   const s = await import('../server/samen/server.mjs'), h = { 'Content-Type': 'application/json', Authorization: 'Bearer app' };
-  s.server.on('error', () => {}); await new Promise(k => s.server.listen(8377, k));
+  s.server.on('error', () => {}); await new Promise(k => s.server.listen(8377, k)); s.buitenserver.on('error', () => {}); s.buitenserver.listen(8378, '127.0.0.1');
   const doe = b => fetch('http://127.0.0.1:8377/api/doe', { method: 'POST', headers: h, body: JSON.stringify(b) });
   await doe({ actie: 'klus', naam: 'Planten water geven', icoon: '🪴', soort: 'elke', elke: 1, uur: 10, punten: 1 });
   await doe({ actie: 'aftellen', titel: 'Weekend weg', icoon: '🏖️', op: d(24) }); await doe({ actie: 'aftellen', titel: 'Concert', icoon: '🎸', op: d(80) });

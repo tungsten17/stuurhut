@@ -7,6 +7,7 @@ import crypto from 'node:crypto'
 import { zaken } from './moordspel.mjs'
 import { opdrachten, porren } from './moordextra.mjs'
 import * as galg from './galgje.mjs'
+import * as faceid from './sleutel.mjs'
 import { ideeen } from './ideeen.mjs'
 
 const MAP = process.env.DATA || '/data', POORT = Number(process.env.POORT || 8377), HIER = import.meta.dirname
@@ -218,7 +219,7 @@ function weekbericht(vandaag) {
 
 // MARK: Huis
 
-/// Licht, tv en muziek. Home Assistant vertelt de stand en voert alleen uit wat hier en daar op de lijst staat. Geen deur, geen camera's.
+/// Licht, tv en muziek. Home Assistant vertelt de stand en voert alleen uit wat hier en daar op de lijst staat. De voordeur loopt apart, zie deur().
 let huis = null, huisGevraagd = 0
 const teller = new Map()
 /// Hooguit n keer per periode, per persoon.
@@ -299,6 +300,78 @@ async function koelkast(req, res, w) {
     stand.koelkast = { ...r, op: nu(), van: w }; bewaar(); for (const l of luisteraars) l.write('data: nieuw\n\n')
     return stuur(res, 200, { ok: true })
   } finally { koelfoto = null }
+}
+
+// Voordeur. Kijken mag als je bent ingelogd. Openen kan alleen met Face ID, op een telefoon die eerst is goedgekeurd in HomeHub.
+// Een pincode, een gestolen koekje of de sleutel van HomeHub is hier dus niet genoeg.
+const deurvragen = new Map(), deurwacht = new Map()
+let deurkijk = null, deurvraag = 0, deurfoto = null
+function deurBij(t) {
+  const [wat, ...rest] = t.split(' ')
+  if (wat === 'open') { deurwacht.get(rest[0])?.(rest[1] === 'ok'); return }
+  if (wat !== 'kijk') return
+  try {
+    const j = JSON.parse(rest.join(' ')), bel = Date.parse(j.gebeld), op = Date.parse(j.open)
+    // Bij het openen geeft de deurbel zelf ook een belsignaal. Dat telt niet.
+    deurkijk = { sleutel: /^[0-9a-f]{32,128}$/.test(j.sleutel) ? j.sleutel : '', op: nu(), gebeld: bel && !(op && Math.abs(op - bel) < 2000) ? bel : deurkijk?.gebeld || null }
+    for (const k of deurwacht.get('kijk') || []) k(); deurwacht.delete('kijk')
+  } catch { /* volgende keer beter */ }
+}
+/// De camera geeft elke paar minuten een nieuwe tijdelijke sleutel.
+async function deurSleutel(vers) {
+  if (!vers && deurkijk && nu() - deurkijk.op < 3 * 60e3) return deurkijk.sleutel
+  const l = deurwacht.get('kijk') || []; deurwacht.set('kijk', l)
+  const klaar = new Promise(ja => { l.push(ja); setTimeout(ja, TEST ? 100 : 6000) })
+  if (nu() - deurvraag > 3000) { deurvraag = nu(); meld({ soort: 'deur', wat: 'kijk' }) }
+  await klaar; return deurkijk?.sleutel || ''
+}
+async function deurBeeld() {
+  if (deurfoto && nu() - deurfoto.op < 900) return deurfoto.beeld
+  for (const vers of [false, true]) {
+    const k = await deurSleutel(vers); if (!k || !inst.meldpunt) continue
+    const r = await fetch(new URL(`/api/camera_proxy/camera.fietscamera_hd_stream_direct?token=${k}`, inst.meldpunt), { signal: AbortSignal.timeout(10000) }).catch(() => null)
+    if (r?.ok) { const beeld = Buffer.from(await r.arrayBuffer()); if (beeld[0] === 0xff && beeld[1] === 0xd8) { deurfoto = { beeld, op: nu() }; return beeld } }
+  }
+  return null
+}
+function deurVoor(w) {
+  if (w !== 'm' && w !== 'a') return undefined
+  const x = stand.deur || {}
+  return { telefoons: (x.telefoons || []).filter(t => w === 'm' || t.van === w).map(t => ({ code: t.code, nr: t.nr, van: t.van, goed: t.goed, op: t.op, sleutel: t.van === w ? t.id : undefined })), geopend: (x.geopend || []).slice(0, 5), gebeld: deurkijk?.gebeld || null }
+}
+function deurTelefoon(b, w) {
+  const l = stand.deur?.telefoons || [], t = l.find(t => t.nr === b.nr); if (!t || (w !== 'm' && t.van !== w)) return false
+  if (b.weg === true) { stand.deur.telefoons = l.filter(x => x !== t); return }
+  if (b.goed !== true || w !== 'm') return 'Alleen in HomeHub kun je een telefoon goedkeuren.'
+  t.goed = true
+}
+async function deur(req, res, p, w, ip, buiten) {
+  if (p === '/api/deur/beeld' && req.method === 'GET') { const f = await deurBeeld(); if (!f) return stuur(res, 503, { fout: 'Geen beeld van de camera.' }); res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'Content-Length': f.length }); return res.end(f) }
+  if (req.method !== 'POST') return stuur(res, 404, { fout: 'Onbekend.' })
+  const host = String(req.headers.host || '').toLowerCase()
+  if (!buiten || !/^[a-z0-9.-]+$/.test(host)) return stuur(res, 400, { fout: 'Openen kan alleen op het beveiligde adres van de site.' })
+  const slot = 'deur' + w; if (opSlot(slot)) return stuur(res, 429, { fout: 'Te vaak geprobeerd. Wacht een kwartier.' })
+  const b = await lees(req), d = (stand.deur ||= { telefoons: [], geopend: [] })
+  if (p === '/api/deur/vraag') { if (!mag('deurvraag' + w, 60, 10 * 60e3)) return stuur(res, 429, { fout: 'Even rustig aan.' }); const v = crypto.randomBytes(32).toString('base64url'); deurvragen.set(v, { w, tot: nu() + 5 * 60e3 }); for (const [k, x] of deurvragen) if (x.tot < nu()) deurvragen.delete(k); return stuur(res, 200, { vraag: v }) }
+  // Elke vraag geldt één keer, voor één persoon en hooguit vijf minuten.
+  const v = deurvragen.get(b.vraag); deurvragen.delete(b.vraag); const vraag_ = v && v.w === w && v.tot > nu() ? b.vraag : null
+  if (p === '/api/deur/telefoon') {
+    const t = faceid.nieuw(b, vraag_, host); if (!t) { fout(slot, 5); return stuur(res, 400, { fout: 'Dat lukte niet. Probeer het nog eens.' }) }
+    if (d.telefoons.filter(x => x.van === w).length >= 4) return stuur(res, 400, { fout: 'Er staan al vier telefoons. Haal er eerst een weg.' })
+    if (!d.telefoons.some(x => x.id === t.id)) d.telefoons.push({ ...t, nr: id(), code: String(crypto.randomInt(1000, 10000)), van: w, goed: false, op: nu() })
+    bewaar(); return stuur(res, 200, { ok: true })
+  }
+  if (p === '/api/deur/open') {
+    const t = d.telefoons.find(x => x.id === b.id && x.van === w)
+    if (!t || !faceid.klopt(b, t, vraag_)) { fout(slot, 5); return stuur(res, 403, { fout: 'Face ID klopte niet. De deur blijft dicht.' }) }
+    if (!t.goed) return stuur(res, 403, { fout: 'Deze telefoon is nog niet goedgekeurd.' })
+    if (!mag('deuropen' + w, 6, 10 * 60e3)) return stuur(res, 429, { fout: 'De deur is net al een paar keer geopend. Wacht even.' })
+    fouten.delete(slot); const nummer = 'd' + id()
+    const goed = await new Promise(ja => { const slot_ = setTimeout(() => ja(null), TEST ? 300 : 12000); deurwacht.set(nummer, x => { clearTimeout(slot_); ja(x) }); meld({ soort: 'deur', wat: 'open', nummer }) }); deurwacht.delete(nummer)
+    if (!goed) return stuur(res, 503, { fout: goed === null ? 'Ik kreeg geen antwoord. Kijk zelf even of de deur open is.' : 'De deur ging niet open.' })
+    d.geopend = [{ w, op: nu() }, ...(d.geopend || [])].slice(0, 30); bewaar(); return stuur(res, 200, { ok: true })
+  }
+  return stuur(res, 404, { fout: 'Onbekend.' })
 }
 
 // Galgje
@@ -661,7 +734,7 @@ function alles(w) {
     films: w === 'tablet' ? [] : volgende(w), matches: stand.matches.map(m => ({ ...m, film: films.find(f => f.id === m.id) || m.film })).slice(0, 40), geteld: Object.values(swipes).filter(s => s[w] !== undefined).length,
     uitjes: stand.uitjes, aftellen: stand.aftellen.filter(a => a.op >= plus(vandaag, -1)).map(a => ({ ...a, nog: verschil(vandaag, a.op) })).sort((a, b) => a.op.localeCompare(b.op)),
     raden: stand.raden.map(r => r.soort === 'films' ? { ...r, opties: (stand.matches.length ? stand.matches.map(m => m.film.titel) : films.filter(f => f.thuis).map(f => f.titel)).slice(0, 12) } : r.id === 'eten' && stand.maaltijden.length ? { ...r, opties: stand.maaltijden.slice(0, 14) } : r),
-    gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, extra: w === 'tablet' ? undefined : !!inst.extra, koelkast: w === 'tablet' ? null : stand.koelkast || null, galg: galgVoor(w), reis: reis(w),
+    gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, extra: w === 'tablet' ? undefined : !!inst.extra, deur: deurVoor(w), koelkast: w === 'tablet' ? null : stand.koelkast || null, galg: galgVoor(w), reis: reis(w),
     voorraad: w === 'tablet' ? [] : [...stand.voorraad].sort((a, b) => (a.houdbaar || '9').localeCompare(b.houdbaar || '9') || a.naam.localeCompare(b.naam)), verslagtekst: verslag(vandaag), koken: stand.koken, uitslagen: stand.uitslagen.slice(0, 10),
   }
 }
@@ -738,7 +811,7 @@ const acties = {
   koken: b => { const l = v => Array.isArray(v) ? v.slice(0, 60).map(x => tekst(x, 1200)).filter(Boolean) : []; const k = { naam: tekst(b.naam, 120), stappen: l(b.stappen), nodig: l(b.nodig), stap: 0, op: nu() }; if (!k.naam || !k.stappen.length) return false; stand.koken = k },
   kookstap: b => { if (!stand.koken) return false; stand.koken.stap = Math.min(Math.max(Math.round(Number(b.stap)) || 0, 0), stand.koken.stappen.length - 1); stand.koken.op = nu() },
   kookklaar: () => { stand.koken = null },
-  galg: (b, w) => galgActie(b, w), koelkastweg: () => { stand.koelkast = null },
+  deurtelefoon: (b, w) => deurTelefoon(b, w), galg: (b, w) => galgActie(b, w), koelkastweg: () => { stand.koelkast = null },
   bedien: (b, w) => bedien(b, w), picnic: (b, w) => w === 'tablet' ? false : b.kijk ? void vraagPicnic() : naarPicnic(b, w),
   taak: (b, w) => {
     const t = tekst(b.tekst, 200); if (!t) return 'Schrijf op wat er moet gebeuren.'
@@ -826,6 +899,7 @@ const afhandelen = buiten => async (req, res) => {
 
     if (p.startsWith('/api/')) {
       if (!w) return stuur(res, 401, { fout: 'Log eerst in.' })
+      if (p.startsWith('/api/deur/')) return w === 'm' || w === 'a' ? await deur(req, res, p, w, ip, buiten) : stuur(res, 404, { fout: 'Onbekend.' })
       if (p === '/api/extra' && req.method === 'POST') return await extraWachtwoord(req, res, w, ip, buiten)
       if (p === '/api/koelkast' && req.method === 'POST') return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : await koelkast(req, res, w)
       if ((p === '/api/label/voorbeeld' || p === '/api/label/print') && req.method === 'POST') return await label(req, res, p, u, w)
@@ -895,6 +969,7 @@ export function bericht(t) {
   const [wat, ...rest] = String(t).split(' '), over = rest.join(' ')
   if (wat === 'huis') huisBij(over)
   else if (wat === 'picnic') picnicBij(over)
+  else if (wat === 'deur') deurBij(over)
   else if (wat === 'vertaald') vertaaldBij(over)
   else if (wat === 'klaar') klaar(over.trim(), 'm')
   else if (wat === 'morgen' && stand.klusjes.some(k => k.id === over.trim())) { stand.uitstel[over.trim()] = plus(dag(), 1); bewaar() }

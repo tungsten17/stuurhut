@@ -108,11 +108,12 @@ function schuif(tekst, knop, nu, vast, max = 100) {
 }
 function huis() {
   const x = d.huis
-  if (!x) return [kaart('Even kijken', h('p.stil', {}, 'Ik vraag het huis hoe het erbij staat. Duurt dit lang, trek de pagina dan omlaag.')), labelkaart(), extraKaart()]
+  if (!x) return [kaart('Even kijken', h('p.stil', {}, 'Ik vraag het huis hoe het erbij staat. Duurt dit lang, trek de pagina dan omlaag.')), labelkaart(), deurkaart(), extraKaart()]
   const lamp = (k, icoon, naam) => { const l = x[k]; return h('div.lamp', { class: `lamp${l.aan ? ' brandt' : ''}` }, h('button.schakel', { 'aria-pressed': String(l.aan), disabled: l.er ? null : '', onclick: () => knopje(k, !l.aan, y => { y[k].aan = !l.aan }) }, h('span.icoon', { 'aria-hidden': 'true' }, icoon), h('b', {}, naam), h('span', {}, !l.er ? 'Niet bereikbaar' : l.aan ? l.fel ? `Aan, ${l.fel}%` : 'Aan' : 'Uit')), l.aan && l.er && schuif('Felheid', k + '_fel', l.fel || 50, (y, v) => { y[k].fel = v })) }
   const scherm = (k, icoon, naam, extra) => h('div.lamp', { class: `lamp${x[k].aan ? ' brandt' : ''}` }, h('button.schakel', { 'aria-pressed': String(x[k].aan), onclick: () => knopje(k, !x[k].aan, y => { y[k].aan = !x[k].aan }) }, h('span.icoon', { 'aria-hidden': 'true' }, icoon), h('b', {}, naam), h('span', {}, x[k].aan ? 'Aan' : 'Uit')), x[k].aan && extra)
   const m = x.muziek
   return [
+    deurkaart(),
     kaart('Haken', h('p.stil', { style: { marginBottom: '12px' } }, x.haken ? 'Het haaklicht staat aan. Tel rustig door.' : 'Fel licht bij de bank, zodat je de steken weer ziet.'), h('div.knoppen', { style: { marginTop: 0 } }, h(x.haken ? 'button.knop.licht' : 'button.knop', { 'aria-pressed': String(x.haken), onclick: () => knopje('haken', true, y => { y.haken = true }) }, '🧶 Anne is aan het haken'), h(x.haken ? 'button.knop' : 'button.knop.licht', { onclick: () => knopje('haken', false, y => { y.haken = false }) }, 'Anne is klaar met haken'))),
     kaart('Licht', h('div.lampen', {}, lamp('woonkamer', '🛋️', 'Woonkamer'), lamp('plafond', '💡', 'Plafondlamp'), lamp('keuken', '🍳', 'Keukenlamp'))),
     m && kaart(m.speelt ? 'Er speelt' : 'Muziek op pauze', h('p', { style: { fontWeight: 650, fontSize: '19px', overflowWrap: 'anywhere' } }, m.titel), h('p.stil', {}, [m.artiest, m.op && `op ${m.op}`].filter(Boolean).join(', ')),
@@ -401,6 +402,50 @@ async function inloggen(fout, oud = {}) {
   const i = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: '12', 'aria-label': 'Pincode', placeholder: 'Pincode', value: oud.pin || '', style: { webkitTextSecurity: 'disc' } }), x = extraNodig && h('input.naam', { type: 'password', name: 'password', id: 'password', autocomplete: 'current-password', maxlength: '200', 'aria-label': 'Wachtwoord', placeholder: 'Wachtwoord' })
   app.replaceChildren(h('form.in', { method: 'post', action: '/', onsubmit: async e => { e.preventDefault(); try { await vraag('/api/inloggen', { pin: i.value, extra: x ? x.value : undefined }); extraNodig = null; begin() } catch (y) { if (y.info?.extra !== undefined) extraNodig = y.info.extra; inloggen(y.message, { pin: i.value }) } } }, h('div', { style: { fontSize: '54px' } }, '🏠'), h('h1', { style: { font: '700 28px/1.2 ui-rounded,system-ui' } }, document.title), h('p', {}, x ? 'Vul de pincode en het wachtwoord in' : 'Vul de pincode in'), x && h('input.verstopt', { type: 'text', name: 'username', autocomplete: 'username', value: 'samen', tabindex: '-1', 'aria-hidden': 'true', readonly: '' }), i, x, h('div.fout', { role: 'alert' }, fout || ''), h('button.knop', { type: 'submit', style: { background: '#ffc861', color: '#1c2340' } }, 'Naar binnen')))
   i.focus()
+}
+// Voordeur: meekijken en openen met Face ID
+const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), uit64 = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
+const wanneerom = t => `${wanneer(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' }).format(t)).toLowerCase()} om ${nl({ hour: '2-digit', minute: '2-digit' }, t)}`
+function deurkaart() {
+  const x = d.deur; if (!x) return null
+  const nieuw = d.wie === 'm' ? x.telefoons.filter(t => !t.goed) : []
+  return kaart('Voordeur', h('p.stil', {}, x.gebeld ? `Laatst aangebeld: ${wanneerom(x.gebeld)}` : 'Kijk wie er staat en doe open.'), h('div.knoppen', {}, h('button.knop', { onclick: deurBlad }, '🚪 Naar de voordeur')),
+    nieuw.map(t => h('div.vraagje', {}, h('p', {}, `${naam(t.van)} wil met een telefoon de voordeur kunnen openen. Staat daar code ${t.code}?`), h('div.knoppen', {}, h('button.knop', { onclick: () => doe('deurtelefoon', { nr: t.nr, goed: true }, 'Goedgekeurd.') }, 'Ja, goedkeuren'), h('button.knop.licht', { onclick: () => doe('deurtelefoon', { nr: t.nr, weg: true }, 'Geweigerd.') }, 'Nee')))))
+}
+function deurBlad() {
+  const beeld = h('img', { alt: 'De camera bij de voordeur' }), stip = h('span.live', {}, 'Even wachten…'), onder = h('div', {}), kan = window.isSecureContext && !!window.PublicKeyCredential
+  let mis = 0, vraagje = null, druk = false
+  blad(h('h2', {}, 'Voordeur'), h('p.stil', {}, d.deur.gebeld ? `Laatst aangebeld: ${wanneerom(d.deur.gebeld)}` : 'Zo ziet het er nu buiten uit.'), h('div.camera', {}, beeld, stip), onder)
+  const haal = async () => {
+    if (!beeld.isConnected) { URL.revokeObjectURL(beeld.src); return }
+    if (!document.hidden) try { const r = await fetch(met('/api/deur/beeld')); if (!r.ok) throw 0; const u = URL.createObjectURL(await r.blob()), oud = beeld.src; beeld.src = u; if (oud) URL.revokeObjectURL(oud); mis = 0; stip.textContent = '● Live' } catch { if (++mis > 2) stip.textContent = 'Geen beeld' }
+    setTimeout(haal, mis ? 3000 : 1000)
+  }
+  haal()
+  // De vraag ligt alvast klaar, want de iPhone wil Face ID direct na je tik starten.
+  const klaarzetten = async () => { vraagje = null; try { vraagje = (await vraag('/api/deur/vraag', {})).vraag } catch (e) { meld(e.message) } }
+  const verder = async () => { try { d = await vraag('/api/alles') } catch { /* zo weer */ } if (onder.isConnected) toon() }
+  const toon = () => {
+    const mijn = d.deur.telefoons.filter(t => t.van === d.wie), goed = mijn.filter(t => t.goed), wacht = mijn.filter(t => !t.goed)
+    if (!kan) return onder.replaceChildren(h('p.stil', { style: { margin: '14px 0' } }, d.wie === 'm' ? 'Openen doe je in HomeHub zelf, bij Deurbel.' : 'Openen kan alleen op anne.martijnhol.nl, met Face ID.'), log())
+    const open_ = goed.length && h('button.knop.deur', { onclick: async e => {
+      if (druk) return; if (!vraagje) return klaarzetten(); druk = true; const k = e.currentTarget, v = vraagje; vraagje = null; k.textContent = 'Even kijken wie je bent…'
+      try {
+        const c = await navigator.credentials.get({ publicKey: { challenge: uit64(v), rpId: location.hostname, userVerification: 'required', timeout: 60000, allowCredentials: goed.map(t => ({ type: 'public-key', id: uit64(t.sleutel) })) } }); k.textContent = 'De deur gaat open…'
+        await vraag('/api/deur/open', { vraag: v, id: c.id, client: b64(c.response.clientDataJSON), gegevens: b64(c.response.authenticatorData), hand: b64(c.response.signature) }); k.textContent = 'De deur is open'; meld('De deur is open.'); await new Promise(r => setTimeout(r, 4000))
+      } catch (y) { meld(y.name === 'NotAllowedError' ? 'Afgebroken. De deur blijft dicht.' : y.message) } druk = false; await klaarzetten(); verder()
+    } }, 'Open de voordeur')
+    const meedoen = !mijn.length && h('button.knop', { onclick: async () => {
+      if (druk) return; if (!vraagje) return klaarzetten(); druk = true; const v = vraagje; vraagje = null
+      try {
+        const c = await navigator.credentials.create({ publicKey: { challenge: uit64(v), rp: { id: location.hostname, name: document.title }, user: { id: new TextEncoder().encode('samen-' + d.wie), name: naam(d.wie), displayName: naam(d.wie) }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' }, attestation: 'none', timeout: 60000 } })
+        await vraag('/api/deur/telefoon', { vraag: v, id: c.id, client: b64(c.response.clientDataJSON), gegevens: b64(c.response.getAuthenticatorData()), sleutel: b64(c.response.getPublicKey()) }); meld('Gelukt. Nu nog goedkeuren.')
+      } catch (y) { meld(y.name === 'NotAllowedError' ? 'Afgebroken.' : y.message) } druk = false; await klaarzetten(); verder()
+    } }, 'Stel Face ID in voor de deur')
+    onder.replaceChildren(...[h('div.knoppen', {}, open_ || meedoen), !mijn.length && h('p.stil', {}, `Eenmalig. Daarna keurt ${naam('m')} je telefoon goed in HomeHub.`), !goed.length && wacht.map(t => h('p', { style: { margin: '14px 0' } }, `Nog even wachten: ${naam('m')} moet je telefoon goedkeuren in HomeHub, bij Samen, Huis. Jouw code is ${t.code}.`)), !goed.length && wacht.length ? h('div.knoppen', {}, h('button.knop', { onclick: verder }, 'Kijk of het al mag')) : null, log()].flat(3).filter(x => x))
+  }
+  const log = () => h('div', {}, d.deur.geopend.length ? [h('h3.plek', {}, 'Geopend via deze site'), d.deur.geopend.map(g => h('p.stil', {}, `${naam(g.w)}, ${wanneerom(g.op)}`))] : null, d.deur.telefoons.filter(t => t.goed).map(t => h('button.tekst', { style: { marginTop: '14px', textDecoration: 'underline' }, onclick: async () => { if (confirm('Deze telefoon kan de deur dan niet meer openen. Doorgaan?')) { await doe('deurtelefoon', { nr: t.nr, weg: true }, 'Weggehaald.'); verder() } } }, `Haal de telefoon van ${naam(t.van)} weg`)))
+  toon(); if (kan) klaarzetten()
 }
 /** Tweede wachtwoord instellen, wijzigen of weghalen. */
 function extraKaart() {
