@@ -630,6 +630,8 @@ const afhandelen = buiten => async (req, res) => {
   try {
     const u = new URL(req.url, 'http://x'), p = u.pathname, w = wie(req, buiten), ip = (buiten && String(req.headers['cf-connecting-ip'] || '').slice(0, 45)) || req.socket.remoteAddress
     res.buiten = buiten
+    // Van buiten altijd over de beveiligde verbinding.
+    if (buiten && req.headers['x-forwarded-proto'] === 'http' && /^[a-z0-9.-]+$/i.test(req.headers.host || '')) { res.writeHead(301, { Location: `https://${req.headers.host}${p.replace(/^\/+/, '/')}` }); return res.end() }
     if (buiten) { res.setHeader('Strict-Transport-Security', 'max-age=31536000'); res.setHeader('X-Robots-Tag', 'noindex, nofollow'); if (BINNEN.includes(p)) return stuur(res, 404, { fout: 'Onbekend.' }) }
     // Achtergrondmuziek voor het moordspel. Eén stukje dat naadloos doorloopt, als één lang bestand voor de JBL Bar.
     const lied = !buiten && p.match(/^\/geluid\/([a-z]{3,12})\.mp3$/)?.[1]
