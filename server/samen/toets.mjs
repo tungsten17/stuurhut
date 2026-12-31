@@ -27,6 +27,9 @@ s.bericht('daad de lampen gedimd'); s.bericht('daad de lampen gedimd'); const v 
 // Filmlicht
 const film = (pauze, ip = '192.168.2.20', soort = 'Movie') => [{ RemoteEndPoint: ip, NowPlayingItem: { Type: soort }, PlayState: { IsPaused: pauze } }]
 assert.equal(s.filmlicht(film(false, '100.80.1.2'), 0), null); assert.equal(s.filmlicht(film(false, '192.168.2.9', 'Audio'), 0), null)
+{ const x = (id, ip = '172.17.0.1') => ({ Id: 's', RemoteEndPoint: ip, NowPlayingItem: { Id: id, Type: 'Movie' } }), a = (thuis, op) => () => JSON.stringify({ thuis, op })
+  assert.equal(s.viaTunnel(x('1'), 1e6, a(false, 1000)), false); assert.equal(s.viaTunnel(x('1'), 1e6, a(true, 900)), false); assert.equal(s.viaTunnel(x('1'), 1e6, a(true, 995)), true)
+  assert.equal(s.viaTunnel(x('1'), 9e6, a(false, 9000)), true); assert.equal(s.viaTunnel(x('2'), 9e6, a(false, 9000)), false); assert.equal(s.viaTunnel(x('3', '100.1.1.1'), 1e6, a(true, 1000)), false) }
 assert.equal(s.filmlicht(film(false), 1e3).wat, 'dim'); assert.equal(s.filmlicht(film(false), 5e3), null)
 assert.equal(s.filmlicht(film(true), 6e3), null); assert.equal(s.filmlicht(film(true), 9.5e3).wat, 'terug'); assert.equal(s.filmlicht(film(false), 12e3).wat, 'dim')
 assert.equal(s.filmlicht([], 20e3), null); assert.equal(s.filmlicht(film(false, '192.168.2.20', 'Episode'), 40e3), null); assert.equal(s.filmlicht([], 60e3), null); assert.equal(s.filmlicht([], 91e3).wat, 'terug')

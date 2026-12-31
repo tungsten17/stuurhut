@@ -266,7 +266,7 @@ const boekSchrijf = () => { fs.writeFileSync(DAGBOEK + '.nieuw', JSON.stringify(
 /// Kijkt of er thuis iets speelt. Pauze zet het licht snel terug, stoppen pas na een halve minuut, want vaak volgt er nog een aflevering.
 export const licht = { stand: 'uit', sinds: 0 }
 export function filmlicht(sessies, t = nu()) {
-  const thuis = sessies.filter(s => ['Movie', 'Episode'].includes(s.NowPlayingItem?.Type) && thuisadres(s.RemoteEndPoint))
+  const thuis = sessies.filter(s => ['Movie', 'Episode'].includes(s.NowPlayingItem?.Type) && (thuisadres(s.RemoteEndPoint) || viaTunnel(s, t)))
   const speelt = thuis.some(s => !s.PlayState?.IsPaused), wens = speelt ? 'dim' : 'uit'
   if (wens === licht.stand) { licht.sinds = 0; return null }
   licht.sinds ||= t
@@ -276,6 +276,17 @@ export function filmlicht(sessies, t = nu()) {
   return { soort: 'filmlicht', wat: wens === 'dim' ? 'dim' : 'terug' }
 }
 export const thuisadres = a => { const ip = (a || '').replace(/^::ffff:/, '').replace(/^\[|\](:\d+)?$/g, ''); return inst.thuisnet ? ip.startsWith(inst.thuisnet) : false }
+/// HomeHub kijkt via de eigen Tailscale-verbinding, en dan ziet Jellyfin alleen het adres van de server zelf.
+/// De server beantwoordt daarom de vraag of die iPhone nu op de wifi thuis zit (samen-thuis.sh). Eenmaal thuis blijft dat gelden tot de film stopt.
+const tunnelThuis = new Set()
+export function viaTunnel(s, t = nu(), lees = f => fs.readFileSync(f, 'utf8')) {
+  if (!/^(::ffff:)?172\.17\.0\.1$/.test(s.RemoteEndPoint || '')) return false
+  const wie = `${s.Id || s.DeviceId}|${s.NowPlayingItem?.Id}`
+  if (tunnelThuis.has(wie)) return true
+  try { const a = JSON.parse(lees(path.join(MAP, 'thuis.json'))); if (a.thuis === true && Math.abs(t - a.op * 1000) < 20000) { tunnelThuis.add(wie); if (tunnelThuis.size > 200) tunnelThuis.delete(tunnelThuis.values().next().value); return true } } catch { /* nog geen antwoord */ }
+  try { fs.writeFileSync(path.join(MAP, 'vraag-thuis'), String(t)) } catch { /* volgende keer */ }
+  return false
+}
 async function kijkJellyfin() {
   try { const m = filmlicht(await (await jelly('/Sessions?activeWithinSeconds=60')).json()); if (m) await meld(m) } catch { /* Jellyfin start opnieuw op of is even weg */ }
 }
