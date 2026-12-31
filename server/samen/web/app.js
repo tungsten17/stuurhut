@@ -167,7 +167,7 @@ function picnicBlad() {
 }
 function receptErbij() {
   const i = h('input', { id: 'link', type: 'url', maxlength: '900', placeholder: 'https://', autocapitalize: 'none' }), k = h('button.knop', { type: 'submit' }, 'Haal op')
-  blad(h('form', { onsubmit: async e => { e.preventDefault(); k.disabled = true; k.textContent = 'Even lezen…'; try { const r = await vraag('/api/recept', { link: i.value }); dicht(); meld(r.al ? 'Deze stond er al in.' : 'Het recept staat erin.'); await haalRecepten(); receptBlad(r.slug) } catch (x) { meld(x.message); if (x.info?.plakken) return bewerkBlad(leeg(x.info.link), 0, 1); k.disabled = false; k.textContent = 'Haal op' } } }, h('h2', {}, 'Recept toevoegen'), h('label', { for: 'link' }, 'Link van het recept'), i,
+  blad(h('form', { onsubmit: async e => { e.preventDefault(); k.disabled = true; k.textContent = 'Lezen en vertalen…'; try { const r = await vraag('/api/recept', { link: i.value }); dicht(); meld(r.al ? 'Deze stond er al in.' : 'Het recept staat erin.'); await haalRecepten(); receptBlad(r.slug) } catch (x) { meld(x.message); if (x.info?.plakken) return bewerkBlad(leeg(x.info.link), 0, 1); k.disabled = false; k.textContent = 'Haal op' } } }, h('h2', {}, 'Recept toevoegen'), h('label', { for: 'link' }, 'Link van het recept'), i,
     h('div.knoppen', {}, k, navigator.clipboard?.readText && h('button.knop.licht', { type: 'button', onclick: async () => { try { i.value = (await navigator.clipboard.readText()).trim().slice(0, 900) } catch { meld('Plakken mag niet van je telefoon. Houd het vak ingedrukt.') } } }, 'Plak'), h('button.knop.licht', { type: 'button', onclick: dicht }, 'Annuleer')), h('p.stil', { style: { marginTop: '16px' } }, 'Geen link, of werkt hij niet? Plak dan de tekst, of typ het recept zelf.'), h('div.knoppen', {}, h('button.knop.licht', { type: 'button', onclick: () => bewerkBlad(leeg(''), 0, 1) }, 'Plak tekst of typ zelf'))))
 }
 const receptFoto = x => met(`/api/recept/foto?id=${x.id}&v=${encodeURIComponent(x.foto)}`)
@@ -229,11 +229,11 @@ function bewerkBlad(x, n, deel) {
   naam.value = x.naam; pers.value = n || ''; tijd.value = x.tijd; ing.value = nodig.join('\n'); stap.value = x.stappen.map(s => s.replace(/\n\s*\n/g, '\n')).join('\n\n')
   const eerst = [ing.value, stap.value], nieuw = !x.slug, plak = nieuw && h('textarea', { rows: '3', placeholder: 'Plak hier alles tegelijk', oninput: () => { const o = ontleed(plak.value); if (!o.nodig.length && !o.stappen.length) return; naam.value ||= o.naam; pers.value ||= o.personen; tijd.value ||= o.tijd; ing.value = o.nodig.join('\n'); stap.value = o.stappen.join('\n\n'); for (const [v, l] of [[ing, o.nodig], [stap, o.stappen.flatMap(s => [s, ''])]]) v.rows = hoog(l, 34); meld('Ingevuld. Kijk even of het klopt.') } })
   blad(h('form', { onsubmit: async e => {
-    e.preventDefault(); k.disabled = true
+    e.preventDefault(); k.disabled = true; if (nieuw) k.textContent = 'Bewaren en vertalen…'
     const b = { slug: x.slug, naam: naam.value, personen: Number(pers.value) || 0, tijd: tijd.value, link: nieuw ? x.link : undefined }
     if (deel !== 1 || ing.value !== eerst[0]) b.nodig = ing.value.split('\n')
     if (stap.value !== eerst[1]) b.stappen = stap.value.split(/\n\s*\n/)
-    try { const r = await vraag('/api/recept/bewaar', b); meld('Bewaard.'); haalRecepten(); receptBlad(r.slug) } catch (y) { k.disabled = false; meld(y.message) }
+    try { const r = await vraag('/api/recept/bewaar', b); meld('Bewaard.'); haalRecepten(); receptBlad(r.slug) } catch (y) { k.disabled = false; k.textContent = 'Bewaar'; meld(y.message) }
   } }, h('h2', {}, nieuw ? 'Nieuw recept' : 'Recept bewerken'), nieuw && veld('rx', 'Tekst van de pagina', plak, 'Open het recept, houd de tekst ingedrukt, kies Selecteer alles en Kopieer. Ik verdeel het over de vakken hieronder.'), nieuw && x.link && h('p', {}, h('a', { href: x.link, target: '_blank', rel: 'noreferrer' }, 'Open het recept')), veld('rn', 'Titel', naam), veld('rp', 'Personen', pers), veld('rt', 'Tijd', tijd), veld('ri', 'Ingrediënten', ing, 'Elk ingrediënt op een eigen regel.'), veld('rs', 'Zo maak je het', stap, 'Laat een lege regel tussen de stappen.'),
   h('div.knoppen', {}, k, h('button.knop.licht', { type: 'button', onclick: () => nieuw ? dicht() : receptBlad(x.slug, n) }, 'Annuleer'))))
   document.activeElement?.blur(); laag.firstChild.scrollTop = 0

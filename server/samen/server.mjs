@@ -267,6 +267,41 @@ const EENHEID = "gram|gr|g|kilo|kg|ml|milliliter|cl|dl|deciliter|liter|l|el|eetl
 /// Waar je in de winkel op zoekt: het product zonder hoeveelheid en bereiding.
 function zoekwoord(regel) { const t = ' ' + String(regel).replace(/\([^)]*\)/g, ' ').split(',')[0] + ' ', uit = t.replace(/\d+([.,/]\d+)?|[½¼¾⅓⅔⅛]|(?<=\s)-(?=\s)/g, ' ').replace(/\s+/g, '  ').replace(new RegExp(`(?<=\\s)(?:${EENHEID})\\.?(?=\\s)`, 'gi'), ' ').replace(/\s+/g, ' ').trim(); return uit || regel }
 const GOED = t => /^[\p{L}\p{N}_-]{1,200}$/u.test(String(t || '')), regelVan = g => tekst([g.display, g.originalText, g.note].find(v => v?.trim()) || g.food?.name || '', 300)
+// Buitenlandse recepten gaan meteen naar het Nederlands, via de assistent van Home Assistant. Elk recept één keer.
+const wachtend = new Map()
+function vertaaldBij(t) {
+  const [nr, i, n, stuk = ''] = t.split(' '), v = wachtend.get(nr); if (!v || !(Number(n) <= 40)) return
+  v.stukken[Number(i) - 1] = stuk; if (v.stukken.filter(x => x !== undefined).length < Number(n)) return
+  try { const tekst_ = Buffer.from(v.stukken.join('').slice(1), 'base64').toString(), lijst = JSON.parse(tekst_.slice(tekst_.indexOf('['), tekst_.lastIndexOf(']') + 1)); v.klaar(Array.isArray(lijst) && lijst.length === v.aantal && lijst.every(x => typeof x === 'string' && x.trim()) ? lijst : null) } catch { v.klaar(null) }
+}
+function vraagVertaling(teksten) {
+  const nummer = 'v' + id()
+  return new Promise(ja => { const klaar = x => { clearTimeout(slot); wachtend.delete(nummer); ja(x) }, slot = setTimeout(() => klaar(null), TEST ? 200 : 85000); wachtend.set(nummer, { stukken: [], aantal: teksten.length, klaar }); meld({ soort: 'vertaal', nummer, teksten }) })
+}
+/// Telt woorden die vrijwel alleen in het Nederlands voorkomen.
+export function isNederlands(t) { const w = t.toLowerCase().match(/\p{L}+/gu) || [], n = w.filter(x => /^(het|een|en|van|met|voor|niet|naar|tot|uit|snijd?|snij|voeg|bak|kook|roer|toe|eetlepels?|theelepels?|uur|minuten|ui|uien|teentjes?|peper|zout|boter|melk|eieren|suiker|bloem|kip|kaas|door|meng|verwarm|oven|gram|el|tl|stuks?|op|aan|dan|zijn|of|om)$/.test(x)).length; return !w.length || n / w.length > .16 }
+const bezigVertalen = new Map()
+function vertaal(slug) { if (!bezigVertalen.has(slug)) bezigVertalen.set(slug, vertaalNu(slug).catch(e => { console.log('Vertalen:', e.message); return slug }).finally(() => bezigVertalen.delete(slug))); return bezigVertalen.get(slug) }
+async function vertaalNu(slug) {
+  const r = await mealie('/recipes/' + encodeURIComponent(slug)); if (!r.ok) return slug
+  const x = await r.json(), al = (stand.vertaald ||= {}); if (al[x.id] === 'ja' || al[x.id] >= 3) return slug
+  const ing = x.recipeIngredient || [], st = x.recipeInstructions || [], teksten = [], plek = t => { const v = tekst(t, 4000); return v ? teksten.push(v) - 1 : -1 }
+  const p = { naam: plek(x.name), over: plek(x.description), tijd: plek(x.totalTime), ing: ing.map(g => [plek(regelVan(g)), plek(g.title)]), st: st.map(g => [plek(g.text), plek(g.title)]) }
+  if (isNederlands(teksten.join(' '))) { al[x.id] = 'ja'; bewaar(); return slug }
+  const nl = await vraagVertaling(teksten)
+  if (!nl) { al[x.id] = (al[x.id] || 0) + 1; bewaar(); return slug }
+  const f = path.join(MAP, 'recepten-origineel.json'); let oud = {}; try { oud = JSON.parse(fs.readFileSync(f, 'utf8')) } catch { /* nog geen */ } oud[x.id] = x; fs.writeFileSync(f, JSON.stringify(oud), { mode: 0o600 })
+  const op = i => i < 0 ? '' : tekst(nl[i], 4000)
+  const u = await mealie('/recipes/' + encodeURIComponent(slug), { method: 'PATCH', body: JSON.stringify({ name: op(p.naam).slice(0, 150) || x.name, description: op(p.over), totalTime: op(p.tijd) || x.totalTime, recipeIngredient: ing.map((g, i) => ({ ...(g.referenceId ? { referenceId: g.referenceId } : {}), title: op(p.ing[i][1]) || null, note: op(p.ing[i][0]), quantity: 0 })), recipeInstructions: st.map((g, i) => ({ ...g, title: op(p.st[i][1]), text: op(p.st[i][0]) })) }) })
+  al[x.id] = u.ok ? 'ja' : (al[x.id] || 0) + 1; bewaar(); if (!u.ok) return slug
+  for (const l of luisteraars) l.write('data: nieuw\n\n')
+  return (await u.json()).slug
+}
+/// Kijkt elke minuut of er ergens een nieuw recept bij kwam, ook als HomeHub het toevoegde.
+async function vertaalNieuw() {
+  if (!inst.mealie?.sleutel) return
+  try { const r = await mealie('/recipes?page=1&perPage=200&orderBy=created_at&orderDirection=desc'); if (!r.ok) return; for (const x of (await r.json()).items) if (stand.vertaald?.[x.id] !== 'ja' && !(stand.vertaald?.[x.id] >= 3)) await vertaal(x.slug) } catch (e) { console.log('Vertalen:', e.message) }
+}
 async function recepten(req, res, p, u, w, buiten) {
   if (p === '/api/koppel' && req.method === 'POST') {
     if (w !== 'm' || buiten) return stuur(res, 404, { fout: 'Onbekend.' })
@@ -309,7 +344,7 @@ async function recepten(req, res, p, u, w, buiten) {
       if (!r.ok && nieuw) await mealie('/recipes/' + encodeURIComponent(b.slug), { method: 'DELETE' })
       else if (r.ok && nieuw) { stand.daden.push({ op: nu(), tekst: `een recept erbij gezet door ${naam(w)}` }); bewaar() }
       if (!r.ok) return stuur(res, 400, { fout: 'Mealie wil dit niet bewaren. Bestaat er al een recept met deze naam?' })
-      return stuur(res, 200, { slug: (await r.json()).slug })
+      const na = (await r.json()).slug; return stuur(res, 200, { slug: nieuw ? await vertaal(na) : na })
     }
     if (p === '/api/recept/nieuwefoto' && req.method === 'POST') {
       const slug = u.searchParams.get('naam') || '', stukken = []; let n = 0; if (!GOED(slug)) return stuur(res, 404, { fout: 'Dit recept is er niet meer.' })
@@ -328,7 +363,7 @@ async function recepten(req, res, p, u, w, buiten) {
       const al = (await lijst()).find(x => kaal(x.orgURL) === kaal(url)); if (al) return stuur(res, 200, { slug: al.slug, al: true })
       const r = await mealie('/recipes/create/url', { method: 'POST', body: JSON.stringify({ url }) })
       if (!r.ok) return stuur(res, 400, { plakken: true, link: url, fout: /(^|\.)ah\.nl$/.test(host) ? 'Albert Heijn laat onze server niet binnen. Plak de tekst van de pagina.' : 'Hier kan ik geen recept uit halen. Plak de tekst van de pagina.' })
-      const slug = await r.json(); stand.daden.push({ op: nu(), tekst: `een recept erbij gezet door ${naam(w)}` }); bewaar(); return stuur(res, 200, { slug })
+      const slug = await vertaal(await r.json()); stand.daden.push({ op: nu(), tekst: `een recept erbij gezet door ${naam(w)}` }); bewaar(); return stuur(res, 200, { slug })
     }
   } catch (e) { return stuur(res, 503, { fout: /Mealie/.test(e.message) ? e.message : 'Mealie geeft geen antwoord.' }) }
   return stuur(res, 404, { fout: 'Onbekend.' })
@@ -692,6 +727,7 @@ export function bericht(t) {
   const [wat, ...rest] = String(t).split(' '), over = rest.join(' ')
   if (wat === 'huis') huisBij(over)
   else if (wat === 'picnic') picnicBij(over)
+  else if (wat === 'vertaald') vertaaldBij(over)
   else if (wat === 'klaar') klaar(over.trim(), 'm')
   else if (wat === 'morgen' && stand.klusjes.some(k => k.id === over.trim())) { stand.uitstel[over.trim()] = plus(dag(), 1); bewaar() }
   else if (wat === 'daad' && over) { stand.daden.push({ op: nu(), tekst: tekst(over, 120) }); stand.daden = stand.daden.slice(-300); bewaar() }
@@ -702,7 +738,7 @@ if (!TEST) {
   server.listen(POORT, () => console.log('Samen luistert op', POORT))
   // Alleen bereikbaar voor het verbindingsprogramma op de server zelf, zie samen-buiten.sh.
   buitenserver.listen(POORT + 1, () => console.log('Ingang van buiten luistert op', POORT + 1))
-  setInterval(tik, 60e3); laadFilms(); laadWeer()
+  setInterval(tik, 60e3); { let loopt = false; setInterval(async () => { if (loopt) return; loopt = true; try { await vertaalNieuw() } finally { loopt = false } }, 60e3) } laadFilms(); laadWeer()
   if (inst.ntfy) luister()
   setTimeout(vraagHuis, 3000); setTimeout(vraagPicnic, 6000)
   if (inst.jellyfin) setInterval(kijkJellyfin, 4000)
