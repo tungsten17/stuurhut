@@ -637,7 +637,11 @@ const acties = {
     if (!u.naam) return false
     const i = stand.uitjes.findIndex(x => x.id === u.id); if (i < 0) stand.uitjes.unshift(u); else stand.uitjes[i] = { ...stand.uitjes[i], ...u, door: stand.uitjes[i].door, op: stand.uitjes[i].op, cijfers: stand.uitjes[i].cijfers, plek: u.plek || stand.uitjes[i].plek }
   },
-  cijfer: (b, w) => { const u = stand.uitjes.find(u => u.id === b.id); if (!u) return false; u.cijfers[w] = Math.min(Math.max(Number(b.cijfer) || 1, 1), 10); u.geweest ||= dag() },
+  cijfer: (b, w) => { const u = stand.uitjes.find(u => u.id === b.id); if (!u) return false; u.cijfers ||= {}
+    // Cijfer weg: is er geen cijfer meer over, dan staat het uitje weer op de lijst van nog te doen.
+    if (b.cijfer === null) { delete u.cijfers[w]; if (!Object.keys(u.cijfers).length) u.geweest = null; return }
+    u.cijfers[w] = Math.min(Math.max(Number(b.cijfer) || 1, 1), 10); u.geweest ||= dag() },
+  nietgeweest: b => { const u = stand.uitjes.find(u => u.id === b.id); if (!u) return false; u.geweest = null; u.cijfers = {} },
   uitjeweg: b => { stand.uitjes = stand.uitjes.filter(u => u.id !== b.id) },
   aftellen: b => { if (!tekst(b.titel) || !isDag(b.op)) return false; const a = { id: tekst(b.id, 40) || id(), titel: tekst(b.titel, 60), icoon: tekst(b.icoon, 8) || '🎉', op: b.op }, i = stand.aftellen.findIndex(x => x.id === a.id); if (i < 0) stand.aftellen.push(a); else stand.aftellen[i] = a },
   aftelweg: b => { stand.aftellen = stand.aftellen.filter(a => a.id !== b.id) },
