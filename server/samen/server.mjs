@@ -532,10 +532,10 @@ async function laadQuizfilms() {
 /// Na deze tijd kijkt de server zelf of de vraag voorbij is, of dat Spotify niets liet horen.
 function quizTijd() {
   const s = stand.quiz; if (!s) return
-  if (quiz.tijd(s, nu())) { clearTimeout(quizklok); bewaar() } else if (s.fase === 'wacht' && !s.mis && nu() > s.sinds + 55000) { s.mis = 'Spotify gaf geen antwoord.'; bewaar() }
+  if (quiz.tijd(s, nu())) { clearTimeout(quizklok); bewaar() } else if (s.fase === 'wacht' && !s.mis && nu() > s.sinds + 90000) { s.mis = 'Spotify gaf geen antwoord.'; bewaar() }
 }
 const quizZet = ms => { clearTimeout(quizklok); quizklok = setTimeout(quizTijd, ms + 60); quizklok.unref?.() }
-const quizMuziek = (s, wat) => { s.sinds = nu(); s.mis = null; s.fase = 'wacht'; s.nummer = 'q' + id(); quizZet(55000); meld({ soort: 'quiz', wat, nummer: s.nummer, lijst: wat === 'start' ? s.uri : '' }) }
+const quizMuziek = (s, wat) => { s.sinds = nu(); s.mis = null; s.fase = 'wacht'; s.nummer = 'q' + id(); quizZet(90000); meld({ soort: 'quiz', wat, nummer: s.nummer, lijst: wat === 'start' ? s.uri : '' }) }
 const quizPauze = () => meld({ soort: 'quiz', wat: 'pauze' })
 const muzieklijsten = () => [...(stand.muzieklijsten || []), ...quiz.lijsten]
 function quizFilmvraag(s) { const l = quizfilmlijst.length ? quizfilmlijst : films, v = quiz.filmvraag(l, (stand.quizoud || []).slice(0, Math.floor(l.length / 2))); if (!v) return 'Ik kan nu geen films vinden. Probeer het zo nog eens.'; stand.quizoud = [v.film, ...(stand.quizoud || [])].slice(0, 300); quiz.stel(s, v, nu()); quizZet(quiz.TIJD.film) }
