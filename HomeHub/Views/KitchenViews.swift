@@ -161,7 +161,7 @@ struct KitchenView: View {
     }
 }
 /// Een link plakken of typen. De app vist zelf de link uit een bericht.
-private struct AddRecipeView: View {
+struct AddRecipeView: View {
     let done: (IncomingRecipe) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""

@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        deel: [td]
+        deel: [ua, ub, uc]
     runs-on: macos-26-intel
     timeout-minutes: 70
     steps:
@@ -59,6 +59,9 @@ jobs:
           if [ $D = tb ]; then shot root 00-opwarmen 100; shot x-paper 13-blad 38 ; shot x-steam 14-steam 38 ; shot x-chill 15-afkoel 38 ; shot x-subscriptions 16-abonnementen 38 ; shot x-memory 17-geheugen 38 ; shot x-pets 18-katten 38 ; shot x-wake 19-wekker 38 ; shot x-tycoon 20-tycoon 38 ; shot x-diary 21-dagboek 38 ; shot x-box 22-kastje 38 ; shot x-install 23-installatie 38 ; shot x-fridge 24-koelkast 38; fi
           if [ $D = tc ]; then shot root 00-opwarmen 100; shot recept 25-recept 38 ; shot koken 26-koken 38 ; shot receptlink 27-receptlink 38 ; shot x-ask 28-vraag 38 ; shot x-kitchen 29-eten 38 ; shot dubbel 30-dubbel 38 ; shot rootparcels 31-pakketten 38 ; shot stroom 32-stroom 38 ; shot extra-deur 33-deur 38 ; shot roothome 34-huis 38 ; shot share 35-delen 38 ; shot x-roster 36-rooster 38; fi
           if [ $D = td ]; then shot root 00-opwarmen 100; shot startsamen 40-startsamen 60; shot x-counting 41-aftellen 60; shot x-week 42-week 60; shot webspelen 43-spelen 60; shot webfilms 44-films 60; shot x-wake 45-wekker 60; shot x-chores 46-klusjes 60; shot receptenlijst 47-delen 60; fi
+          if [ $D = ua ]; then shot root 00-opwarmen 100; shot drone 01-drone 45; shot games 02-games 38; shot spelyahtzee 03-yahtzee 50; shot samentab 04-samen 40; shot x-pets 05-katten 40; shot kat 06-kat 45; shot x-list 07-lijstje 40; shot startsamen 08-start 45; shot menu 09-menu 30; fi
+          if [ $D = ub ]; then shot root 00-opwarmen 100; shot audio 10-audio 45; shot speler 11-speler 50; shot recept 12-recept 40; shot x-kitchen 13-eten 40; shot receptbij 14-receptbij 40; shot koken 15-koken 40; shot x-stock 16-voorraad 40; shot x-stockScan 17-scan 40; shot x-useUp 18-restjes 45; shot picnicbestel 19-picnic 40; fi
+          if [ $D = uc ]; then shot root 00-opwarmen 100; shot x-receipts 20-bonnen 45; shot pakketbij 21-pakketbij 40; shot share 22-delen 45; shot toast 23-toast 30; shot verbergen 24-verbergen 35; shot kopie 25-kopie 35; shot icloud 26-icloud 30; shot setup 27-begin 30; shot terugzetten 28-terug 30; shot zoekdonker 29-zoekdonker 40; shot zoekdobbel 30-zoekdobbel 40; shot rootmanage 31-beheer 35; shot receptenlijst 32-delen 30; fi
           if [ $D = q ]; then shot root 00-opwarmen 100; shot extra-tv 10-tv 24; shot extra-muziek 11-muziek 22; shot extra-sfeer 12-sfeer 24; shot extra-winkel 13-winkel 24; shot extra-aanbod 14-aanbod 30; shot extra-eten 15-eten 30; shot recept 16-recept 26; fi
           if [ $D = r ]; then shot root 00-opwarmen 100; shot extra-kijk 20-kijk 35; shot extra-sets 21-sets 18; shot filmset 22-set 30; shot extra-jaar 23-jaar 45; shot rootmedia 24-media 35; shot roothome 25-huis 22; shot rootmanage 26-beheer 16; fi
           if [ $D = s ]; then shot root 00-opwarmen 100; shot rootparcels 09-pakketten 20; shot pakketbij 70-pakketbij 30; shot afhalen 71-afhalen 14; shot rootdocuments 05-documenten 40; shot dubbel 72-dubbel 30; shot belasting 73-belasting 30; shot extra-docs 74-docs 18; shot mediadetail 75-film 35; shot downloads 76-downloads 35; shot zoeken 24-zoeken 18; shot roothome 19-thuis 20; shot rootmanage 18-beheer 16; fi

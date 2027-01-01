@@ -249,6 +249,9 @@ private struct PreviewScreen: View {
         case "games", "drone", "samentab": RootView().onAppear { router.tab = name == "games" ? .games : name == "drone" ? .drone : .samen }
         case "audio": MediaView().onAppear { router.mediaSection = .audio }.task { await store.loadContainers() }
         case "speler": MediaView().onAppear { router.mediaSection = .audio }.task { await store.loadContainers(); if let b = try? await services.audioShelf(store)?.books().first { await AudioPlayer.shared.start(b) { services.audioShelf(store) } } }.sheet(isPresented: .constant(AudioPlayer.shared.session != nil)) { AudioPlayerView() }
+        case "kat": NavigationStack { if let c = Together.shared.state?.katten?.first { CatView(id: c.id, last: c) } else { ProgressView() } }.task { await store.loadExtra(); await Together.shared.load(services, store) }
+        case "picnicbestel": NavigationStack { if let c = Together.shared.state?.picnicbesteld { PicnicStockView(cart: c) } else { ProgressView() } }.task { await store.loadExtra(); await Together.shared.load(services, store) }
+        case "receptbij": Color.clear.sheet(isPresented: .constant(true)) { AddRecipeView { _ in }.presentationDetents([.medium, .large]) }
         case "verbergen": NavigationStack { HiddenPagesView() }
         case "icloud": NavigationStack { DriveHelpView() }
         case "terugzetten": NavigationStack { RestoreView() }
