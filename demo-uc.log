@@ -1,0 +1,32 @@
+== 00-opwarmen
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 20-bonnen
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 21-pakketbij
+== 22-delen
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 23-toast
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 24-verbergen
+== 25-kopie
+== 26-icloud
+== 27-begin
+== 28-terug
+== 29-zoekdonker
+== 30-zoekdobbel
+== 31-beheer
+== 32-delen
