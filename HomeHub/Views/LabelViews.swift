@@ -125,7 +125,7 @@ final class Outbox {
             do {
                 let job = try await client.upload(item.data, filename: item.filename, title: item.title, mime: "application/pdf")
                 try? FileManager.default.removeItem(at: file)
-                if case .refused(let why) = try? await client.result(of: job, patience: 60) { store.alert = AppAlert(title: item.title, message: why) } else { Toast.shared.show("\(item.title) staat in Paperless", "checkmark.circle.fill") }
+                if let job, case .refused(let why) = try? await client.result(of: job, patience: 60) { store.alert = AppAlert(title: item.title, message: why) } else { Toast.shared.show("\(item.title) staat in Paperless", "checkmark.circle.fill") }
             } catch ServiceError.http(_, let code, let why) where (400..<500).contains(code) && code != 408 {
                 try? FileManager.default.removeItem(at: file)
                 store.alert = AppAlert(title: item.title, message: why ?? "Paperless neemt dit bestand niet aan.")

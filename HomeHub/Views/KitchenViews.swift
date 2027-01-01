@@ -77,6 +77,88 @@ struct RegularsView: View {
         }
         .pageTitle("Vaste producten")
     }
+    private func add() {
+        let name = new.trimmingCharacters(in: .whitespaces), list = Regular.load(text)
+        guard !name.isEmpty, !list.contains(where: { $0.name == name }) else { return }
+        text = Regular.save(Regular.learn([Regular(name: name.capitalizedFirst, count: 1, last: Date(), isPinned: true)] + list, [])); new = ""
+    }
+}
+
+// MARK: Recepten en weekmenu
+
+struct KitchenView: View {
+    @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    @Environment(Router.self) private var router
+    @State private var shows = "alles"
+    @State private var meals: [Mealie.Meal] = []
+    @State private var recipes: [Mealie.Recipe] = []
+    @State private var search = ""
+    @State private var isAdding = false
+    @State private var importing: IncomingRecipe?
+    @State private var next: IncomingRecipe?
+    @State private var isBusy = false
+    @State private var hasLoaded = false
+    @State private var error: String?
+    @State private var planning: Day?
+    private struct Day: Identifiable { let date: Date; var id: Date { date } }
+    private var days: [Date] { (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: Calendar.current.startOfDay(for: Date())) } }
+
+    var body: some View {
+        Group {
+            if services.secrets[.mealie] == nil { ConnectPrompt(service: .mealie, text: "Mealie staat klaar op je server. Koppel hem, dan staan hier je recepten en je weekmenu.") }
+            else {
+                List {
+                    Section { Picker("Toon", selection: $shows) { Text("Recepten").tag("alles"); Text("Weekmenu").tag("menu") }.pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
+                    if shows == "menu" { menu } else { book }
+                }
+                .overlay { if let error, meals.isEmpty, recipes.isEmpty { ContentUnavailableView("Mealie werkt niet", systemImage: "exclamationmark.triangle", description: Text(error)) } }
+                .refreshable { await load() }
+            }
+        }
+        .pageTitle("Eten")
+        .toolbar { if services.secrets[.mealie] != nil { ToolbarItem(placement: .primaryAction) { Button("Recept toevoegen", systemImage: "plus") { isAdding = true } } } }
+        // Het importscherm hoort bij deze pagina zelf. Anders zou het pas komen nadat je Eten sluit.
+        .sheet(isPresented: $isAdding, onDismiss: { if let n = next { next = nil; shows = "alles"; importing = n } }) { AddRecipeView { next = $0; isAdding = false }.presentationDetents([.medium, .large]).lockable() }
+        .sheet(item: $importing, onDismiss: { Task { await load() } }) { RecipeImportView(incoming: $0).lockable() }
+        .onChange(of: router.recipe) { old, new in if old != nil && new == nil { Task { await load() } } }
+        .sheet(item: $planning) { d in NavigationStack { MealPicker(date: d.date, recipes: recipes) { await load() } }.lockable() }
+        .task(id: services.baseURL(.mealie, store)) { if store.containers.isEmpty { await store.loadContainers() }; await load() }
+    }
+    @ViewBuilder private var menu: some View {
+        ForEach(days, id: \.self) { day in
+            let mine = meals.filter { $0.date.hasPrefix(Mealie.day(day)) }
+            Section(Calendar.current.isDateInToday(day) || Calendar.current.isDateInTomorrow(day) ? Format.day(day) : day.formatted(Date.FormatStyle(locale: Locale(identifier: "nl_NL")).weekday(.wide).day().month(.wide)).capitalizedFirst) {
+                ForEach(mine) { m in
+                    Group { if let r = m.recipe { NavigationLink { RecipeView(slug: r.slug, title: r.name) } label: { row(r) } } else { Label(m.name, systemImage: "fork.knife") } }
+                        .swipeActions { Button("Verwijder", role: .destructive) { Task { do { try await services.mealie(store)?.unplan(m.id); await load() } catch { store.show(m.name, error) } } } }
+                }
+                if Calendar.current.isDateInToday(day), mine.isEmpty { ExtraRow(extra: .useUp) }
+                Button(mine.isEmpty ? "Kies wat je eet" : "Nog iets", systemImage: "plus") { planning = Day(date: day) }
+            }
+        }
+    }
+    @ViewBuilder private var book: some View {
+        let shown = recipes.filter { search.isEmpty || Match.hit(search, [$0.name, $0.description ?? ""]) }
+        Section { TextField("Zoek een recept", text: $search) }
+        if search.isEmpty { Section { ExtraRow(extra: .fridge); ExtraRow(extra: .useUp); NavigationLink { ShareHelpView() } label: { RowLabel("Delen vanuit andere apps", systemImage: "square.and.arrow.up") } } }
+        Section { ForEach(shown) { r in NavigationLink { RecipeView(slug: r.slug, title: r.name) } label: { row(r) } }; if isBusy { HStack { Text("Recept ophalen…"); Spacer(); ProgressView() } } } footer: { if hasLoaded && recipes.isEmpty { Text("Nog geen recepten. Tik op het plusje en plak het adres van een recept, bijvoorbeeld van Allerhande of Leuke Recepten.") } }
+    }
+    private func row(_ r: Mealie.Recipe) -> some View {
+        HStack(spacing: 13) {
+            RecipePicture(id: r.id, has: r.image != nil).frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) { Text(r.name).font(.body.weight(.semibold)).lineLimit(2); if !r.detail.isEmpty { Text(r.detail).font(.system(size: 14)).foregroundStyle(Theme.muted) } }
+        }
+    }
+    private func load() async {
+        guard let client = services.mealie(store) else { return }
+        do {
+            async let plan = client.menu(from: days[0], days: 7)
+            async let all = client.recipes()
+            (meals, recipes) = try await (plan, all)
+            error = nil; hasLoaded = true
+        } catch is CancellationError {} catch { self.error = error.localizedDescription }
+    }
 }
 /// Een link plakken of typen. De app vist zelf de link uit een bericht.
 private struct AddRecipeView: View {
