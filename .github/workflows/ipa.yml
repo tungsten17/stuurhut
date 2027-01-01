@@ -2,7 +2,7 @@ name: IPA bouwen
 on:
   push:
     branches: [main]
-    paths: ['HomeHub/**', 'HomeHub.xcodeproj/**', 'Info.plist', '.github/workflows/ipa.yml']
+    paths: ['HomeHub/**', 'HomeHub.xcodeproj/**', 'Info.plist', 'Deel/**', 'Deel-Info.plist', '.github/workflows/ipa.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -37,7 +37,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild build -project HomeHub.xcodeproj -target HomeHub -configuration Release -sdk iphoneos \
-            SYMROOT="$PWD/build" FRAMEWORK_SEARCH_PATHS="$PWD/framework" OTHER_LDFLAGS="-framework TailscaleKit" CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            SYMROOT="$PWD/build" FRAMEWORK_SEARCH_PATHS="$PWD/framework" HH_LDFLAGS="-framework TailscaleKit" CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build.log | grep -E "error:|warning: .*HomeHub|BUILD" || { grep -E "error" build.log | head -40; exit 1; }
       - name: IPA maken
         run: |
@@ -48,7 +48,9 @@ jobs:
           file Payload/HomeHub.app/Frameworks/TailscaleKit.framework/TailscaleKit; otool -L Payload/HomeHub.app/HomeHub | grep -i tailscale
           test -f Payload/HomeHub.app/HomeHub
           plutil -p Payload/HomeHub.app/Info.plist
+          E=Payload/HomeHub.app/PlugIns/Deel.appex; test -f $E/Deel; plutil -p $E/Info.plist; otool -L $E/Deel | grep -i tailscale && exit 1
           zip -qry HomeHub.ipa Payload
+          rm -rf Payload/HomeHub.app/PlugIns; zip -qry HomeHub-zonder-deelknop.ipa Payload
           ls -la HomeHub.ipa
       - name: Fouten melden
         if: failure()
@@ -58,4 +60,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete nieuwste --yes --cleanup-tag || true
-          gh release create nieuwste HomeHub.ipa --target "$GITHUB_SHA" --title "HomeHub (build ${{ github.run_number }})" --notes "Niet-ondertekende IPA. Installeer met je sideload-app."
+          gh release create nieuwste HomeHub.ipa HomeHub-zonder-deelknop.ipa --target "$GITHUB_SHA" --title "HomeHub (build ${{ github.run_number }})" --notes "Niet-ondertekende IPA. Installeer met je sideload-app."

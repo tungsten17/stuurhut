@@ -57,7 +57,9 @@ struct Mealie: Sendable {
     func add(_ link: String) async throws -> String { try HTTP.decode(name, try await call("/recipes/create/url", method: "POST", body: ["url": .string(link)], timeout: 90)) }
     /// Bewaart wat je in het controlescherm aanpaste. Ingrediënten gaan alleen mee als ze veranderd zijn. Geeft het nieuwe adres terug, want dat volgt de naam.
     @discardableResult func save(_ slug: String, _ draft: RecipeDraft, before: RecipeDraft? = nil) async throws -> String {
-        var body: [String: JSONValue] = ["name": .string(draft.name)]
+        var body: [String: JSONValue] = [:]
+        // Alleen een andere naam gaat mee. Mealie weigert een naam die al bij een ander recept hoort.
+        if draft.name != before?.name { body["name"] = .string(draft.name) }
         if draft.time != before?.time { body["totalTime"] = .string(draft.time) }
         if draft.servings != before?.servings, let n = Double(draft.servings.filter(\.isNumber)) { body["recipeServings"] = .number(n) }
         if !draft.link.isEmpty, draft.link != before?.link { body["orgURL"] = .string(draft.link) }
@@ -70,7 +72,8 @@ struct Mealie: Sendable {
     func create(_ draft: RecipeDraft, picture: Data? = nil) async throws -> String {
         let made: String = try HTTP.decode(name, try await call("/recipes", method: "POST", body: ["name": .string(draft.name)]))
         do {
-            let slug = try await save(made, draft)
+            var start = RecipeDraft(); start.name = draft.name
+            let slug = try await save(made, draft, before: start)
             if let picture { try? await setPicture(slug, picture) }
             return slug
         } catch { try? await remove(made); throw error }

@@ -105,6 +105,13 @@ struct RecipeImportView: View {
             if !full.hasPicture { step = "Foto zoeken…"; if let html = await Self.page(link) { picture = await Self.load(RecipePage.picture(html)) } }
             draft = await dutch(d)
         } catch is CancellationError {} catch {
+            // Soms klaagt Mealie over een trage foto, terwijl het recept er al staat. Dan gebruiken we dat, anders krijg je het dubbel.
+            if let hit = await mealie.known(link), let full = try? await mealie.recipe(hit.slug), !(full.recipeIngredient ?? []).isEmpty {
+                slug = full.slug; recipeID = full.id
+                let d = RecipeDraft(full); before = d
+                if !full.hasPicture { step = "Foto zoeken…"; if let html = await Self.page(link) { picture = await Self.load(RecipePage.picture(html)) } }
+                draft = await dutch(d); return
+            }
             // Mealie kan de pagina niet lezen. Dan proberen we het met de tekst van de pagina.
             step = "Mealie kan het niet lezen, ik probeer het zelf…"
             if let page = await Self.page(link) {
@@ -152,6 +159,7 @@ struct RecipeImportView: View {
             do {
                 let clean = RecipeDraft(name: draft.name, servings: draft.servings, time: draft.time, link: draft.link, ingredients: draft.ingredients.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }, steps: draft.steps.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
                 if let slug { if clean != before { let new = try await mealie.save(slug, clean, before: before); if let picture { try? await mealie.setPicture(new, picture) } } else if let picture { try? await mealie.setPicture(slug, picture) } }
+                else if !clean.link.isEmpty, let hit = await mealie.known(clean.link) { let new = try await mealie.save(hit.slug, clean); if let picture { try? await mealie.setPicture(new, picture) } }
                 else { _ = try await mealie.create(clean, picture: picture) }
                 Together.shared.pushSoon(); dismiss()
             } catch { store.show("Recept", error) }
@@ -233,9 +241,10 @@ enum PageReader {
 /// Uitleg om HomeHub in het deelmenu te krijgen.
 struct ShareHelpView: View {
     @Environment(\.openURL) private var openURL
-    private let steps = ["Open de app Opdrachten en tik op het plusje.", "Zoek bij acties naar HomeHub en kies Recept uit een app.", "Tik op Tekst en kies Invoer van opdracht.", "Tik op het pijltje naast de naam, kies Naam wijzigen en noem hem Recept uit app.", "Tik onderaan op het rondje met de i en zet Toon in deelpaneel aan.", "Klaar. In Albert Heijn, Jumbo of Picnic: Deel, Recept uit app."]
+    private let steps = ["Staat HomeHub niet in het deelmenu? Dan kan het ook zo. Open de app Opdrachten en tik op het plusje.", "Zoek bij acties naar HomeHub en kies Recept uit een app.", "Tik op Tekst en kies Invoer van opdracht.", "Tik op het pijltje naast de naam, kies Naam wijzigen en noem hem Recept uit app.", "Tik onderaan op het rondje met de i en zet Toon in deelpaneel aan.", "Klaar. In Albert Heijn, Jumbo of Picnic: Deel, Recept uit app."]
     var body: some View {
         List {
+            Section("Zo deel je") { Label("Tik in een andere app op Deel en kies HomeHub.", systemImage: "square.and.arrow.up"); Label("Een link of recept opent meteen het scherm Recept toevoegen.", systemImage: "fork.knife"); Label("Bij een pdf kies je: recept, label printen of Paperless.", systemImage: "doc"); Text("Zie je HomeHub niet? Veeg in het deelmenu de rij met apps naar links, tik op Meer en zet HomeHub aan.").foregroundStyle(Theme.muted) }
             Section { ForEach(Array(steps.enumerated()), id: \.offset) { i, s in HStack(alignment: .top, spacing: 13) { Text("\(i + 1)").font(.headline).foregroundStyle(.white).frame(width: 30, height: 30).background(Theme.accent, in: Circle()); Text(s) } }; Button("Open Opdrachten", systemImage: "arrow.up.forward.app") { openURL(URL(string: "shortcuts://create-shortcut")!) } } header: { Text("Eén keer instellen") } footer: { Text("Heb je al een opdracht voor Safari, laat die dan staan: die blijft gewoon werken. Voor Safari kies je de actie Bewaar recept in HomeHub, met Link in plaats van Tekst. Een foto of pdf van een recept deel je rechtstreeks: kies HomeHub en daarna Recept.") }
         }
         .pageTitle("Recepten delen")

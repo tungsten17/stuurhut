@@ -30,9 +30,6 @@ struct RootView: View {
         .preferredColorScheme((router.tab == .dashboard ? dashboard.isDark.map { $0 ? .dark : .light } : nil) ?? theme.mode.scheme)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in hasKeyboard = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in hasKeyboard = false }
-        .alert(item: $store.alert) { item in
-            Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
-        }
         .onChange(of: router.tab, initial: true) { _, t in PageUse.shared.count(t) }
         .sheet(item: $router.sheet) { _ in NavigationStack { MenuEditor() }.lockable() }
         .sheet(item: $router.extra) { ExtraSheet(extra: $0).lockable() }

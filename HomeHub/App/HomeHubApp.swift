@@ -42,6 +42,8 @@ struct HomeHubApp: App {
                 ToastView()
                 if lock.isLocked { LockView() }
             }
+            .onChange(of: store.alert?.id) { _, id in if id != nil, let item = store.alert { AlertBox.show(item) { if store.alert?.id == item.id { store.alert = nil } } } }
+            .onChange(of: shortcuts.failed) { _, on in if on { shortcuts.failed = false; store.alert = AppAlert(title: "Pdf delen", message: "De pdf kwam niet over. Deel hem nog eens, of bewaar hem in Bestanden en open hem daar met HomeHub.") } }
             .onOpenURL { url in if url.scheme == "homehub" { router.handle(url) } else { router.receive(url, store) } }
             .onChange(of: shortcuts.pending, initial: true) { _, url in if let url { shortcuts.pending = nil; router.handle(url) } }
             .sheet(item: $router.recipe) { RecipeImportView(incoming: $0).lockable() }
@@ -115,7 +117,7 @@ struct HomeHubApp: App {
 
 /// Snelkoppelingen onder het app-icoon.
 @MainActor @Observable
-final class Shortcuts { static let shared = Shortcuts(); var pending: URL?; @ObservationIgnored var recipeText = "" }
+final class Shortcuts { static let shared = Shortcuts(); var pending: URL?; @ObservationIgnored var recipeText = ""; var failed = false }
 
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {

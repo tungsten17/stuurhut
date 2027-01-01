@@ -1,0 +1,18 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1; classes = {}; objectVersion = 56;
+	objects = {
+		B10000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeelTest.swift; sourceTree = "<group>"; };
+		B10000000000000000000002 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DeelTest.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000003 = {isa = PBXBuildFile; fileRef = B10000000000000000000001; };
+		B10000000000000000000004 = {isa = PBXGroup; children = (B10000000000000000000001, B10000000000000000000002, ); sourceTree = "<group>"; };
+		B10000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000003, ); runOnlyForDeploymentPostprocessing = 0; };
+		B10000000000000000000006 = {isa = PBXNativeTarget; buildConfigurationList = B10000000000000000000008; buildPhases = (B10000000000000000000005, ); buildRules = (); dependencies = (); name = DeelTest; productName = DeelTest; productReference = B10000000000000000000002; productType = "com.apple.product-type.bundle.ui-testing"; };
+		B10000000000000000000007 = {isa = PBXProject; attributes = {LastUpgradeCheck = 2600; }; buildConfigurationList = B10000000000000000000009; compatibilityVersion = "Xcode 14.0"; developmentRegion = nl; hasScannedForEncodings = 0; knownRegions = (nl, Base, ); mainGroup = B10000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (B10000000000000000000006, ); };
+		B10000000000000000000008 = {isa = XCConfigurationList; buildConfigurations = (B1000000000000000000000A, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		B10000000000000000000009 = {isa = XCConfigurationList; buildConfigurations = (B1000000000000000000000B, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		B1000000000000000000000A = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.1; PRODUCT_BUNDLE_IDENTIFIER = nl.homehub.deeltest; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; }; name = Debug; };
+		B1000000000000000000000B = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+	};
+	rootObject = B10000000000000000000007;
+}

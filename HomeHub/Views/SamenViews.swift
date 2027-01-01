@@ -396,19 +396,21 @@ struct PlainMenuButton: View {
 
 /// Alle spellen die je met z'n tweeën of met visite kunt doen.
 enum Game: String, CaseIterable, Identifiable {
-    case muziek, film, kent, zee, woord, yahtzee, schets, dertig, galg, moord, rad
+    case golf, keer, pesten, wieben, bke, prijzen, muziek, film, kent, zee, woord, yahtzee, schets, dertig, galg, moord, rad
     var id: Self { self }
     var title: String {
         switch self {
+        case .golf: "Golflengte"; case .keer: "Kruis en kleur"; case .pesten: "Pesten"; case .wieben: "Wie ben ik?"; case .bke: "Boter, kaas en eieren"; case .prijzen: "Prijzenkast"
         case .muziek: "Muziekquiz"; case .film: "Filmquiz"; case .kent: "Wie kent wie"; case .zee: "Zeeslag"; case .woord: "Woordduel"; case .yahtzee: "Yahtzee"
         case .schets: "Teken en raad"; case .dertig: "30 seconden"; case .galg: "Galgje"; case .moord: "Moordspel"; case .rad: "Rad van fortuin"
         }
     }
     var emoji: String {
-        switch self { case .muziek: "🎵"; case .film: "🎬"; case .kent: "💞"; case .zee: "🚢"; case .woord: "🔤"; case .yahtzee: "🎲"; case .schets: "✏️"; case .dertig: "⏱️"; case .galg: "🐈"; case .moord: "🔎"; case .rad: "🎡" }
+        switch self { case .golf: "📡"; case .keer: "🖍️"; case .pesten: "🃏"; case .wieben: "🤔"; case .bke: "⭕"; case .prijzen: "🏆"; case .muziek: "🎵"; case .film: "🎬"; case .kent: "💞"; case .zee: "🚢"; case .woord: "🔤"; case .yahtzee: "🎲"; case .schets: "✏️"; case .dertig: "⏱️"; case .galg: "🐈"; case .moord: "🔎"; case .rad: "🎡" }
     }
     var detail: String {
         switch self {
+        case .golf: "Zit je op één lijn?"; case .keer: "Gooi, kies en kruis aan"; case .pesten: "Zeven kleeft, acht wacht"; case .wieben: "De ander weet het wel"; case .bke: "Ook gemeen"; case .prijzen: "Punten, medailles en bonnen"
         case .muziek: "Spotify op de JBL Bar"; case .film: "Over jullie eigen films"; case .kent: "Raad wat de ander kiest"; case .zee: "Zink de vloot"; case .woord: "Vijf letters, zes keer"; case .yahtzee: "Drie keer gooien"
         case .schets: "Kunst, of zoiets"; case .dertig: "Ook met visite"; case .galg: "Met een kat"; case .moord: "Met z'n allen"; case .rad: "Laat het lot kiezen"
         }
@@ -416,6 +418,7 @@ enum Game: String, CaseIterable, Identifiable {
     /// Andere woorden waarmee je het spel kunt zoeken.
     var words: String {
         switch self {
+        case .golf: "wavelength radio wijzer hint"; case .keer: "keer op keer dobbelstenen kleuren"; case .pesten: "kaarten kaartspel joker"; case .wieben: "personage raden voorhoofd"; case .bke: "drie op een rij tic tac toe"; case .prijzen: "medailles beker punten uitdagingen waardebonnen stand"
         case .muziek: "liedjes raden hitster spotify quiz"; case .film: "films raden quiz"; case .kent: "vragen over elkaar koppel"; case .zee: "schepen boten"; case .woord: "lingo wordle letters"; case .yahtzee: "dobbelen dobbelstenen"
         case .schets: "pictionary tekenen"; case .dertig: "30 seconds thirty woorden omschrijven"; case .galg: "hangman letters kat"; case .moord: "murder mystery detective dader"; case .rad: "draaien kiezen loten fortuin"
         }

@@ -300,7 +300,10 @@ final class Router {
         case "ochtendblad": tab = .start; extra = .paper
         case "wekker": tab = .start; extra = .wake
         case "recept": if let link = RecipeLink.read(url) { bring(IncomingRecipe(link: link)) } else { tab = .start; extra = .kitchen }
-        case "recepttekst": let text = Shortcuts.shared.recipeText; Shortcuts.shared.recipeText = ""; bring(IncomingRecipe(link: LinkFinder.first(text), text: text))
+        case "gedeeld":
+            guard let data = Handover.take(), let pdf = SharedPDF(data: data, filename: Self.query(url, "naam") ?? "Document") else { Shortcuts.shared.failed = true; return }
+            Task { recipe = nil; shared = nil; await Self.clear(); extra = nil; shared = pdf }
+        case "recepttekst": let text = Self.query(url, "t") ?? Shortcuts.shared.recipeText; Shortcuts.shared.recipeText = ""; bring(IncomingRecipe(link: LinkFinder.first(text), text: text))
         case "media": tab = .media
         case "documenten": tab = .documents
         case "thuis": tab = .home
@@ -313,6 +316,7 @@ final class Router {
         default: tab = .start
         }
     }
+    private static func query(_ url: URL, _ name: String) -> String? { URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value }
     /// Openen van een spel in de pagina Games.
     var game: String?
     var mediaSection = MediaSection.discover

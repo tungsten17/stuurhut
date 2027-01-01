@@ -8,33 +8,64 @@
 
 /* Begin PBXFileReference section */
 		A10000000000000000000001 /* HomeHub.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HomeHub.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000011 /* Deel.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Deel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXBuildFile section */
+		A10000000000000000000012 /* Deel.appex in Embed */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* Deel.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A10000000000000000000013 = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000009 /* Project object */; proxyType = 1; remoteGlobalIDString = A10000000000000000000016; remoteInfo = Deel; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		A10000000000000000000014 = {isa = PBXTargetDependency; target = A10000000000000000000016 /* Deel */; targetProxy = A10000000000000000000013; };
+/* End PBXTargetDependency section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A10000000000000000000015 /* Embed */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (A10000000000000000000012 /* Deel.appex in Embed */, ); name = Embed; runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A10000000000000000000002 /* HomeHub */ = {isa = PBXFileSystemSynchronizedRootGroup; path = HomeHub; sourceTree = "<group>"; };
+		A10000000000000000000017 /* Deel */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Deel; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		A10000000000000000000003 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A1000000000000000000001A /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		A10000000000000000000004 = {isa = PBXGroup; children = (A10000000000000000000002 /* HomeHub */, A10000000000000000000005 /* Products */, ); sourceTree = "<group>"; };
-		A10000000000000000000005 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000001 /* HomeHub.app */, ); name = Products; sourceTree = "<group>"; };
+		A10000000000000000000004 = {isa = PBXGroup; children = (A10000000000000000000002 /* HomeHub */, A10000000000000000000017 /* Deel */, A10000000000000000000005 /* Products */, ); sourceTree = "<group>"; };
+		A10000000000000000000005 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000001 /* HomeHub.app */, A10000000000000000000011 /* Deel.appex */, ); name = Products; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
 		A10000000000000000000006 /* HomeHub */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A1000000000000000000000A /* Build configuration list for PBXNativeTarget "HomeHub" */;
-			buildPhases = (A10000000000000000000007 /* Sources */, A10000000000000000000003 /* Frameworks */, A10000000000000000000008 /* Resources */, );
+			buildPhases = (A10000000000000000000007 /* Sources */, A10000000000000000000003 /* Frameworks */, A10000000000000000000008 /* Resources */, A10000000000000000000015 /* Embed */, );
 			buildRules = ();
-			dependencies = ();
+			dependencies = (A10000000000000000000014, );
 			fileSystemSynchronizedGroups = (A10000000000000000000002 /* HomeHub */, );
 			name = HomeHub;
 			productName = HomeHub;
 			productReference = A10000000000000000000001 /* HomeHub.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A10000000000000000000016 /* Deel */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000018 /* Build configuration list for PBXNativeTarget "Deel" */;
+			buildPhases = (A10000000000000000000019 /* Sources */, A1000000000000000000001A /* Frameworks */, );
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (A10000000000000000000017 /* Deel */, );
+			name = Deel;
+			productName = Deel;
+			productReference = A10000000000000000000011 /* Deel.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -52,7 +83,7 @@
 			productRefGroup = A10000000000000000000005 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (A10000000000000000000006 /* HomeHub */, );
+			targets = (A10000000000000000000006 /* HomeHub */, A10000000000000000000016 /* Deel */, );
 		};
 /* End PBXProject section */
 
@@ -62,6 +93,7 @@
 
 /* Begin PBXSourcesBuildPhase section */
 		A10000000000000000000007 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000019 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
@@ -100,7 +132,8 @@
 				INFOPLIST_FILE = Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.1;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
-				MARKETING_VERSION = 5.4;
+				MARKETING_VERSION = 5.5;
+				OTHER_LDFLAGS = "$(HH_LDFLAGS)";
 				PRODUCT_BUNDLE_IDENTIFIER = nl.homehub.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
@@ -119,9 +152,46 @@
 				INFOPLIST_FILE = Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.1;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
-				MARKETING_VERSION = 5.4;
+				MARKETING_VERSION = 5.5;
+				OTHER_LDFLAGS = "$(HH_LDFLAGS)";
 				PRODUCT_BUNDLE_IDENTIFIER = nl.homehub.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A1000000000000000000001B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Deel-Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.1;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 5.5;
+				PRODUCT_BUNDLE_IDENTIFIER = nl.homehub.app.deel;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A1000000000000000000001C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Deel-Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.1;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 5.5;
+				PRODUCT_BUNDLE_IDENTIFIER = nl.homehub.app.deel;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -132,6 +202,7 @@
 /* Begin XCConfigurationList section */
 		A1000000000000000000000A /* Build configuration list for PBXNativeTarget "HomeHub" */ = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000000E /* Debug */, A1000000000000000000000F /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A1000000000000000000000B /* Build configuration list for PBXProject "HomeHub" */ = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000000C /* Debug */, A1000000000000000000000D /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A10000000000000000000018 /* Build configuration list for PBXNativeTarget "Deel" */ = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000001B /* Debug */, A1000000000000000000001C /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 	};
 	rootObject = A10000000000000000000009 /* Project object */;

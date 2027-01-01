@@ -19,6 +19,12 @@ struct SharedPDF: Identifiable, Equatable {
         filename = url.deletingPathExtension().lastPathComponent + ".pdf"
     }
 
+    /// Een pdf die via de deelknop binnenkomt.
+    init?(data: Data, filename: String) {
+        guard PDFDocument(data: data) != nil else { return nil }
+        self.data = data; self.filename = filename.lowercased().hasSuffix(".pdf") ? filename : filename + ".pdf"
+    }
+
     /// Voegt bestanden die je tegelijk deelt samen tot één pdf.
     init?(joining list: [SharedPDF]) {
         guard let first = list.first else { return nil }
