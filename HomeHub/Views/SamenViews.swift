@@ -349,6 +349,7 @@ struct SamenWebView: View {
     var place: String?
     var game: String?
     var title = "Samen"
+    @Environment(Router.self) private var router
     @Environment(ServicesStore.self) private var services
     @Environment(ServerStore.self) private var store
     @State private var target: WebTarget?
@@ -361,6 +362,8 @@ struct SamenWebView: View {
         }
         .navigationTitle(title)
         .keepsAwake(place == "spelen")
+        // Een spel krijgt het hele scherm.
+        .onAppear { if place == "spelen" { router.hidesBar = true } }.onDisappear { if place == "spelen" { router.hidesBar = false } }
         .task(id: store.address) {
             guard target == nil else { return }
             if store.extra?.samen == nil { await store.loadExtra() }

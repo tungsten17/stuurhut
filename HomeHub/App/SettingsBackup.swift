@@ -81,11 +81,10 @@ final class SettingsBackup {
     /// Schrijft alle sleutels één keer opnieuw weg, zodat ze meegaan als je overstapt op een nieuwe iPhone.
     static func refreshKeychain() {
         let key = "keychainMoves"
-        guard !UserDefaults.standard.bool(forKey: key), let api = Keychain.read("apiKey") else { return }
-        let all = collect().secrets
-        for (account, value) in all where account != SteamStore.account { Keychain.write(value, account: account) }
-        if let password = Keychain.read(passwordAccount) { Keychain.write(password, account: passwordAccount) }
-        if Keychain.read("apiKey") == api { UserDefaults.standard.set(true, forKey: key) }
+        guard !UserDefaults.standard.bool(forKey: key), Keychain.read("apiKey") != nil else { return }
+        for account in collect().secrets.keys { Keychain.allowMoving(account) }
+        Keychain.allowMoving(passwordAccount)
+        UserDefaults.standard.set(true, forKey: key)
     }
     func restore(file url: URL, password: String) async throws {
         guard let data = try? Data(contentsOf: url) else { throw Problem.noFile }

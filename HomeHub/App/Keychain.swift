@@ -18,6 +18,9 @@ enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
+    /// Laat een bestaande sleutel meegaan naar een nieuwe iPhone, zonder hem te wissen of te wijzigen.
+    @discardableResult static func allowMoving(_ account: String) -> Bool { SecItemUpdate(query(account) as CFDictionary, [kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlocked] as CFDictionary) == errSecSuccess }
+
     @discardableResult
     static func write(_ value: String?, account: String, whileLocked: Bool = false) -> Bool {
         SecItemDelete(query(account) as CFDictionary)
