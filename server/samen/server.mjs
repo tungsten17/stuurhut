@@ -540,7 +540,8 @@ function bonActie(b, w) {
   if (b.wat === 'idee') { const t = tekst(b.tekst, 80); if (!t) return 'Schrijf op wat de winnaar krijgt.'; if (p.eigen.length >= 40) return 'Veertig ideeën is genoeg.'; if (![...prijzen.BONNEN, ...p.eigen].some(y => y.toLowerCase() === t.toLowerCase())) p.eigen.push(t); prijzen.uitreiken(p, {}, nu()); return }
   if (b.wat === 'ideeweg') { p.eigen = p.eigen.filter(t => t !== b.tekst); return }
   if (!x) return false
-  if (b.wat === 'wissel') { if (x.w !== w || x.gebruikt) return false; x.gebruikt = nu(); prijzen.uitreiken(p, {}, nu()); seintje(w, `${naam(w)} wisselt een waardebon in`, x.tekst); return }
+  if (b.wat === 'kies') return prijzen.kies(p, b.id, w, Number(b.i))
+  if (b.wat === 'wissel') { if (x.w !== w || x.gebruikt) return false; if (!x.tekst) return 'Kies eerst welke prijs je wilt.'; x.gebruikt = nu(); prijzen.uitreiken(p, {}, nu()); seintje(w, `${naam(w)} wisselt een waardebon in`, x.tekst); return }
   if (b.wat === 'gedaan') { if (!x.gebruikt) return false; x.gedaan = nu(); prijzen.uitreiken(p, {}, nu()); return }
   return false
 }
@@ -1024,7 +1025,7 @@ const VERSIE = crypto.createHash('sha256').update(['app.js', 'stijl.css'].map(f 
 function samenSpel(w) {
   quizTijd()
   return { kent: kent.voor(stand.kent, w), kentstand: stand.kentstand, zee: zee.voor(stand.zee, w), zeestand: stand.zeestand, woord: woordduel.voor(stand.woord, w), woordstand: stand.woordstand, quiz: quiz.voor(stand.quiz, w, nu()), filmquizstand: stand.filmquizstand, muziekquizstand: stand.muziekquizstand, muzieklijsten: muzieklijsten().map(({ uri, ...l }) => l), katten: katten.voor(stand.katten || [], dag()), dierenarts: stand.dierenarts || null,
-    golf: golf.voor(stand.golf, w), golfstand: stand.golfstand, bke: bke.voor(stand.bke), bkestand: stand.bkestand, keer: keer.voor(stand.keer), keerbord: keer.vast, keerstand: stand.keerstand, gezicht: gezicht.voor(stand.gezicht, w), gezichten: gezicht.vast, gezichtstand: stand.gezichtstand, wieben: wieben.voor(stand.wieben, w), wiebenstand: stand.wiebenstand, prijzen: (prijzen.bekers(prijzen.kast(stand), maandnu(), nu()), prijzen.voor(stand.prijzen, maandnu())) }
+    golf: golf.voor(stand.golf, w), golfstand: stand.golfstand, bke: bke.voor(stand.bke), bkestand: stand.bkestand, keer: keer.voor(stand.keer), keerbord: keer.vast, keerstand: stand.keerstand, gezicht: gezicht.voor(stand.gezicht, w), gezichten: gezicht.vast, gezichtstand: stand.gezichtstand, wieben: wieben.voor(stand.wieben, w), wiebenstand: stand.wiebenstand, prijzen: (prijzen.bekers(prijzen.kast(stand), maandnu(), nu()), prijzen.voor(stand.prijzen, maandnu(), dag())) }
 }
 /// Alle spellen, in de volgorde van de tegels. HomeHub toont deze lijst ook, dus een nieuw spel verschijnt daar vanzelf.
 const SPELLEN = [['prijzen', '🏆', 'Prijzenkast', 'Punten, medailles en bonnen'], ['golf', '📡', 'Golflengte', 'Zit je op één lijn?'], ['keer', '🖍️', 'Kruis en kleur', 'Gooi, kies en kruis aan'], ['gezicht', '🧐', 'Wie is het?', 'Bril, baard of hoed?'], ['wieben', '🤔', 'Wie ben ik?', 'De ander weet het wel'], ['bke', '⭕', 'Boter, kaas en eieren', 'Ook met een gemene variant'], ['muziek', '🎵', 'Muziekquiz', 'Spotify op de JBL Bar'], ['film', '🎬', 'Filmquiz', 'Over jullie eigen films'], ['kent', '💞', 'Wie kent wie', 'Raad wat de ander kiest'], ['zee', '🚢', 'Zeeslag', 'Zink de vloot'], ['woord', '🔤', 'Woordduel', 'Vijf letters, zes keer'], ['yahtzee', '🎲', 'Yahtzee', 'Drie keer gooien'], ['schets', '✏️', 'Teken en raad', 'Kunst, of zoiets'], ['dertig', '⏱️', '30 seconden', 'Ook met visite'], ['galg', '🐈', 'Galgje', 'Met een kat'], ['moord', '🔎', 'Moordspel', 'Met z’n allen'], ['rad', '🎡', 'Rad van fortuin', 'Laat het lot kiezen']].map(([id, emoji, naam, detail]) => ({ id, emoji, naam, detail }))
