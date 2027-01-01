@@ -98,6 +98,8 @@ struct Container: Codable, Identifiable, Equatable, Sendable {
     var dockerID: String { apiID.split(separator: ":").last.map(String.init) ?? apiID }
     var isRunning: Bool { state == "RUNNING" }
     var isPaused: Bool { state == "PAUSED" }
+    /// Het schermpje in de serverkast mag gewoon uit staan. Dat is geen probleem.
+    var mayRest: Bool { name.lowercased().contains("turing") }
     var isUnhealthy: Bool { status.contains("(unhealthy)") }
     var stateLabel: String { isPaused ? "Gepauzeerd" : isRunning ? (isUnhealthy ? "Ongezond" : "Actief") : "Gestopt" }
 }

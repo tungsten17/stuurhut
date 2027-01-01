@@ -24,7 +24,7 @@ struct StartView: View {
         let word = hour < 6 ? "Goedenacht" : hour < 12 ? "Goedemorgen" : hour < 18 ? "Goedemiddag" : "Goedenavond"
         return owner.isEmpty ? word : "\(word) \(owner)"
     }
-    private var problems: Bool { store.containers.contains { $0.isUnhealthy || ($0.autoStart && !$0.isRunning && !$0.isPaused) } || (store.array.map { ($0.disks + $0.caches).contains { $0.isPresent && !$0.isHealthy } } ?? false) }
+    private var problems: Bool { store.containers.contains { $0.isUnhealthy || ($0.autoStart && !$0.isRunning && !$0.isPaused && !$0.mayRest) } || (store.array.map { ($0.disks + $0.caches).contains { $0.isPresent && !$0.isHealthy } } ?? false) }
     private var subtitle: String {
         store.address == nil ? store.connectionText : "\(store.connectionText), \(problems ? "er is iets dat aandacht vraagt" : "server draait goed")"
     }
@@ -152,7 +152,7 @@ struct StartView: View {
     }
 
     @ViewBuilder private var attention: some View {
-        let stopped = store.containers.filter { $0.autoStart && !$0.isRunning && !$0.isPaused }
+        let stopped = store.containers.filter { $0.autoStart && !$0.isRunning && !$0.isPaused && !$0.mayRest }
         let unhealthy = store.containers.filter(\.isUnhealthy)
         let disks = store.array.map { ($0.disks + $0.caches).filter { $0.isPresent && !$0.isHealthy } } ?? []
         let unread = store.unread.map { $0.warning + $0.alert } ?? 0

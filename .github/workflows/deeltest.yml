@@ -28,6 +28,6 @@ jobs:
           python3 -c "import base64;open('web/label.pdf','wb').write(b'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF')"
           python3 -m http.server 18081 --directory web >/dev/null 2>&1 & WEB=$!
           (n=10; while true; do xcrun simctl io "$ID" screenshot --type=jpeg uit/$n.jpg >/dev/null 2>&1; n=$((n+1)); sleep 6; done) >/dev/null 2>&1 & LUS=$!
-          perl -e 'alarm 1200; exec @ARGV' xcodebuild test -project Tests/deel/DeelTest.xcodeproj -scheme DeelTest -destination "id=$ID" > test.log 2>&1; grep -E "PLAKVRAAG|SCHERM|passed|failed|error:|Error" test.log | cut -c1-4000 | head -60; tail -5 test.log; kill $LUS $WEB
+          perl -e 'alarm 1200; exec @ARGV' xcodebuild test -project Tests/deel/DeelTest.xcodeproj -scheme DeelTest -destination "id=$ID" > test.log 2>&1; grep -E "PLAKVRAAG|OPENVRAAG|SCHERM|passed|failed|error:|Error" test.log | cut -c1-4000 | head -60; tail -5 test.log; kill $LUS $WEB
           ) 2>&1 | tee uit/verslag.txt || true
           cd uit && git init -q -b deeluit && git config user.name ci && git config user.email ci@localhost && git add -A && git commit -qm Uit && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" deeluit

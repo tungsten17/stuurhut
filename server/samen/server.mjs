@@ -713,10 +713,37 @@ async function vertaalNu(slug) {
   for (const l of luisteraars) l.write('data: nieuw\n\n')
   return (await u.json()).slug
 }
+// Foto's bij recepten. Mealie geeft het snel op en schrijft dan \"no image\". Dan zoeken we hem zelf op de pagina.
+export const zonderFoto = x => { const t = String(x?.image ?? '').trim().toLowerCase(); return !t || t === 'no image' || t === 'none' }
+export function fotosVan(html, pagina) {
+  const uit = [], erbij = t => { try { const u = new URL(String(t).trim().replace(/&amp;/g, '&').replace(/&#x2F;|&#47;/gi, '/'), pagina); if (/^https?:$/.test(u.protocol) && !uit.includes(u.href)) uit.push(u.href) } catch { /* geen adres */ } }, diep = v => { if (typeof v === 'string') erbij(v); else if (Array.isArray(v)) v.forEach(diep); else if (v) { if (v.url) diep(v.url); if (v.contentUrl) diep(v.contentUrl) } }
+  const zoek = v => { if (Array.isArray(v)) return v.forEach(zoek); if (!v || typeof v !== 'object') return; if ([].concat(v['@type'] || []).includes('Recipe')) { diep(v.image); diep(v.thumbnailUrl) } if (v['@graph']) zoek(v['@graph']); if (v.mainEntity) zoek(v.mainEntity) }
+  for (const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script/gi)) try { zoek(JSON.parse(m[1])) } catch { /* kapotte json */ }
+  const waarde = (naam, tag) => tag.match(new RegExp(`\\s${naam}\\s*=\\s*("([^"]*)"|'([^']*)')`, 'i'))?.slice(2).find(x => x !== undefined)
+  for (const [tag] of html.matchAll(/<meta\b[^>]*>/gi)) if (/^(og:image(:url|:secure_url)?|twitter:image(:src)?)$/i.test(waarde('property', tag) || waarde('name', tag) || '')) { const c = waarde('content', tag); if (c) erbij(c) }
+  return uit.filter(u => !/^data:/.test(u)).slice(0, 8)
+}
+const buitenhuis = async u => { const { hostname } = new URL(u); if (!/\.[a-z]{2,}$/i.test(hostname) || /\.(local|lan|home|internal|localhost|arpa)$/i.test(hostname)) return false; const { lookup } = await import('node:dns/promises'); const l = await lookup(hostname, { all: true }).catch(() => []); return l.length > 0 && l.every(({ address: a }) => !/^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1?$|f[cd]|fe80|::ffff:)/i.test(a)) }
+/// Haalt iets van een website, nooit van iets in huis. Ook niet via een omweg.
+async function vanBuiten(u, soort, max, kop = {}) {
+  for (let i = 0; i < 5; i++) { if (!await buitenhuis(u)) return null; const r = await fetch(u, { redirect: 'manual', headers: { Accept: soort, 'Accept-Language': 'nl', ...kop }, signal: AbortSignal.timeout(25000) }); if (r.status >= 300 && r.status < 400 && r.headers.get('location')) { u = new URL(r.headers.get('location'), u).href; continue } if (!r.ok || Number(r.headers.get('content-length')) > max) return null; const b = Buffer.from(await r.arrayBuffer()); return b.length <= max ? { b, soort: r.headers.get('content-type') || '' } : null }
+  return null
+}
+async function fotoErbij(x) {
+  if (!x?.orgURL || !zonderFoto(x)) return false
+  const al = (stand.fotozoek ||= {}); if (al[x.id] >= 2) return false; al[x.id] = (al[x.id] || 0) + 1; bewaar()
+  const pagina = await vanBuiten(x.orgURL, 'text/html', 6e6); if (!pagina) return false
+  for (const f of fotosVan(pagina.b.toString(), x.orgURL)) try {
+    const r = await vanBuiten(f, 'image/*', 15e6, { Referer: x.orgURL }), ext = r?.soort.match(/^image\/(jpeg|png|webp)/)?.[1]?.replace('jpeg', 'jpg'); if (!ext || r.b.length < 8000) continue
+    const fd = new FormData(); fd.append('extension', ext); fd.append('image', new Blob([r.b], { type: r.soort }), 'recept.' + ext)
+    if ((await fetch(`${MEALIE()}/api/recipes/${encodeURIComponent(x.slug)}/image`, { method: 'PUT', headers: { Authorization: 'Bearer ' + inst.mealie.sleutel }, body: fd, signal: AbortSignal.timeout(60000) })).ok) { for (const l of luisteraars) l.write('data: nieuw\n\n'); return true }
+  } catch { /* volgende foto */ }
+  return false
+}
 /// Kijkt elke minuut of er ergens een nieuw recept bij kwam, ook als HomeHub het toevoegde.
 async function vertaalNieuw() {
   if (!inst.mealie?.sleutel) return
-  try { const r = await mealie('/recipes?page=1&perPage=200&orderBy=created_at&orderDirection=desc'); if (!r.ok) return; for (const x of (await r.json()).items) if (stand.vertaald?.[x.id] !== 'ja' && !(stand.vertaald?.[x.id] >= 3)) await vertaal(x.slug) } catch (e) { console.log('Vertalen:', e.message) }
+  try { const r = await mealie('/recipes?page=1&perPage=200&orderBy=created_at&orderDirection=desc'); if (!r.ok) return; const alle_ = (await r.json()).items; for (const x of alle_) if (stand.vertaald?.[x.id] !== 'ja' && !(stand.vertaald?.[x.id] >= 3)) await vertaal(x.slug); for (const x of alle_.filter(zonderFoto).slice(0, 30)) await fotoErbij(x) } catch (e) { console.log('Vertalen:', e.message) }
 }
 async function recepten(req, res, p, u, w, buiten) {
   if (p === '/api/koppel' && req.method === 'POST') {
@@ -781,7 +808,7 @@ async function recepten(req, res, p, u, w, buiten) {
       // Soms klaagt Mealie over de foto, terwijl het recept er gewoon staat.
       if (!r.ok) { const toch = (await lijst(true)).find(x => kaal(x.orgURL) === kaal(url)); if (toch) return stuur(res, 200, { slug: toch.slug }) }
       if (!r.ok) return stuur(res, 400, { plakken: true, link: url, fout: /(^|\.)ah\.nl$/.test(host) ? 'Albert Heijn laat onze server niet binnen. Plak de tekst van de pagina.' : 'Hier kan ik geen recept uit halen. Plak de tekst van de pagina.' })
-      const slug = await vertaal(await r.json()); stand.daden.push({ op: nu(), tekst: `een recept erbij gezet door ${naam(w)}` }); bewaar(); return stuur(res, 200, { slug })
+      const slug = await vertaal(await r.json()); if (!TEST) { const x_ = await mealie('/recipes/' + encodeURIComponent(slug)).then(q => q.json()).catch(() => null); if (x_) await Promise.race([fotoErbij(x_).catch(() => 0), new Promise(k => setTimeout(k, 15000))]) } stand.daden.push({ op: nu(), tekst: `een recept erbij gezet door ${naam(w)}` }); bewaar(); return stuur(res, 200, { slug })
     }
   } catch (e) { return stuur(res, 503, { fout: /Mealie/.test(e.message) ? e.message : 'Mealie geeft geen antwoord.' }) }
   return stuur(res, 404, { fout: 'Onbekend.' })

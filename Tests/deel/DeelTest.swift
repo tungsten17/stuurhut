@@ -11,11 +11,12 @@ final class DeelTest: XCTestCase {
         XCTAssert(safari.wait(for: .runningForeground, timeout: 40)); sleep(8)
         for name in ["Continue", "Ga door", "Not Now", "Niet nu"] where safari.buttons[name].exists { safari.buttons[name].tap(); sleep(1) }
         var knop = safari.buttons["ShareButton"]
-        if !knop.exists { let meer = safari.buttons["MoreMenuButton"]; if meer.exists { meer.tap(); sleep(2) }; knop = safari.descendants(matching: .any).matching(NSPredicate(format: "label IN {'Share', 'Deel'} OR identifier == 'ShareButton'")).firstMatch }
+        if !knop.exists { if safari.buttons["Close"].exists { safari.buttons["Close"].tap(); sleep(1) }; let meer = safari.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'MoreMenuButton' OR label IN {'More', 'Page Menu', 'Meer'}")).firstMatch; if meer.waitForExistence(timeout: 5) { meer.tap(); sleep(2) }; knop = safari.descendants(matching: .any).matching(NSPredicate(format: "label IN {'Share', 'Deel'} OR identifier == 'ShareButton'")).firstMatch }
         XCTAssert(knop.waitForExistence(timeout: 10), safari.debugDescription); knop.tap(); sleep(5)
         let onze = safari.descendants(matching: .any).matching(NSPredicate(format: "label == 'HomeHub'")).firstMatch
         XCTAssert(onze.waitForExistence(timeout: 15), safari.debugDescription)
-        onze.tap()
+        onze.tap(); sleep(3)
+        for bron in [XCUIApplication(bundleIdentifier: "com.apple.springboard"), safari] { let b = bron.buttons["Open"]; if b.waitForExistence(timeout: 4) { print("OPENVRAAG"); b.tap(); break } }
         XCTAssert(app.wait(for: .runningForeground, timeout: 25), "HomeHub ging niet open"); sleep(6)
         for name in ["Allow Paste", "Sta plakken toe"] { let b = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons[name]; if b.exists { print("PLAKVRAAG"); b.tap(); sleep(3) } }
         print("SCHERM", app.staticTexts.allElementsBoundByIndex.prefix(25).map(\.label))

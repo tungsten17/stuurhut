@@ -107,13 +107,19 @@ struct RecipeImportView: View {
     @State private var known: Mealie.Recipe?
     @State private var isSaving = false
     @State private var pasted = ""
+    /// Bij een document met meer recepten: welke, waar we zijn en wat er al is bewaard.
+    @State private var parts: [RecipeBook.Part] = []
+    @State private var at = 0
+    @State private var pages: [String] = []
+    @State private var saved = 0
+    @State private var ahead: [Int: Task<RecipeDraft?, Never>] = [:]
     var body: some View {
         NavigationStack {
             Group {
                 if let known {
                     ContentUnavailableView { Label("Dit recept heb je al", systemImage: "book") } description: { Text(known.name) } actions: { Button("Toch nog eens ophalen") { self.known = nil; Task { await fetch(again: true) } } }
                 } else if draft != nil {
-                    RecipeForm(draft: Binding(get: { draft ?? RecipeDraft() }, set: { draft = $0 }), picture: $picture, recipeID: recipeID)
+                    RecipeForm(draft: Binding(get: { draft ?? RecipeDraft() }, set: { draft = $0 }), picture: $picture, recipeID: recipeID).id(at)
                 } else if let error {
                     Form {
                         Section { Label(error, systemImage: "exclamationmark.triangle") }
@@ -121,25 +127,33 @@ struct RecipeImportView: View {
                     }
                 } else { VStack(spacing: 14) { ProgressView(); Text(step).foregroundStyle(Theme.muted) }.frame(maxWidth: .infinity, maxHeight: .infinity) }
             }
-            .pageTitle(draft == nil ? "Recept" : "Klopt dit?").navigationBarTitleDisplayMode(.inline)
+            .pageTitle(!parts.isEmpty ? "Recept \(at + 1) van \(parts.count)" : draft == nil ? "Recept" : "Klopt dit?").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(slug == nil ? "Annuleer" : "Gooi weg") { cancel() }.disabled(isSaving) }
+                ToolbarItem(placement: .cancellationAction) { Button(!parts.isEmpty ? "Stop" : slug == nil ? "Annuleer" : "Gooi weg") { if parts.isEmpty { cancel() } else { finish() } }.disabled(isSaving) }
                 ToolbarItem(placement: .confirmationAction) { if draft != nil { if isSaving { ProgressView() } else { Button("Bewaar") { save() }.disabled(draft?.name.trimmingCharacters(in: .whitespaces).isEmpty ?? true) } } }
+                if !parts.isEmpty { ToolbarItem(placement: .bottomBar) { Button(at + 1 < parts.count ? "Sla over, naar \(parts[at + 1].name)" : "Sla over en sluit") { next() }.lineLimit(1).disabled(isSaving) } }
             }
         }
-        .interactiveDismissDisabled(draft != nil)
+        .interactiveDismissDisabled(draft != nil || !parts.isEmpty)
+        .onDisappear { ahead.values.forEach { $0.cancel() } }
         .task { if store.containers.isEmpty { await store.loadContainers() }; if services.homeAssistant == nil { await services.resolveHomeAssistant() }; if status.states.isEmpty { await status.loadHome(services) }; await fetch() }
     }
     private func fetch(again: Bool = false) async {
         guard let mealie = services.mealie(store) else { error = "Koppel eerst Mealie bij Beheer, Gekoppelde apps."; return }
         if let pdf = incoming.pdf {
-            step = "Foto lezen…"
-            let (text, image) = await PageReader.read(pdf)
-            picture = image
-            guard text.count > 30 else { error = "Ik kan op deze foto geen recept lezen."; return }
+            step = "Pagina's lezen…"
+            let read = await PageReader.pages(pdf)
+            let all = read.joined(separator: "\n")
+            guard all.count > 30 else { error = "Ik kan hier geen recept in lezen."; return }
+            if await sort(read, pdf) { return }
+            picture = await PageReader.photo(pdf, 1...max(read.count, 1))
+            await self.read(all, link: ""); return
+        }
+        if let text = incoming.text, incoming.link == nil {
+            guard text.count > 60 else { error = "In wat je deelde staat geen link en geen recept."; return }
+            if await sort([text], nil) { return }
             await read(text, link: ""); return
         }
-        if let text = incoming.text, incoming.link == nil { guard text.count > 60 else { error = "In wat je deelde staat geen link en geen recept."; return }; await read(text, link: ""); return }
         guard let link = incoming.link else { return }
         if !again, let hit = await mealie.known(link) { known = hit; return }
         do {
@@ -184,6 +198,52 @@ struct RecipeImportView: View {
             d.link = link; draft = d
         } catch { self.error = error.localizedDescription }
     }
+    // MARK: Meer recepten in één document
+
+    /// Zoekt uit welke recepten erin staan. Is het er maar een, dan gaat het de gewone weg.
+    private func sort(_ read: [String], _ pdf: Data?) async -> Bool {
+        guard read.reduce(0, { $0 + $1.count }) > 900, let home = services.homeAssistant, let brain = HomePick.thinker(status.states) else { return false }
+        var lists: [[RecipeBook.Part]] = []
+        let chunks = RecipeBook.chunks(read.count)
+        for (n, range) in chunks.enumerated() {
+            step = chunks.count > 1 ? "Recepten zoeken, deel \(n + 1) van \(chunks.count)…" : "Kijken welke recepten erin staan…"
+            guard let answer = try? await home.generate(RecipeBook.question(read, range), entity: brain.id) else { continue }
+            lists.append(RecipeBook.parse(answer, count: read.count))
+        }
+        let found = RecipeBook.merge(lists)
+        guard found.count > 1 else { return false }
+        pages = read; parts = found
+        await open(0)
+        return true
+    }
+    /// Eentje vooruit werken, dan staat het volgende recept al klaar als je dit hebt nagekeken.
+    private func prepare(_ n: Int) -> Task<RecipeDraft?, Never>? {
+        guard parts.indices.contains(n), let home = services.homeAssistant, let brain = HomePick.thinker(status.states) else { return nil }
+        if let busy = ahead[n] { return busy }
+        let question = RecipeBook.question(parts[n], pages), id = brain.id
+        let task = Task<RecipeDraft?, Never> {
+            for _ in 0..<2 { if Task.isCancelled { return nil }; if let answer = try? await home.generate(question, entity: id), let d = RecipeDraft.parse(answer) { return d } }
+            return nil
+        }
+        ahead[n] = task
+        return task
+    }
+    private func open(_ n: Int) async {
+        at = n; draft = nil; slug = nil; before = nil; recipeID = nil; picture = nil; error = nil; pasted = ""
+        step = "\(parts[n].name) uitzoeken…"
+        let made = await prepare(n)?.value
+        guard at == n else { return }
+        if let pdf = incoming.pdf { picture = await PageReader.photo(pdf, parts[n].from...parts[n].to) }
+        guard at == n else { return }
+        if let made { draft = made } else { error = "\(parts[n].name) kon ik niet lezen. Sla het over, of plak de tekst hieronder." }
+        _ = prepare(n + 1)
+    }
+    private func next() { if at + 1 < parts.count { let n = at + 1; Task { await open(n) } } else { finish() } }
+    private func finish() {
+        dismiss()
+        if saved > 0 { Toast.shared.show(saved == 1 ? "1 recept bewaard" : "\(saved) recepten bewaard", "fork.knife") }
+    }
+
     private func save() {
         guard let mealie = services.mealie(store), let draft else { return }
         isSaving = true
@@ -197,7 +257,8 @@ struct RecipeImportView: View {
                 else { new = try await mealie.create(clean) }
                 let isComplete: Bool
                 if let picture { isComplete = await mealie.addPicture(new, picture) } else { isComplete = true }
-                Together.shared.pushSoon(); dismiss()
+                Together.shared.pushSoon(); saved += 1
+                if parts.isEmpty { dismiss() } else { next() }
                 if !isComplete { store.alert = AppAlert(title: "Foto niet bewaard", message: "Het recept staat erin, maar de foto wilde niet mee. Open het recept en tik op de camera om het nog eens te proberen.") }
             } catch { store.show("Recept", error) }
         }
@@ -256,22 +317,54 @@ struct RecipeEditView: View {
 }
 /// Leest de tekst uit een pdf of foto, op de iPhone zelf.
 enum PageReader {
-    static func read(_ pdf: Data) async -> (String, Data?) {
+    /// De tekst per pagina. Staat er geen tekst in, zoals bij een foto of scan, dan leest de iPhone het beeld.
+    static func pages(_ pdf: Data) async -> [String] {
         await Task.detached(priority: .userInitiated) {
-            guard let doc = PDFDocument(data: pdf) else { return ("", nil) }
-            var text = doc.string ?? "", first: Data?
-            for n in 0..<min(doc.pageCount, 4) {
-                guard let page = doc.page(at: n) else { continue }
-                let box = page.bounds(for: .mediaBox), scale = 1800 / max(box.width, box.height, 1), image = page.thumbnail(of: CGSize(width: box.width * scale, height: box.height * scale), for: .mediaBox)
-                if n == 0 { first = image.jpegData(compressionQuality: 0.85) }
-                if text.count < 60, let cg = image.cgImage {
+            guard let doc = PDFDocument(data: pdf) else { return [] }
+            return (0..<min(doc.pageCount, 200)).map { n in
+                autoreleasepool {
+                    guard let page = doc.page(at: n) else { return "" }
+                    let text = page.string ?? ""
+                    guard text.trimmingCharacters(in: .whitespacesAndNewlines).count < 40, n < 80, let cg = render(page).cgImage else { return text }
                     let request = VNRecognizeTextRequest(); request.recognitionLevel = .accurate; request.recognitionLanguages = ["nl-NL", "en-US"]
                     try? VNImageRequestHandler(cgImage: cg).perform([request])
-                    text += "\n" + (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+                    return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
                 }
             }
-            return (text, first)
         }.value
+    }
+    /// De grootste foto op deze pagina's. Zit er geen losse foto in, dan de eerste pagina zelf.
+    static func photo(_ pdf: Data, _ range: ClosedRange<Int>) async -> Data? {
+        await Task.detached(priority: .userInitiated) {
+            guard let doc = PDFDocument(data: pdf) else { return nil }
+            var best: UIImage?, size: CGFloat = 0
+            for n in range.prefix(8) {
+                guard let page = doc.page(at: n - 1), let inner = page.pageRef?.dictionary else { continue }
+                for data in images(inner) {
+                    guard let image = UIImage(data: data) else { continue }
+                    let short = min(image.size.width, image.size.height), long = max(image.size.width, image.size.height)
+                    // Lange smalle plaatjes zijn versiering.
+                    if short >= 280, long / short < 3, short * long > size { best = image; size = short * long }
+                }
+            }
+            if let best { return best.fitted(1400).jpegData(compressionQuality: 0.85) }
+            return doc.page(at: range.lowerBound - 1).flatMap { render($0).fitted(1400).jpegData(compressionQuality: 0.85) }
+        }.value
+    }
+    private static func render(_ page: PDFPage) -> UIImage { let box = page.bounds(for: .mediaBox), scale = 1800 / max(box.width, box.height, 1); return page.thumbnail(of: CGSize(width: box.width * scale, height: box.height * scale), for: .mediaBox) }
+    private static func images(_ owner: CGPDFDictionaryRef, _ depth: Int = 0) -> [Data] {
+        var resources: CGPDFDictionaryRef?, objects: CGPDFDictionaryRef?, found: [Data] = []
+        guard depth < 3, CGPDFDictionaryGetDictionary(owner, "Resources", &resources), let resources, CGPDFDictionaryGetDictionary(resources, "XObject", &objects), let objects else { return [] }
+        CGPDFDictionaryApplyBlock(objects, { _, value, _ in
+            var stream: CGPDFStreamRef?
+            guard CGPDFObjectGetValue(value, .stream, &stream), let stream, let inner = CGPDFStreamGetDictionary(stream) else { return true }
+            var kind: UnsafePointer<CChar>?
+            guard CGPDFDictionaryGetName(inner, "Subtype", &kind), let kind else { return true }
+            if strcmp(kind, "Form") == 0 { found += images(inner, depth + 1) }
+            else if strcmp(kind, "Image") == 0 { var format = CGPDFDataFormat.raw; if let data = CGPDFStreamCopyData(stream, &format), format != .raw { found.append(data as Data) } }
+            return true
+        }, nil)
+        return found
     }
 }
 
