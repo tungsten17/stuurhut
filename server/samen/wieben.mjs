@@ -1,0 +1,19 @@
+// Wie ben ik: je ziet wel wie de ander is, maar niet wie je zelf bent. Vraag maar door.
+import crypto from 'node:crypto'
+export const lijst = `Sinterklaas|Kerstman|Paashaas|Dracula|Sherlock Holmes|Robin Hood|Pippi Langkous|Roodkapje|Sneeuwwitje|Assepoester|Pinokkio|Peter Pan|Harry Potter|James Bond|Batman|Superman|Spider-Man|Shrek|Winnie de Poeh|Donald Duck|Mickey Mouse|Garfield|Nijntje|Jip en Janneke|Bert en Ernie|Koekiemonster|Super Mario|Pikachu|SpongeBob|Homer Simpson|Darth Vader|Yoda|Gandalf|Indiana Jones|Elsa van Frozen|Simba|Barbie|Popeye|Obelix|Kuifje|Cleopatra|Julius Caesar|Napoleon|Leonardo da Vinci|Vincent van Gogh|Rembrandt|Anne Frank|Albert Einstein|Marie Curie|Mozart|Beethoven|William Shakespeare|Charlie Chaplin|Marilyn Monroe|Elvis Presley|Michael Jackson|Freddie Mercury|David Bowie|Bob Marley|Madonna|Beyoncé|Taylor Swift|Adele|Lady Gaga|André Rieu|Anouk|Marco Borsato|Johan Cruijff|Max Verstappen|Lionel Messi|Willem-Alexander|Máxima|Queen Elizabeth|Gordon Ramsay|David Attenborough|Mr. Bean|Neil Armstrong|Astronaut|Brandweerman|Tandarts|Kapper|Piraat|Ridder|Ninja|Cowboy|Goochelaar|Clown|Circusdirecteur|Conducteur|Buschauffeur|Piloot|Bruid|Juf|Scheidsrechter|Badmeester|Boswachter|Imker|Postbode|Loodgieter|Vuilnisman|Heks|Zeemeermin|Vampier|Spook|Weerwolf|Draak|Eenhoorn|Kabouter|Mummie|Sneeuwpop|Robot|Alien|Giraffe|Olifant|Pinguïn|Luiaard|Kangoeroe|Krokodil|Koe|Hamster|Egel|Papegaai|Octopus|Haai|Mug|Kat|Hond|Konijn|Eiffeltoren|Vrijheidsbeeld|Mona Lisa|Stofzuiger|Koelkast|Wekker|Badeend|Kerstboom|Paraplu|Frikandel|Kroket|Stroopwafel|Pizza|Banaan|Oliebol|Fiets|Vliegtuig|Trein|Teddybeer`.split('|')
+const ander = w => w === 'm' ? 'a' : 'm', plat = t => String(t || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]/g, '').replace(/\b(de|het|een|ik ben|ben ik|van)\b/g, '').replace(/ /g, '')
+export const gelijk = (gok, wie) => { const g = plat(gok), w = plat(wie); return !!g && (g === w || (wie.includes(' ') && g === plat(wie.split(' ').pop()) && g.length > 3)) }
+const kies = oud => { const k = lijst.filter(x => !oud.includes(x)), x = (k.length ? k : lijst)[crypto.randomInt((k.length || lijst.length))]; oud.unshift(x); oud.length = Math.min(oud.length, 100); return x }
+export const begin = (w, oud, nr = 0) => ({ nr: nr + 1, begint: w, beurt: w, fase: 'vraag', zet: 0, wie: { m: kies(oud), a: kies(oud) }, vragen: { m: 0, a: 0 }, gok: null, laatst: null, uit: null, op: Date.now() })
+export function zet(s, b, w, oud, tekst) {
+  if (!s || s.uit || b.nr !== s.nr) return
+  const o = ander(w), fout = x => { s.laatst = { w: x, gok: s.gok, goed: false }; s.gok = null; s.fase = 'vraag'; s.beurt = ander(x) }, goed = x => { s.laatst = { w: x, gok: s.gok, goed: true }; s.fase = 'einde'; s.uit = x; s.beurt = null }
+  if (b.wat === 'ander') { if (s.vragen[o]) return 'Dat kan alleen voor de eerste vraag.'; s.wie[o] = kies(oud); return }
+  // Het antwoord komt van degene die weet wie het is, dus niet van degene die vraagt.
+  if (b.wat === 'antwoord') { if (s.fase !== 'vraag' || s.beurt !== o || b.zet !== s.zet || !['ja', 'nee', 'beetje'].includes(b.is)) return; s.zet++; s.vragen[o]++; s.laatst = { w: o, antwoord: b.is }; if (b.is === 'nee') s.beurt = w; return }
+  if (b.wat === 'gok') { if (s.fase !== 'vraag' || s.beurt !== w) return 'Je bent nog niet aan de beurt.'; const t = tekst(b.tekst, 40); if (!t) return 'Vul in wie je denkt te zijn.'; s.zet++; s.gok = t; if (gelijk(t, s.wie[w])) goed(w); else s.fase = 'gok'; return }
+  // Net anders gespeld? Dan beslist de ander.
+  if (b.wat === 'oordeel') { if (s.fase !== 'gok' || s.beurt !== o) return; if (b.goed === true) goed(o); else fout(o); return }
+  return false
+}
+export const voor = (s, w) => s ? { ...s, wie: s.uit ? s.wie : ['m', 'a'].includes(w) ? { [ander(w)]: s.wie[ander(w)] } : {} } : null

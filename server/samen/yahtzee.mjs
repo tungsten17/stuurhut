@@ -48,7 +48,7 @@ export function zet(y, b, w, gooi = () => crypto.randomInt(6) + 1) {
     y.stenen = y.stenen.map((s, i) => y.worp && y.vast[i] ? s : gooi()); y.worp++
     // Vijf dezelfde: de beurt is klaar. Het vak Yahtzee wordt meteen ingevuld als het nog leeg is.
     if (vijf(y.stenen)) { if (y.blad[w].yahtzee === undefined) vul(y, w, 'yahtzee'); else { y.worp = 3; y.vast = [true, true, true, true, true] } }
-    else if (y.worp === 3) y.vast = [false, false, false, false, false]
+    // Na de laatste worp blijft te zien welke stenen bleven liggen.
     return
   }
   if (b.wat === 'kies') { if (!y.worp) return 'Gooi eerst.'; if (!VAKKEN.includes(b.vak) || !mogelijk(y.stenen, y.blad[w]).includes(b.vak)) return 'Dat vak kan nu niet.'; vul(y, w, b.vak); return }

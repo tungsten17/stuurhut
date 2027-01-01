@@ -1,5 +1,6 @@
 // Wie kent wie: de een kiest wat bij hem of haar past, de ander raadt wat dat was.
 import crypto from 'node:crypto'
+import { extra } from './kentvragen.mjs'
 export const RONDES = 10
 export const vragen = [
   ['Een vrije zaterdag begint met', ['Uitslapen', 'Een wandeling', 'Koffie en niets', 'Meteen iets doen']],
@@ -66,6 +67,7 @@ export const vragen = [
   ['Hoe lang duurt even snel douchen?', ['Drie minuten', 'Tien minuten', 'Een kwartier', 'Tot het water koud is']],
   ['Een talent erbij', ['Piano spelen', 'Tien talen spreken', 'Prachtig tekenen', 'Overal kunnen slapen']],
   ['Kerst vieren', ['Groot met familie', 'Klein met z’n tweeën', 'In een warm land', 'Kerst mag worden overgeslagen']],
+  ...extra,
 ]
 const ander = w => w === 'm' ? 'a' : 'm'
 function vraag(oud) { const over = vragen.map((_, i) => i).filter(i => !oud.includes(i)), l = over.length ? over : vragen.map((_, i) => i); return l[crypto.randomInt(l.length)] }
@@ -84,7 +86,7 @@ export function zet(s, b, w, oud) {
   if (b.wat === 'volgende') {
     if (s.fase !== 'uitslag') return
     if (s.ronde >= RONDES) { s.fase = 'einde'; s.uit = s.punten.m === s.punten.a ? 'gelijk' : s.punten.m > s.punten.a ? 'm' : 'a'; return }
-    oud.unshift(ronde(s, oud)); oud.length = Math.min(oud.length, 50); return
+    oud.unshift(ronde(s, oud)); oud.length = Math.min(oud.length, 200); return
   }
   return false
 }

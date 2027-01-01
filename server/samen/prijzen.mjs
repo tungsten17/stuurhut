@@ -1,6 +1,6 @@
 // De prijzenkast: punten, medailles, de maandbeker en waardebonnen. Telt voor alle spellen.
 import crypto from 'node:crypto'
-export const WAARDE = { yahtzee: 5, zee: 4, schets: 4, dertig: 5, kent: 3, woord: 2, galg: 1, film: 3, muziek: 4, golf: 4, keer: 6, bke: 1, eiland: 6, moord: 6 }
+export const WAARDE = { yahtzee: 5, zee: 4, schets: 4, dertig: 5, kent: 3, woord: 2, galg: 1, film: 3, muziek: 4, golf: 4, keer: 6, bke: 1, gezicht: 3, wieben: 3, moord: 6 }
 export const PER_BON = 25
 export const BONNEN = ['Ontbijt op bed', 'Een voetmassage van tien minuten', 'Jij kiest vanavond de film, zonder gezucht', 'Een avond niet afwassen', 'Een kop thee of koffie, geserveerd met buiging', 'De ander maakt de kattenbak schoon', 'Jij kiest wat we eten', 'Een uur ongestoord haken of gamen', 'De ander haalt iets lekkers', 'Een rugmassage van tien minuten', 'De ander zet het vuilnis buiten', 'Het beste plekje op de bank, een hele avond', 'Uitslapen zonder wekker en zonder kat', 'De ander laat je één keer gelijk krijgen', 'Zelfgemaakte pannenkoeken', 'De ander doet de boodschappen', 'Een wandeling waarheen jij wilt', 'Een avond zonder telefoons', 'Jij bepaalt de muziek in de auto', 'De ander stofzuigt de woonkamer']
 const aantal = (p, w) => Object.values(p.per).reduce((n, s) => n + (s[w] || 0), 0)
@@ -13,7 +13,7 @@ export const MEDAILLES = [
   ['yahtzee', '🎲', 'Yahtzee!', 'Gooi vijf dezelfde', (p, w, x) => x.spel === 'yahtzee' && x.yahtzee?.[w]], ['yahtzee300', '🎰', 'Gouden hand', 'Haal 300 punten bij Yahtzee', (p, w, x) => x.spel === 'yahtzee' && x.score?.[w] >= 300],
   ['scherp', '🎯', 'Scherpschutter', 'Win Zeeslag in hooguit 45 schoten', (p, w, x) => x.spel === 'zee' && x.uit === w && x.schoten?.[w] <= 45], ['droog', '⚓', 'Droge voeten', 'Win Zeeslag met drie boten of meer over', (p, w, x) => x.spel === 'zee' && x.uit === w && x.over?.[w] >= 3],
   ['taal', '📖', 'Woordenboek', 'Raad een woord in hooguit twee keer', (p, w, x) => x.spel === 'woord' && x.keer?.[w] <= 2], ['roos', '📡', 'Zelfde golflengte', 'Twee keer in de roos bij één potje Golflengte', (p, w, x) => x.spel === 'golf' && x.roos?.[w] >= 2],
-  ['kleur', '🖍️', 'Binnen de lijntjes', 'Maak een hele kleur vol bij Kruis en kleur', (p, w, x) => x.spel === 'keer' && x.kleuren?.[w] >= 1], ['stad', '🏰', 'Burgemeester', 'Bouw drie steden in één potje Eilandbouwers', (p, w, x) => x.spel === 'eiland' && x.steden?.[w] >= 3],
+  ['kleur', '🖍️', 'Binnen de lijntjes', 'Maak een hele kleur vol bij Kruis en kleur', (p, w, x) => x.spel === 'keer' && x.kleuren?.[w] >= 1], ['gezicht', '🧐', 'Mensenkennis', 'Win Wie is het? met hooguit vijf vragen', (p, w, x) => x.spel === 'gezicht' && x.uit === w && x.vragen?.[w] <= 5],
   ['kent', '💞', 'Zielsverwant', 'Raad vier van de vijf goed bij Wie kent wie', (p, w, x) => x.spel === 'kent' && x.score?.[w] >= 4], ['quiz', '🎧', 'Wandelende jukebox', 'Win vijf muziekquizzen', (p, w) => p.per.muziek?.[w] >= 5], ['film', '🍿', 'Filmkenner', 'Win vijf filmquizzen', (p, w) => p.per.film?.[w] >= 5], ['dief', '🕵️', 'Speurneus', 'Win een Moordspel', (p, w) => p.per.moord?.[w] >= 1],
   ['nacht', '🦉', 'Nachtuil', 'Win een spel na half twaalf', (p, w, x) => x.uit === w && (x.uur >= 23.5 || x.uur < 5)], ['vroeg', '🐓', 'Vroege vogel', 'Win een spel voor negenen', (p, w, x) => x.uit === w && x.uur >= 5 && x.uur < 9],
 ]
