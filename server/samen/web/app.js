@@ -951,10 +951,17 @@ async function haalSpel() { try { spel = await vraag('/api/spel') } catch { spel
 
 // Bladen
 function blad(...k) { laag.replaceChildren(h('div.blad', { role: 'dialog', 'aria-modal': 'true' }, h('div.hoek', {}, h('button.kruis', { type: 'button', 'aria-label': 'Sluit', onclick: dicht }, '✕')), k)); laag.hidden = false; laag.querySelector('input,textarea,button:not(.kruis)')?.focus({ preventScroll: true }) }
+// Typ je in een venster, dan schuift het naar boven en past het in de ruimte boven het toetsenbord.
+const typvak = e => e?.matches?.('textarea, select, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file])'), vv = window.visualViewport
+function boventoets() {
+  const typt = !laag.hidden && matchMedia('(pointer: coarse)').matches && !!typvak(document.activeElement) && laag.contains(document.activeElement); laag.classList.toggle('typt', typt)
+  laag.style.top = typt && vv ? `${Math.max(vv.offsetTop, 0)}px` : ''; laag.style.height = typt && vv ? `${vv.height}px` : ''; laag.style.bottom = typt && vv ? 'auto' : ''
+}
+laag.addEventListener('focusin', () => { boventoets(); setTimeout(() => { boventoets(); if (laag.classList.contains('typt')) document.activeElement.scrollIntoView({ block: 'nearest' }) }, 350) }); laag.addEventListener('focusout', () => setTimeout(boventoets, 60)); vv?.addEventListener('resize', boventoets); vv?.addEventListener('scroll', boventoets)
 // Het toetsenbord van de iPhone verdwijnt pas als het vak wordt losgelaten. Dus loslaten bij versturen en bij sluiten.
 function losVak() { const e = document.activeElement; if (e && /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)) e.blur() }
 addEventListener('submit', losVak, true)
-function dicht() { losVak(); laag.hidden = true; laag.replaceChildren() }
+function dicht() { losVak(); laag.hidden = true; laag.replaceChildren(); boventoets() }
 laag.addEventListener('click', e => { if (e.target === laag) dicht() }); addEventListener('keydown', e => { if (e.key === 'Escape') dicht() })
 function formulier(titel, velden, actie, begin, zeg, verwijder, om = v => v) {
   const inv = {}, f = h('form', { onsubmit: async e => { e.preventDefault(); const v = { ...begin }; for (const [k, i] of Object.entries(inv)) v[k] = i.type === 'checkbox' ? i.checked : i.value; const r = await doe(actie, om(v), zeg); if (r) dicht() } }, h('h2', {}, titel),
