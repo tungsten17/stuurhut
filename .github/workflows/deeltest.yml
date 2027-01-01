@@ -29,6 +29,6 @@ jobs:
           python3 -m http.server 18081 --directory web >/dev/null 2>&1 & WEB=$!
           node Tests/demo.mjs 18080 > demo.log 2>&1 & DEMO=$!
           (n=10; while true; do xcrun simctl io "$ID" screenshot --type=jpeg uit/$n.jpg >/dev/null 2>&1; n=$((n+1)); sleep 6; done) >/dev/null 2>&1 & LUS=$!
-          perl -e 'alarm 1200; exec @ARGV' xcodebuild test -project Tests/deel/DeelTest.xcodeproj -scheme DeelTest -destination "id=$ID" > test.log 2>&1; grep -E "PLAKVRAAG|OPENVRAAG|SCHERM|passed|failed|error:|Error" test.log | cut -c1-4000 | head -60; tail -5 test.log; kill $LUS $WEB $DEMO
+          perl -e 'alarm 1200; exec @ARGV' xcodebuild test -project Tests/deel/DeelTest.xcodeproj -scheme DeelTest -destination "id=$ID" > test.log 2>&1; grep -E "PLAKVRAAG|NOG EEN|OPENVRAAG|SCHERM|passed|failed|error:|Error" test.log | cut -c1-4000 | head -60; tail -5 test.log; kill $LUS $WEB $DEMO
           ) 2>&1 | tee uit/verslag.txt || true
           cd uit && git init -q -b deeluit && git config user.name ci && git config user.email ci@localhost && git add -A && git commit -qm Uit && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" deeluit
