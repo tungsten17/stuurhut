@@ -543,6 +543,7 @@ function teken() {
   const inhoud = tablet ? (d.koken ? [kookkaart()] : muur()) : { vandaag, huis, films, eten, uitjes, spelen: spelen }[plek]()
   app.replaceChildren(!tablet ? h('header.top', {}, h('div', { style: { maxWidth: '588px', margin: '0 auto' } }, h('h1', {}, d.titel), h('p', {}, groet()))) : '', h('main', {}, inhoud), tablet ? '' : h('nav.onder', { 'aria-label': 'Menu' }, tabs.map(([k, i, t]) => h('button', { 'aria-current': plek === k ? 'page' : null, onclick: () => { plek = k; onthoud('plek', k); teken(); scrollTo(0, 0); if (k === 'spelen') haalSpel(); if (k === 'eten') opEten() } }, h('span', { 'aria-hidden': 'true' }, i), t, k === 'vandaag' && n > 0 && h('i.stip', { style: { fontStyle: 'normal' }, 'aria-label': `${n} klusjes` }, n)))))
   passend()
+  const gekozen = document.querySelector('.spelkeus [aria-pressed=true]'); if (gekozen) gekozen.parentNode.scrollLeft = gekozen.offsetLeft - (gekozen.parentNode.clientWidth - gekozen.offsetWidth) / 2
   scrollTo(0, y)
 }
 let extraNodig = null
