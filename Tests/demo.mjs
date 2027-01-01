@@ -4,7 +4,7 @@ import { appendFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 const port = Number(process.argv[2] ?? 18080), log = l => appendFileSync('demo.log', l + '\n');
 const label = p => p ? { 'net.unraid.docker.webui': `http://[IP]:[PORT:${p}]` } : {};
-const names = [['sonarr', 8989], ['seerr', 5055], ['scrutiny', 8080, 8082], ['Redis', 0, 6379], ['radarr', 7878], ['qbittorrent', 8080, null, 'container:id-gluetun'], ['prowlarr', 9696], ['jellyfin', 8096], ['homepage', 3000, 3001], ['gluetun', 0, 8080], ['bazarr', 6767], ['wa-qr', 0], ['mealie', 9000, 9925], ['paperless-ngx', 8000], ['Paperless-AI', 3000], ['flaresolverr', 8191], ['turing-monitor', 0], ['labelprint', 0, 9180], ['ntfy', 80, 8090], ['calibre-web-automated', 8083], ['bindery', 8787], ['wa-notify', 0], ['Unraid-MCP', 0, 6970]];
+const names = [['sonarr', 8989], ['seerr', 5055], ['scrutiny', 8080, 8082], ['Redis', 0, 6379], ['radarr', 7878], ['qbittorrent', 8080, null, 'container:id-gluetun'], ['prowlarr', 9696], ['jellyfin', 8096], ['homepage', 3000, 3001], ['gluetun', 0, 8080], ['bazarr', 6767], ['wa-qr', 0], ['mealie', 9000, 9925], ['audiobookshelf', 80, 13378], ['paperless-ngx', 8000], ['Paperless-AI', 3000], ['flaresolverr', 8191], ['turing-monitor', 0], ['labelprint', 0, 9180], ['ntfy', 80, 8090], ['calibre-web-automated', 8083], ['bindery', 8787], ['wa-notify', 0], ['Unraid-MCP', 0, 6970]];
 const containers = names.map(([n, ui, pub = ui, mode = 'bridge'], i) => ({ id: `srv:id-${n}`, names: ['/' + n], image: `ghcr.io/linuxserver/${n}:latest`, state: n === 'wa-qr' ? 'EXITED' : 'RUNNING', status: n === 'wa-qr' ? 'Exited (137) 2 hours ago' : 'Up 39 hours', autoStart: n !== 'wa-qr', autoStartOrder: i, autoStartWait: null, labels: label(ui), hostConfig: { networkMode: mode }, ports: pub ? [{ ip: '0.0.0.0', privatePort: ui || pub, publicPort: pub, type: 'TCP' }] : [] }));
 const disk = (id, name, size, used, o = {}) => ({ id, name, device: 'sda', size, status: 'DISK_OK', temp: 40, numErrors: 0, fsSize: String(size), fsFree: size - used, fsUsed: used, ...o });
 const sensor = (id, value) => ({ id, name: id, type: 'CUSTOM', current: { value, unit: 'CELSIUS', status: 'NORMAL' } });
@@ -215,7 +215,7 @@ haServer((q, r) => {
     if (path.endsWith('/get_items') && /herinneringen/.test(t)) return json({ service_response: { 'todo.homehub_herinneringen': { items: [{ uid: 'h1', summary: 'Tandarts bellen', status: 'needs_action', due: iso(2 * uur) }, { uid: 'h2', summary: 'Batterij rookmelder', status: 'needs_action' }, { uid: 'h3', summary: 'Retour wegbrengen', status: 'completed' }] } } });
     if (path.endsWith('/get_items')) return json({ changed_states: [], service_response: { 'todo.keuken_picnic_winkelwagen': { items: [{ uid: '1', summary: 'Komkommer (1 stuk)', status: 'needs_action' }, { uid: '2', summary: 'Halfvolle melk 1 L (2 stuks)', status: 'needs_action' }] } } });
     if (path.endsWith('/get_forecasts')) return json({ service_response: { 'weather.buienradar': { forecast: [{ datetime: iso(0), condition: 'rainy', temperature: 8.4, templow: 4, precipitation: 3.2 }] } } });
-    if (path.endsWith('/generate_data')) return json({ service_response: { data: /zoekwoorden/.test(t) ? 'internet, Ziggo' : 'Je betaalt € 52,50 per maand aan Ziggo. [1]' } });
+    if (path.endsWith('/generate_data')) return json({ service_response: { data: /foto's van mijn/.test(t) ? JSON.stringify({ zie: [{ naam: 'Halfvolle melk', aantal: 1, dagen: 5 }, { naam: 'Eieren', aantal: 6, dagen: 12 }, { naam: 'Paprika', aantal: 2, dagen: 4 }] }) : /Dit moet snel op/.test(t) ? JSON.stringify({ zie: [], gerechten: [{ naam: 'Spaghetti met tomaat', waarom: 'De tomaten en de melk gaan op.', mist: ['basilicum'] }, { naam: 'Pannenkoeken', waarom: 'Maakt de melk op.', mist: ['bloem'] }] }) : /zoekwoorden/.test(t) ? 'internet, Ziggo' : 'Je betaalt € 52,50 per maand aan Ziggo. [1]' } });
     if (path.endsWith('/conversation/process')) return json({ response: { speech: { plain: { speech: 'Het is binnen 20,4 graden.' } } }, conversation_id: 'c1' });
     json([]); }); }
   const lamp = { supported_color_modes: ['color_temp', 'xy'], brightness: 200 };
@@ -311,11 +311,24 @@ serve(9925, (q, path, query, body, json) => {
   json({ id: 'u', username: 'martijn' });
 });
 
+// Luisterboeken
+const boek = (id, title, authorName, duration) => ({ id, media: { duration, metadata: { title, authorName, seriesName: '' } } });
+serve(13378, (q, path, query, body, json, r) => {
+  if (path === '/status') return json({ isInit: true });
+  if (q.headers.authorization !== 'Bearer geheim') return json({ error: 'nee' }, 401);
+  if (path === '/api/me') return json({ id: 'u', mediaProgress: [{ libraryItemId: 'b1', progress: 0.42, isFinished: false }] });
+  if (path === '/api/libraries') return json({ libraries: [{ id: 'l1', name: 'Luisterboeken', mediaType: 'book' }] });
+  if (path === '/api/libraries/l1/items') return json({ results: [boek('b1', 'De zwarte kat', 'Edgar Allan Poe', 2460), boek('b2', 'Max Havelaar', 'Multatuli', 39600), boek('b3', 'De reis om de wereld', 'Jules Verne', 28800)] });
+  if (path.endsWith('/play')) return json({ id: 's1', currentTime: 1030, duration: 2460, displayTitle: 'De zwarte kat', displayAuthor: 'Edgar Allan Poe', chapters: [{ id: 0, start: 0, end: 900, title: 'Het huis' }, { id: 1, start: 900, end: 1800, title: 'De kat' }, { id: 2, start: 1800, end: 2460, title: 'De muur' }], audioTracks: [{ index: 1, startOffset: 0, duration: 2460, contentUrl: '/api/items/b1/file/1', mimeType: 'audio/mpeg' }] });
+  if (path.startsWith('/api/session/')) { log(`ABS ${path} ${body}`); return json({}); }
+  json({ error: 'niet gevonden' }, 404);
+});
+
 // Samen draait hier echt, met verzonnen gegevens. Zo klopt wat de app leest altijd met wat de server geeft.
 {
   const fs = await import('node:fs'), os = await import('node:os'), pad = await import('node:path');
   const map = fs.mkdtempSync(pad.join(os.tmpdir(), 'samen-')), d = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
-  fs.writeFileSync(pad.join(map, 'instellingen.json'), JSON.stringify({ titel: 'Test x Test', kort: 'Test', namen: { m: 'Mo', a: 'An' }, geheim: 'g', appsleutel: 'app', meldpunt: 'x', thuisnet: '192.168.2.', jellyfin: { adres: 'http://127.0.0.1:9', sleutel: 'x' }, seerr: { adres: 'http://127.0.0.1:9', sleutel: 'x' } }));
+  fs.writeFileSync(pad.join(map, 'instellingen.json'), JSON.stringify({ titel: 'Test x Test', kort: 'Test', namen: { m: 'Mo', a: 'An' }, geheim: 'g', appsleutel: 'app', buitenadres: 'https://samen.voorbeeld.nl', meldpunt: 'x', thuisnet: '192.168.2.', jellyfin: { adres: 'http://127.0.0.1:9', sleutel: 'x' }, seerr: { adres: 'http://127.0.0.1:9', sleutel: 'x' } }));
   process.env.DATA = map; process.env.TEST = '1';
   const s = await import('../server/samen/server.mjs'), h = { 'Content-Type': 'application/json', Authorization: 'Bearer app' };
   s.server.on('error', () => {}); await new Promise(k => s.server.listen(8377, k)); s.buitenserver.on('error', () => {}); s.buitenserver.listen(8378, '127.0.0.1');
@@ -323,6 +336,12 @@ serve(9925, (q, path, query, body, json) => {
   await doe({ actie: 'klus', naam: 'Planten water geven', icoon: '🪴', soort: 'elke', elke: 1, uur: 10, punten: 1 });
   await doe({ actie: 'aftellen', titel: 'Weekend weg', icoon: '🏖️', op: d(24) }); await doe({ actie: 'aftellen', titel: 'Concert', icoon: '🎸', op: d(80) });
   await doe({ actie: 'voorraadbij', naam: 'Halfvolle melk 1 l', houdbaar: d(1), plek: 'Koelkast' }); await doe({ actie: 'voorraadbij', naam: 'Tomatenblokjes', houdbaar: d(300), aantal: 4 }); await doe({ actie: 'voorraadbij', naam: 'Spaghetti 500 g' });
+  await doe({ actie: 'taak', tekst: 'Verjaardagscadeau regelen', voor: '' }); await doe({ actie: 'taak', tekst: 'Band van de fiets plakken', voor: 'm', op: d(1) }); await doe({ actie: 'yahtzee', wat: 'nieuw' });
+  await doe({ actie: 'kat', wat: 'bewaar', naam: 'Mies', chip: '528140000123456', geboren: '2019-05-03', ras: 'Huiskat', verzekeraar: 'Ohra', polis: '1234567' });
+  { const k = s.toets.stand().katten[0]; await doe({ actie: 'kat', id: k.id, wat: 'gewicht', kilo: '4,5', op: d(-50) }); await doe({ actie: 'kat', id: k.id, wat: 'gewicht', kilo: '4,3' }); await doe({ actie: 'kat', id: k.id, wat: 'zorg', naam: 'Ontwormen', laatst: d(-80), maanden: 3 }); }
+  await doe({ actie: 'dierenarts', naam: 'Dierenkliniek Voorbeeld', telefoon: '030 123 4567', tijden: 'Ma t/m vr 9.00 tot 18.00' });
+  s.toets.stand().deur = { telefoons: [{ id: 'x', nr: 'n1', code: '4821', van: 'a', goed: false, op: Date.now() }], geopend: [{ op: Date.now() - 36e5, van: 'a' }] };
+  s.bericht('picnic {"n":3,"totaal":9,"items":["Halfvolle melk","Bananen","Volkorenbrood"]}'); s.bericht('picnic {"n":0,"totaal":0,"items":[]}');
   await doe({ actie: 'klaar', klus: 'fontein' }); await doe({ actie: 'stappen', dagen: { [d(0)]: 6200, [d(-1)]: 9100, [d(-2)]: 12000 } });
   await fetch('http://127.0.0.1:8377/api/dagboek', { method: 'POST', headers: h, body: JSON.stringify({ punten: [[52.09, 5.12, 'Thuis', 0], [52.08, 5.17, 'Park', 3], [52.37, 4.9, 'Museum', 26]].map(([lat, lon, naam, u]) => ({ op: Date.now() - (30 - u) * 36e5, tot: Date.now() - (29 - u) * 36e5, lat, lon, naam })) }) });
 }

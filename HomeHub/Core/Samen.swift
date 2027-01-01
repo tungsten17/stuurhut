@@ -47,6 +47,42 @@ struct Samen: Sendable {
     struct Stop: Decodable, Equatable, Identifiable, Sendable { let naam: String; let km: Double; var id: String { naam } }
     struct Journey: Decodable, Equatable, Sendable { let km, totaal: Double; let laatst: String; let volgende: Next?; let route: [Stop] }
     struct Outing: Decodable, Equatable, Identifiable, Sendable { let id, naam: String; let geweest, link, adres, notitie: String? }
+    /// Een taak op jullie gezamenlijke lijstje.
+    struct Task: Decodable, Equatable, Identifiable, Sendable {
+        let id, tekst: String
+        let voor, op, van, door: String?
+        let sinds, af: Double?
+        var isDone: Bool { (af ?? 0) > 0 }
+    }
+    struct Fridge: Decodable, Equatable, Sendable {
+        struct Dish: Decodable, Equatable, Sendable { let naam: String; let waarom: String?; let mist: [String]? }
+        let zie: [String]?; let gerechten: [Dish]?; let op: Double?; let van: String?
+    }
+    struct Door: Decodable, Equatable, Sendable {
+        struct Phone: Decodable, Equatable, Identifiable, Sendable {
+            let code: String?; let nr: JSONValue; let van: String?; let goed: JSONValue?; let op: Double?
+            var id: String { nr.label ?? code ?? "" }
+            var isApproved: Bool { goed != nil && goed != .null && goed != .bool(false) && goed != .number(0) }
+        }
+        struct Opened: Decodable, Equatable, Identifiable, Sendable { let op: Double; let van: String?; var id: Double { op } }
+        let telefoons: [Phone]?; let geopend: [Opened]?
+    }
+    struct Cart: Decodable, Equatable, Sendable { let items: [String]; let op: Double?; var date: Date { Date(timeIntervalSince1970: (op ?? 0) / 1000) } }
+    struct Vet: Codable, Equatable, Sendable { var naam = "", telefoon: String?, spoed: String?, adres: String?, site: String?, tijden: String? }
+    struct Cat: Codable, Equatable, Identifiable, Sendable {
+        struct Weight: Codable, Equatable, Identifiable, Sendable { let op: String; let kilo: Double; var id: String { op } }
+        struct Care: Codable, Equatable, Identifiable, Sendable { let id, naam, laatst: String; let maanden: Int; let op: String?; let nog: Int? }
+        struct File: Codable, Equatable, Sendable { let naam: String; let op: Double? }
+        let id, naam: String
+        let chip, paspoort, geboren, ras, notitie, verzekeraar, polis, leeftijd, alarm: String?
+        let gewichten: [Weight]?
+        let zorg: [Care]?
+        /// Wanneer de foto is gezet, of 0.
+        let foto: Double?
+        let pdf: File?
+        /// Nummers van documenten in Paperless.
+        var papieren: [Int]?
+    }
     struct Pin: Decodable, Equatable, Sendable { let ingesteld: Bool }
     struct Outcome: Decodable, Equatable, Sendable { let goed: [String] }
     struct State: Decodable, Equatable, Sendable {
@@ -64,6 +100,17 @@ struct Samen: Sendable {
         let pin: Pin?
         let spelcode: String?
         let uitslagen: [Outcome]?
+        var extra: Bool?
+        var taken: [Task]?
+        var koelkast: Fridge?
+        var deur: Door?
+        var katten: [Cat]?
+        var dierenarts: Vet?
+        /// Spellen waar jij nu iets moet doen.
+        var aanzet: [String]?
+        var adres: String?
+        var picnicbesteld: Cart?
+        var todo: [Task] { (taken ?? []).filter { !$0.isDone } }
         var open: [Chore] { klusjes.filter(\.nu) }
         func who(_ w: String) -> String { namen?[w] ?? (w == "m" ? "Jij" : "De ander") }
         /// Wat deze week al gedaan is, en wat er tot en met zondag nog komt.
@@ -95,11 +142,11 @@ struct Samen: Sendable {
     }
     func product(_ code: String) async throws -> Product { try HTTP.decode(name, try await call("/api/product", query: [("code", code)])) }
     /// Een link die twee minuten werkt en de webapp opent als jou.
-    func page() async throws -> URL {
+    func page(_ place: String? = nil, game: String? = nil) async throws -> URL {
         struct Reply: Decodable { let pad: String }
         let reply: Reply = try HTTP.decode(name, try await call("/api/link"))
         guard let url = URL(string: reply.pad, relativeTo: base)?.absoluteURL else { throw ServiceError.unreadable(name) }
-        return url
+        return URL(string: url.absoluteString + (place.map { "&plek=\($0)" } ?? "") + (game.map { "&spel=\($0)" } ?? "")) ?? url
     }
     func diary(from: Date, to: Date) async throws -> [Spot] {
         struct Reply: Decodable { let punten: [Spot] }
@@ -112,6 +159,13 @@ struct Samen: Sendable {
             if let end = s.tot { row["tot"] = .number(end) }
             return .object(row)
         })])
+    }
+    /// Het extra wachtwoord voor de site. Leeg haalt het weg.
+    func extraPassword(_ new: String?) async throws { _ = try await call("/api/extra", body: new.map { ["nieuw": .string($0)] } ?? ["weg": .bool(true)]) }
+    func catFile(_ id: String, photo: Bool) async throws -> Data { try await call(photo ? "/api/kat/foto" : "/api/kat/polis", query: [("id", id)], timeout: 60) }
+    func catPhoto(_ cat: Cat) -> URL? { (cat.foto ?? 0) > 0 ? HTTP.url(base, "/api/kat/foto", [("id", cat.id), ("v", "\(Int(cat.foto ?? 0))")]) : nil }
+    func putCatFile(_ id: String, photo: Bool, _ data: Data, name file: String = "") async throws {
+        _ = try await HTTP.send(name, base, photo ? "/api/kat/foto" : "/api/kat/polis", query: [("id", id), ("naam", file)], method: "POST", headers: ["Authorization": "Bearer \(key)"], body: data, type: photo ? "image/jpeg" : "application/pdf", timeout: 90)
     }
     func copy(_ data: Data, _ id: Int) async throws { _ = try await HTTP.send(name, base, "/api/kopie", query: [("id", "\(id)")], method: "POST", headers: ["Authorization": "Bearer \(key)"], body: data, type: "application/octet-stream", timeout: 60) }
     func eraseDiary() async throws { _ = try await call("/api/dagboek", body: ["wis": .string("alles")]) }

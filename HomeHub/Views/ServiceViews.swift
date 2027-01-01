@@ -53,11 +53,12 @@ struct ServiceSetupView: View {
         case .calibre: return "Gebruik je gewone login van Calibre-Web. De app logt hiermee ook in op de lezer."
         case .bindery: return "Open Bindery en ga naar Instellingen → Algemeen. Kopieer daar de API-sleutel."
         case .mealie: return "Open Mealie in de browser en log in. Tik op je naam en kies API-tokens. Maak een token met de naam HomeHub en plak het hier."
+        case .audiobookshelf: return "Open Audiobookshelf in de browser. De eerste keer maak je daar een account. Ga daarna naar Settings → Users → API Keys, maak een sleutel met de naam HomeHub en plak hem hier."
         case .labels, .scrutiny: return ""
         }
     }
     private var secretLabel: String {
-        let base = service == .qbittorrent ? "Wachtwoord of API-sleutel" : service == .calibre ? "Wachtwoord" : [.seerr, .jellyfin, .sonarr, .radarr, .prowlarr, .bazarr, .bindery].contains(service) ? "API-sleutel" : "Token"
+        let base = service == .qbittorrent ? "Wachtwoord of API-sleutel" : service == .calibre ? "Wachtwoord" : [.seerr, .jellyfin, .sonarr, .radarr, .prowlarr, .bazarr, .bindery, .audiobookshelf].contains(service) ? "API-sleutel" : "Token"
         return services.secrets[service] == nil ? base : "\(base) (leeg = houden)"
     }
     private var canSave: Bool {

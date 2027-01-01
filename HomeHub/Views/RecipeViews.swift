@@ -1,4 +1,5 @@
 import AppIntents
+import AVFoundation
 import PDFKit
 import PhotosUI
 import SwiftUI
@@ -15,6 +16,15 @@ struct SaveRecipeIntent: AppIntent {
     @Parameter(title: "Link") var link: URL
     static var parameterSummary: some ParameterSummary { Summary("Bewaar recept van \(\.$link)") }
     @MainActor func perform() async throws -> some IntentResult { Shortcuts.shared.pending = RecipeLink.url(link.absoluteString); return .result() }
+}
+/// Voor apps die een tekst met een link delen, zoals Albert Heijn en Picnic.
+struct SaveRecipeTextIntent: AppIntent {
+    static let title: LocalizedStringResource = "Recept uit een app"
+    static let description = IntentDescription("Vist de link uit gedeelde tekst en laat je het recept eerst nakijken. Staat er geen link in, dan leest HomeHub de tekst zelf.")
+    static let openAppWhenRun = true
+    @Parameter(title: "Tekst") var text: String
+    static var parameterSummary: some ParameterSummary { Summary("Recept uit \(\.$text)") }
+    @MainActor func perform() async throws -> some IntentResult { Shortcuts.shared.recipeText = text; Shortcuts.shared.pending = URL(string: "homehub://recepttekst"); return .result() }
 }
 struct GoodnightIntent: AppIntent {
     static let title: LocalizedStringResource = "Welterusten"
@@ -34,7 +44,7 @@ enum RecipeLink {
     }
 }
 /// Een recept dat binnenkomt: een link, of een foto of pdf.
-struct IncomingRecipe: Identifiable, Equatable { let id = UUID(); var link: String?; var pdf: Data? }
+struct IncomingRecipe: Identifiable, Equatable { let id = UUID(); var link: String?; var pdf: Data?; var text: String? }
 
 /// Haalt het recept op, laat je het nakijken en bewaart het in Mealie.
 struct RecipeImportView: View {
@@ -85,22 +95,46 @@ struct RecipeImportView: View {
             guard text.count > 30 else { error = "Ik kan op deze foto geen recept lezen."; return }
             await read(text, link: ""); return
         }
+        if let text = incoming.text, incoming.link == nil { guard text.count > 60 else { error = "In wat je deelde staat geen link en geen recept."; return }; await read(text, link: ""); return }
         guard let link = incoming.link else { return }
         if !again, let hit = await mealie.known(link) { known = hit; return }
         do {
             let made = try await mealie.add(link), full = try await mealie.recipe(made)
             slug = full.slug; recipeID = full.id
-            let d = RecipeDraft(full); before = d; draft = d
+            let d = RecipeDraft(full); before = d
+            if !full.hasPicture { step = "Foto zoeken…"; if let html = await Self.page(link) { picture = await Self.load(RecipePage.picture(html)) } }
+            draft = await dutch(d)
         } catch is CancellationError {} catch {
             // Mealie kan de pagina niet lezen. Dan proberen we het met de tekst van de pagina.
             step = "Mealie kan het niet lezen, ik probeer het zelf…"
-            if let url = URL(string: link), let (data, _) = try? await Net.session.data(from: url) {
-                let html = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "(?is)<(script|style|noscript|svg)[^>]*>.*?</\\1>", with: " ", options: .regularExpression)
+            if let page = await Self.page(link) {
+                if let hit = RecipePage.read(page, link: link) { picture = await Self.load(hit.picture); draft = await dutch(hit.draft); return }
+                picture = await Self.load(RecipePage.picture(page))
+                let html = page.replacingOccurrences(of: "(?is)<(script|style|noscript|svg)[^>]*>.*?</\\1>", with: " ", options: .regularExpression)
                 let text = Feed.plain(html.replacingOccurrences(of: "<(br|/p|/li|/div|/h[1-6])[^>]*>", with: "\n", options: [.regularExpression, .caseInsensitive])).replacingOccurrences(of: "[ \\t]*\\n\\s*", with: "\n", options: .regularExpression)
                 if text.count > 200 { await read(text, link: link); return }
             }
             self.error = "Op deze pagina staat geen recept dat ik kan lezen."
         }
+    }
+    /// De iPhone haalt de pagina zelf op, want sommige winkels laten servers niet toe.
+    private static func page(_ link: String) async -> String? {
+        guard let url = URL(string: link) else { return nil }
+        var r = URLRequest(url: url); r.timeoutInterval = 25; r.setValue("nl-NL,nl;q=0.9", forHTTPHeaderField: "Accept-Language"); r.setValue("text/html", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await Net.direct.data(for: r), (response as? HTTPURLResponse)?.statusCode ?? 200 < 400 else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+    private static func load(_ link: String?) async -> Data? {
+        guard let url = link.flatMap(URL.init(string:)), let (data, _) = try? await Net.direct.data(from: url), let image = UIImage(data: data) else { return nil }
+        return image.fitted(1400).jpegData(compressionQuality: 0.85)
+    }
+    /// Een buitenlands recept wordt meteen Nederlands. Lukt dat niet, dan krijg je het zoals het is.
+    private func dutch(_ d: RecipeDraft) async -> RecipeDraft {
+        guard !RecipePage.isDutch(d), let home = services.homeAssistant, let brain = HomePick.thinker(status.states) else { return d }
+        step = "Vertalen naar het Nederlands…"
+        guard let answer = try? await home.generate(RecipePage.translate(d), entity: brain.id), var new = RecipeDraft.parse(answer) else { return d }
+        new.link = d.link; if new.servings.isEmpty { new.servings = d.servings }; if new.time.isEmpty { new.time = d.time }
+        return new
     }
     private func read(_ text: String, link: String) async {
         guard let home = services.homeAssistant, let brain = HomePick.thinker(status.states) else { error = "Er is geen AI-dienst gevonden in Home Assistant."; return }
@@ -199,10 +233,10 @@ enum PageReader {
 /// Uitleg om HomeHub in het deelmenu te krijgen.
 struct ShareHelpView: View {
     @Environment(\.openURL) private var openURL
-    private let steps = ["Open de app Opdrachten en tik op het plusje.", "Zoek bij acties naar HomeHub en kies Bewaar recept in HomeHub.", "Tik op Link en kies Invoer van opdracht.", "Tik op het pijltje naast de naam, kies Naam wijzigen en noem hem Recept naar HomeHub.", "Tik onderaan op het rondje met de i en zet Toon in deelpaneel aan.", "Klaar. In Safari: Deel, Recept naar HomeHub."]
+    private let steps = ["Open de app Opdrachten en tik op het plusje.", "Zoek bij acties naar HomeHub en kies Recept uit een app.", "Tik op Tekst en kies Invoer van opdracht.", "Tik op het pijltje naast de naam, kies Naam wijzigen en noem hem Recept uit app.", "Tik onderaan op het rondje met de i en zet Toon in deelpaneel aan.", "Klaar. In Albert Heijn, Jumbo of Picnic: Deel, Recept uit app."]
     var body: some View {
         List {
-            Section { ForEach(Array(steps.enumerated()), id: \.offset) { i, s in HStack(alignment: .top, spacing: 13) { Text("\(i + 1)").font(.headline).foregroundStyle(.white).frame(width: 30, height: 30).background(Theme.accent, in: Circle()); Text(s) } }; Button("Open Opdrachten", systemImage: "arrow.up.forward.app") { openURL(URL(string: "shortcuts://create-shortcut")!) } } header: { Text("Eén keer instellen") } footer: { Text("Een foto of pdf van een recept kun je nu al delen: kies HomeHub en daarna Recept.") }
+            Section { ForEach(Array(steps.enumerated()), id: \.offset) { i, s in HStack(alignment: .top, spacing: 13) { Text("\(i + 1)").font(.headline).foregroundStyle(.white).frame(width: 30, height: 30).background(Theme.accent, in: Circle()); Text(s) } }; Button("Open Opdrachten", systemImage: "arrow.up.forward.app") { openURL(URL(string: "shortcuts://create-shortcut")!) } } header: { Text("Eén keer instellen") } footer: { Text("Heb je al een opdracht voor Safari, laat die dan staan: die blijft gewoon werken. Voor Safari kies je de actie Bewaar recept in HomeHub, met Link in plaats van Tekst. Een foto of pdf van een recept deel je rechtstreeks: kies HomeHub en daarna Recept.") }
         }
         .pageTitle("Recepten delen")
     }
@@ -257,7 +291,12 @@ struct FridgeView: View {
         image = new; ideas = []; error = nil
         guard let home = services.homeAssistant, let brain = HomePick.thinker(status.states), let data = new.fitted(1280).jpegData(compressionQuality: 0.8) else { error = "Er is geen AI-dienst gevonden in Home Assistant."; return }
         step = "Even in je koelkast kijken…"
-        Task { defer { step = nil }; do { let answer = try await home.look(data, FridgeIdea.question, entity: brain.id); if let hit = FridgeIdea.parse(answer) { seen = hit.seen; ideas = hit.ideas } else { error = "Ik zie hier geen eten in. Probeer een foto van dichterbij." } } catch { self.error = error.localizedDescription } }
+        Task { defer { step = nil }; do { let answer = try await home.look(data, FridgeIdea.question, entity: brain.id); if let hit = FridgeIdea.parse(answer) { seen = hit.seen; ideas = hit.ideas; share() } else { error = "Ik zie hier geen eten in. Probeer een foto van dichterbij." } } catch { self.error = error.localizedDescription } }
+    }
+    /// Zo staat de uitkomst ook op de site, bij Eten.
+    private func share() {
+        let dishes = ideas.map { JSONValue.object(["naam": .string($0.name), "waarom": .string($0.why), "mist": .array($0.missing.map { .string($0) })]) }
+        Task { if store.extra?.samen == nil { await store.loadExtra() }; _ = try? await services.samen(store)?.act("koelkastuit", ["zie": .array(seen.map { .string($0) }), "gerechten": .array(dishes)]) }
     }
     private func write(_ idea: FridgeIdea) {
         guard let home = services.homeAssistant, let brain = HomePick.thinker(status.states) else { return }
@@ -265,7 +304,7 @@ struct FridgeView: View {
         Task { defer { step = nil }; do { draft = RecipeDraft.parse(try await home.generate(FridgeIdea.recipe(idea.name, seen), entity: brain.id)); if draft == nil { error = "Dat werd geen recept. Probeer het nog eens." } } catch { self.error = error.localizedDescription } }
     }
 }
-private struct NewRecipeView: View {
+struct NewRecipeView: View {
     @State var draft: RecipeDraft
     @State private var picture: Data?
     @State private var isBusy = false
@@ -305,24 +344,30 @@ struct CookView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("announceSpeaker") private var speaker = ""
     @AppStorage("cookOnTablet") private var tablet = true
+    @AppStorage("cookSpeaks") private var speaks = false
+    @State private var voice = AVSpeechSynthesizer()
+    @State private var asksTimer = false
+    @State private var timerName = ""
+    @State private var timerMinutes = 10
     @State private var step = 0
     @State private var timers: [CookClock] = []
     @State private var shows = false
     struct CookClock: Identifiable, Equatable { let id = UUID(); let name: String; let end: Date; var isDone = false }
     var body: some View {
         VStack(spacing: 0) {
-            HStack { Button("Stop") { stop() }.font(.headline); Spacer(); Text("Stap \(step + 1) van \(recipe.steps.count)").foregroundStyle(Theme.muted).monospacedDigit(); Spacer(); Button("Nodig") { shows = true }.font(.headline) }.padding(18)
+            HStack { Button("Stop") { stop() }.font(.headline); Spacer(); Text("Stap \(step + 1) van \(recipe.steps.count)").foregroundStyle(Theme.muted).monospacedDigit(); Spacer(); Button { speaks.toggle(); if speaks { say(recipe.steps.indices.contains(step) ? recipe.steps[step] : "") } else { voice.stopSpeaking(at: .immediate) } } label: { Image(systemName: speaks ? "speaker.wave.2.fill" : "speaker.slash").frame(width: 40, height: 40) }.accessibilityLabel(speaks ? "Stop met voorlezen" : "Lees de stappen voor"); Button("Nodig") { shows = true }.font(.headline) }.padding(18)
             ThinBar(fraction: Double(step + 1) / Double(max(recipe.steps.count, 1)), color: Theme.accent).padding(.horizontal, 18)
             ScrollView { Text(recipe.steps.indices.contains(step) ? recipe.steps[step] : "").font(.system(size: 30, weight: .medium)).lineSpacing(6).frame(maxWidth: .infinity, alignment: .leading).padding(22) }.id(step)
             VStack(spacing: 12) {
                 ForEach(timers) { t in
                     TimelineView(.periodic(from: .now, by: 1)) { now in
                         let left = max(0, Int(t.end.timeIntervalSince(now.date).rounded(.up)))
-                        HStack { Image(systemName: left == 0 ? "bell.fill" : "timer"); Text(t.name).lineLimit(1); Spacer(); Text(left == 0 ? "Klaar!" : String(format: "%d:%02d", left / 60, left % 60)).font(.title3.weight(.bold)).monospacedDigit(); Button { remove(t) } label: { Image(systemName: "xmark.circle.fill").font(.title2) }.accessibilityLabel("Stop wekker") }
+                        HStack { Image(systemName: left == 0 ? "bell.fill" : "timer"); Text(t.name).fontWeight(.medium).lineLimit(1); Spacer(); Text(left == 0 ? "Klaar!" : String(format: "%d:%02d", left / 60, left % 60)).font(.title3.weight(.bold)).monospacedDigit(); Button { remove(t) } label: { Image(systemName: "xmark.circle.fill").font(.title2) }.accessibilityLabel("Stop wekker") }
                             .padding(13).background(left == 0 ? AnyShapeStyle(Theme.warm.opacity(0.35)) : AnyShapeStyle(Theme.card), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                 }
                 if recipe.steps.indices.contains(step), let s = CookTimer.seconds(recipe.steps[step]), !timers.contains(where: { $0.name == name(s) }) { Button { start(s) } label: { Label("Zet wekker: \(s % 3600 == 0 ? "\(s / 3600) uur" : "\(s / 60) minuten")", systemImage: "timer").frame(maxWidth: .infinity) }.buttonStyle(PillButton()) }
+                Button { timerName = ""; asksTimer = true } label: { Label(timers.isEmpty ? "Eigen wekker" : "Nog een wekker", systemImage: "plus").font(.system(size: 16, weight: .semibold)) }
                 HStack(spacing: 12) {
                     Button { move(-1) } label: { Image(systemName: "chevron.left").font(.title2.weight(.bold)).frame(width: 74, height: 64).background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 22, style: .continuous)) }.disabled(step == 0).opacity(step == 0 ? 0.4 : 1).accessibilityLabel("Vorige stap")
                     Button { step + 1 < recipe.steps.count ? move(1) : stop() } label: { Text(step + 1 < recipe.steps.count ? "Volgende" : "Eet smakelijk").font(.title3.weight(.bold)).foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 64).background(Theme.accent, in: RoundedRectangle(cornerRadius: 22, style: .continuous)) }
@@ -333,19 +378,39 @@ struct CookView: View {
         }
         .background { PageBackground() }
         .sensoryFeedback(.impact, trigger: step)
+        .onChange(of: step) { if speaks { say(recipe.steps.indices.contains(step) ? recipe.steps[step] : "") } }
+        .sheet(isPresented: $asksTimer) { timerSheet }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true; share() }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; voice.stopSpeaking(at: .immediate) }
         .task { if status.states.isEmpty { await status.loadHome(services) }; await poll(every: 1) { await ring() } }
         .sheet(isPresented: $shows) {
             NavigationStack {
                 List {
                     Section("Dit heb je nodig") { ForEach(recipe.ingredients, id: \.self) { Text($0) } }
-                    Section { Toggle("Ook op de tablet", isOn: $tablet).onChange(of: tablet) { _, _ in share() }; Picker("Wekker op Echo", selection: $speaker) { Text("Niet").tag(""); ForEach(HomePick.speaker(status.states)) { Text($0.shortName).tag($0.id) } } } footer: { Text("De Echo zegt het als de tijd om is, zolang deze kookstand open staat. Je iPhone geeft altijd een melding.") }
+                    Section { Toggle("Lees de stappen voor", isOn: $speaks); Toggle("Ook op de tablet", isOn: $tablet).onChange(of: tablet) { _, _ in share() }; Picker("Wekker op Echo", selection: $speaker) { Text("Niet").tag(""); ForEach(HomePick.speaker(status.states)) { Text($0.shortName).tag($0.id) } } } footer: { Text("De Echo zegt het als de tijd om is, zolang deze kookstand open staat. Je iPhone geeft altijd een melding.") }
                 }
                 .pageTitle(recipe.name).navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Gereed") { shows = false } } }
             }
             .presentationDetents([.medium, .large])
         }
+    }
+    /// Aardappels, oven, rijst: elke wekker krijgt zijn eigen naam.
+    private var timerSheet: some View {
+        NavigationStack {
+            Form {
+                Section { TextField("Waarvoor? Bijvoorbeeld rijst", text: $timerName); ScrollView(.horizontal, showsIndicators: false) { HStack { ForEach(["Oven", "Rijst", "Pasta", "Aardappels", "Groente", "Vlees", "Saus"], id: \.self) { n in Button(n) { timerName = n }.buttonStyle(.bordered).buttonBorderShape(.capsule) } } } }
+                Section { Stepper("\(timerMinutes) \(timerMinutes == 1 ? "minuut" : "minuten")", value: $timerMinutes, in: 1...300); ScrollView(.horizontal, showsIndicators: false) { HStack { ForEach([3, 5, 8, 10, 12, 15, 20, 30, 45, 60], id: \.self) { m in Button("\(m)") { timerMinutes = m }.buttonStyle(.bordered).buttonBorderShape(.capsule) } } } }
+            }
+            .pageTitle("Wekker").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Annuleer") { asksTimer = false } }; ToolbarItem(placement: .confirmationAction) { Button("Start") { let n = timerName.trimmingCharacters(in: .whitespaces); start(timerMinutes * 60, n.isEmpty ? "Wekker \(timers.count + 1)" : n); asksTimer = false } } }
+        }
+        .presentationDetents([.medium])
+    }
+    private func say(_ text: String) {
+        guard !text.isEmpty else { return }
+        voice.stopSpeaking(at: .immediate)
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers]); try? AVAudioSession.sharedInstance().setActive(true)
+        let u = AVSpeechUtterance(string: text); u.voice = AVSpeechSynthesisVoice(language: "nl-NL"); u.rate = 0.48; voice.speak(u)
     }
     private func name(_ s: Int) -> String { "Stap \(step + 1), \(s % 3600 == 0 ? "\(s / 3600) uur" : "\(s / 60) min")" }
     private func move(_ n: Int) { step = min(max(step + n, 0), recipe.steps.count - 1); if tablet { Task { _ = try? await services.samen(store)?.act("kookstap", ["stap": .number(Double(step))]) } } }
@@ -354,13 +419,13 @@ struct CookView: View {
         Task { if tablet { _ = try? await client.act("koken", ["naam": .string(recipe.name), "stappen": .array(recipe.steps.map { .string($0) }), "nodig": .array(recipe.ingredients.map { .string($0) })]); if step > 0 { _ = try? await client.act("kookstap", ["stap": .number(Double(step))]) } } else { _ = try? await client.act("kookklaar") } }
     }
     private func stop() { if tablet { Task { _ = try? await services.samen(store)?.act("kookklaar") } }; timers.forEach(remove); dismiss() }
-    private func start(_ seconds: Int) {
-        let t = CookClock(name: name(seconds), end: Date().addingTimeInterval(Double(seconds)))
+    private func start(_ seconds: Int, _ title: String? = nil) {
+        let t = CookClock(name: title ?? name(seconds), end: Date().addingTimeInterval(Double(seconds)))
         withAnimation { timers.append(t) }
         Task {
             let center = UNUserNotificationCenter.current()
             guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
-            let c = UNMutableNotificationContent(); c.title = "De tijd is om"; c.body = "\(recipe.name), \(t.name.lowercased())"; c.sound = .default; c.interruptionLevel = .timeSensitive
+            let c = UNMutableNotificationContent(); c.title = title.map { "\($0) is klaar" } ?? "De tijd is om"; c.body = title == nil ? "\(recipe.name), \(t.name.lowercased())" : recipe.name; c.sound = .default; c.interruptionLevel = .timeSensitive
             try? await center.add(UNNotificationRequest(identifier: "koken-\(t.id)", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: Double(seconds), repeats: false)))
         }
     }
@@ -368,6 +433,7 @@ struct CookView: View {
     private func ring() async {
         for i in timers.indices where !timers[i].isDone && timers[i].end <= Date() {
             timers[i].isDone = true
+            if speaks { say("De tijd is om. \(timers[i].name).") }
             if !speaker.isEmpty { try? await services.homeAssistant?.service("notify", "send_message", data: ["entity_id": .string(speaker), "message": .string("De tijd is om. \(recipe.name), \(timers[i].name).")]) }
         }
     }

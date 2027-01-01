@@ -66,16 +66,16 @@ struct HomeAssistantView: View {
             }
         }
         CardSection("Je huis") {
-            ForEach(Extra.home) { e in ExtraRow(extra: e, value: e == .broken ? { let n = HomePick.broken(states).count; return n > 0 ? "\(n)" : nil }() : nil) }
+            ForEach(Extra.home.shown) { e in ExtraRow(extra: e, value: e == .broken ? { let n = HomePick.broken(states).count; return n > 0 ? "\(n)" : nil }() : nil) }
             if let holiday = states.first(where: { $0.id == "input_boolean.homehub_vakantie" }) {
                 Toggle(isOn: Binding(get: { holiday.isOn }, set: { on in Task { do { try await services.homeAssistant?.service("input_boolean", on ? "turn_on" : "turn_off", entity: holiday.id); await load() } catch { store.show("Vakantiestand", error) } } })) { RowLabel("Vakantiestand", systemImage: "beach.umbrella").environment(\.isInCard, false) }
             }
         }
         if states.first(where: { $0.id == "input_boolean.homehub_vakantie" })?.isOn == true { Text("De vakantiestand staat aan: 's avonds gaan er af en toe lampen aan en uit, tot 23:25.").font(.footnote).foregroundStyle(Theme.muted).padding(.horizontal, 6) }
-        CardSection("Je dag") { ForEach(Extra.day) { ExtraRow(extra: $0) } }
-        CardSection("Eten") { ForEach(Extra.food) { ExtraRow(extra: $0) } }
-        CardSection("Samen") { ForEach(Extra.together) { ExtraRow(extra: $0) } }
-        CardSection("Voor jezelf") { ForEach(Extra.mine) { ExtraRow(extra: $0) } }
+        CardSection("Je dag") { ForEach(Extra.day.shown) { ExtraRow(extra: $0) } }
+        CardSection("Eten") { ForEach(Extra.food.shown) { ExtraRow(extra: $0) } }
+        CardSection("Samen") { ForEach(Extra.together.shown) { ExtraRow(extra: $0) } }
+        CardSection("Voor jezelf") { ForEach(Extra.mine.shown) { ExtraRow(extra: $0) } }
         CardSection("Bedienen") {
             Button { router.tab = .cameras } label: { RowLabel("Camera's", systemImage: "video") }
             NavigationLink { HAEntitiesView(kind: .automations) } label: { RowLabel("Automatiseringen", systemImage: "wand.and.stars") }

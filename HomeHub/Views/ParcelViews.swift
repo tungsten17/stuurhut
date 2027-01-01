@@ -51,6 +51,7 @@ struct AddParcelView: View {
                     TextField("Volgcode", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled().font(.body.monospaced())
                     if CodeScanner.isSupported { Button { Task { if await AVCaptureDevice.requestAccess(for: .video) { isScanning = true } else { store.show("Scannen", ScanDenied()) } } } label: { Image(systemName: "barcode.viewfinder").font(.title2) }.buttonStyle(.borderless).accessibilityLabel("Scan de barcode") }
                 }
+                PasteButton(payloadType: String.self) { all in let t = all.joined(separator: " "); Task { @MainActor in code = LinkFinder.parcel(t); carrier = "" } }.labelStyle(.titleAndIcon).buttonBorderShape(.capsule)
                 TextField("Wat zit erin? (mag leeg)", text: $name)
                 Picker("Bezorger", selection: Binding(get: { chosen }, set: { carrier = $0 })) { ForEach(OwnParcel.carriers, id: \.self) { Text($0) } }
                 if chosen == "PostNL" { TextField("Je postcode", text: $postcode).textContentType(.postalCode).textInputAutocapitalization(.characters) }

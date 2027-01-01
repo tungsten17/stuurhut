@@ -30,6 +30,8 @@ struct Mealie: Sendable {
         let recipeServings: Double?
         let recipeIngredient: [Ingredient]?
         let recipeInstructions: [Step]?
+        var image: JSONValue? = nil
+        var hasPicture: Bool { image?.label.map { !$0.isEmpty } ?? false }
     }
     struct Meal: Decodable, Identifiable, Equatable, Sendable {
         let id: Int

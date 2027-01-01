@@ -40,7 +40,7 @@ final class ServicesStore {
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
         if env["HOMEHUB_DEMO"] != nil {
-            for service in [Service.seerr, .paperless, .jellyfin, .sonarr, .radarr, .prowlarr, .bazarr, .calibre, .bindery, .mealie] { secrets[service] = "geheim" }
+            for service in [Service.seerr, .paperless, .jellyfin, .sonarr, .radarr, .prowlarr, .bazarr, .calibre, .bindery, .mealie, .audiobookshelf] { secrets[service] = "geheim" }
             calibreUser = "martijn"
             if env["HOMEHUB_SCREEN"] == "bookswrong" { secrets[.calibre] = "fout" }
             logins = [SiteLogin.unraid: SiteLogin(user: "root", password: "geheim"), "sonarr": SiteLogin(user: "martijn", password: "geheim"), "prowlarr": SiteLogin(user: "martijn", password: "verkeerd")]
@@ -109,6 +109,10 @@ final class ServicesStore {
     func mealie(_ server: ServerStore) -> Mealie? {
         guard let key = secrets[.mealie], let url = baseURL(.mealie, server) else { return nil }
         return Mealie(base: url, key: key)
+    }
+    func audioShelf(_ server: ServerStore) -> AudioShelf? {
+        guard let key = secrets[.audiobookshelf], let url = baseURL(.audiobookshelf, server) else { return nil }
+        return AudioShelf(base: url, key: key)
     }
     var homeAssistant: HomeAssistant? {
         guard let url = homeAssistantURL, let token = secrets[.homeAssistant] else { return nil }
@@ -180,6 +184,9 @@ final class ServicesStore {
         case .mealie:
             guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
             try await Mealie(base: url, key: secret).check()
+        case .audiobookshelf:
+            guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
+            try await AudioShelf(base: url, key: secret).check()
         case .calibre:
             guard let url = baseURL(service, server) else { throw ServiceError.unreachable(service.title) }
             let name = user.trimmingCharacters(in: .whitespaces)
@@ -227,7 +234,7 @@ final class ServicesStore {
     }
 }
 
-enum AppTab: String, CaseIterable, Identifiable { case start, docker, media, documents, home, dashboard, parcels, cameras, shop, messages, manage; var id: Self { self } }
+enum AppTab: String, CaseIterable, Identifiable { case start, docker, media, documents, home, dashboard, parcels, cameras, shop, messages, manage, samen, games, drone; var id: Self { self } }
 
 /// Laat schermen naar een ander onderdeel springen.
 @MainActor @Observable
@@ -285,11 +292,15 @@ final class Router {
         case "allesuit": tab = .start; extra = .allOff
         case "welterusten": tab = .start; extra = .goodnight
         case "voorraad": tab = .start; extra = .stock
-        case "samen": tab = .start; extra = .samen
+        case "samen": tab = .samen
+        case "spelen", "games": tab = .games
+        case "drone": tab = .drone
+        case "luisterboeken": mediaSection = .audio; tab = .media
         case "steam": tab = .start; extra = .steam
         case "ochtendblad": tab = .start; extra = .paper
         case "wekker": tab = .start; extra = .wake
-        case "recept": if let link = RecipeLink.read(url) { recipe = IncomingRecipe(link: link) } else { tab = .start; extra = .kitchen }
+        case "recept": if let link = RecipeLink.read(url) { bring(IncomingRecipe(link: link)) } else { tab = .start; extra = .kitchen }
+        case "recepttekst": let text = Shortcuts.shared.recipeText; Shortcuts.shared.recipeText = ""; bring(IncomingRecipe(link: LinkFinder.first(text), text: text))
         case "media": tab = .media
         case "documenten": tab = .documents
         case "thuis": tab = .home
@@ -302,7 +313,23 @@ final class Router {
         default: tab = .start
         }
     }
+    /// Openen van een spel in de pagina Games.
+    var game: String?
     var mediaSection = MediaSection.discover
+    /// Laat een recept zien, ook als er nog een ander scherm openstaat.
+    func bring(_ new: IncomingRecipe) {
+        Task {
+            recipe = nil; shared = nil
+            await Self.clear()
+            extra = nil
+            recipe = new
+        }
+    }
+    /// Sluit wat er openstaat. Anders kan een nieuw scherm er niet bovenop.
+    static func clear() async {
+        let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
+        if root?.presentedViewController != nil { root?.dismiss(animated: false); try? await Task.sleep(for: .milliseconds(600)) }
+    }
     /// Zoektekst die vanaf Start naar Ontdek meegaat.
     var discoverSearch: String?
     /// Een pdf die via het deelmenu van de iPhone binnenkwam.
@@ -312,4 +339,4 @@ final class Router {
     @ObservationIgnored var arriving: [SharedPDF] = []
     @ObservationIgnored var collecting: Task<Void, Never>?
 }
-enum MediaSection: String, CaseIterable { case discover = "Ontdek", agenda = "Agenda", downloads = "Downloads", watch = "Jellyfin", books = "Boeken", requests = "Aanvragen" }
+enum MediaSection: String, CaseIterable { case discover = "Ontdek", agenda = "Agenda", downloads = "Downloads", watch = "Jellyfin", books = "Boeken", audio = "Audioboeken", requests = "Aanvragen" }

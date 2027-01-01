@@ -19,17 +19,18 @@
 	<array><dict><key>CFBundleURLName</key><string>nl.homehub.app</string><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleURLSchemes</key><array><string>homehub</string></array></dict></array>
 	<key>UIApplicationShortcutItems</key>
 	<array><dict><key>UIApplicationShortcutItemType</key><string>homehub://scannen</string><key>UIApplicationShortcutItemTitle</key><string>Scannen</string><key>UIApplicationShortcutItemIconSymbolName</key><string>doc.viewfinder</string></dict><dict><key>UIApplicationShortcutItemType</key><string>homehub://deurbel</string><key>UIApplicationShortcutItemTitle</key><string>Deurbel</string><key>UIApplicationShortcutItemIconSymbolName</key><string>bell.and.waves.left.and.right</string></dict><dict><key>UIApplicationShortcutItemType</key><string>homehub://zoeken</string><key>UIApplicationShortcutItemTitle</key><string>Zoeken</string><key>UIApplicationShortcutItemIconSymbolName</key><string>magnifyingglass</string></dict><dict><key>UIApplicationShortcutItemType</key><string>homehub://pakketten</string><key>UIApplicationShortcutItemTitle</key><string>Pakketten</string><key>UIApplicationShortcutItemIconSymbolName</key><string>shippingbox</string></dict></array>
+	<key>UIBackgroundModes</key><array><string>audio</string></array>
 	<key>LSSupportsOpeningDocumentsInPlace</key><false/>
 	<key>NSAppTransportSecurity</key>
 	<dict><key>NSAllowsArbitraryLoads</key><true/></dict>
-	<key>NSCameraUsageDescription</key><string>Om documenten en volgcodes van pakketten te scannen.</string>
+	<key>NSCameraUsageDescription</key><string>Om documenten, pakketcodes, kassabonnen en je voorraad te scannen.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key><string>Om een camerabeeld in je foto's te bewaren.</string>
-	<key>NSMicrophoneUsageDescription</key><string>Om een vraag aan je huis in te spreken.</string>
+	<key>NSMicrophoneUsageDescription</key><string>Om een vraag aan je huis in te spreken en een filmpje van je voorraad te maken.</string>
 	<key>NSSpeechRecognitionUsageDescription</key><string>Om wat je zegt om te zetten in tekst.</string>
 	<key>NSRemindersFullAccessUsageDescription</key><string>Om je herinneringen van Apple te tonen en nieuwe toe te voegen.</string>
 	<key>NSAlarmKitUsageDescription</key><string>Om je te wekken voor je dienst, ook als je iPhone stil staat.</string>
 	<key>NSMotionUsageDescription</key><string>Om je stappen te tellen voor de wandeling naar Japan en de wedstrijd met je partner.</string>
-	<key>NSLocationWhenInUseUsageDescription</key><string>Voor je reisdagboek. Alleen als je dat zelf aanzet.</string>
+	<key>NSLocationWhenInUseUsageDescription</key><string>Voor het drone-weer en de verboden zones waar je nu bent, en voor je reisdagboek als je dat aanzet.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>Voor je reisdagboek: de app bewaart waar je langer bent geweest, alleen op je eigen server.</string>
 	<key>NSFaceIDUsageDescription</key><string>Hiermee kan alleen jij de app en de voordeur openen.</string>
 	<key>NSLocalNetworkUsageDescription</key><string>Nodig om je server op je thuisnetwerk te bereiken.</string>

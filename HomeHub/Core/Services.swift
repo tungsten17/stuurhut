@@ -5,7 +5,7 @@ import FoundationNetworking
 
 /// De apps op de server die een eigen scherm hebben.
 enum Service: String, CaseIterable, Identifiable, Sendable {
-    case seerr, qbittorrent, jellyfin, sonarr, radarr, prowlarr, bazarr, calibre, bindery, paperless, mealie, homeAssistant, scrutiny, labels
+    case seerr, qbittorrent, jellyfin, sonarr, radarr, prowlarr, bazarr, calibre, bindery, paperless, mealie, audiobookshelf, homeAssistant, scrutiny, labels
 
     var id: String { rawValue }
     var title: String {
@@ -24,6 +24,7 @@ enum Service: String, CaseIterable, Identifiable, Sendable {
         case .calibre: return "Calibre-Web"
         case .bindery: return "Bindery"
         case .mealie: return "Mealie"
+        case .audiobookshelf: return "Audiobookshelf"
         }
     }
     /// Werkt zonder sleutel, dus koppelen hoeft niet.
@@ -39,7 +40,7 @@ enum Service: String, CaseIterable, Identifiable, Sendable {
         case .labels: return name.contains("labelprint") || image.contains("labelprint")
         case .homeAssistant: return false
         case .calibre: return image.contains("calibre-web") || name.contains("calibre-web")
-        case .jellyfin, .sonarr, .radarr, .prowlarr, .bazarr, .scrutiny, .bindery, .mealie:
+        case .jellyfin, .sonarr, .radarr, .prowlarr, .bazarr, .scrutiny, .bindery, .mealie, .audiobookshelf:
             // Alleen de app zelf, dus niet een hulpje met de naam erin zoals "sonarr-exporter".
             let repository = image.split(separator: "/").last.map(String.init) ?? image
             return name == rawValue || repository.split(whereSeparator: { ":@".contains($0) }).first.map(String.init) == rawValue

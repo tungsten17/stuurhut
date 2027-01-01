@@ -16,6 +16,9 @@ extension AppTab {
         case .shop: return "Appwinkel"
         case .messages: return "Meldingen"
         case .manage: return "Beheer"
+        case .samen: return "Samen"
+        case .games: return "Games"
+        case .drone: return "Drone-weer"
         }
     }
     var shortTitle: String { self == .home ? "Thuis" : title }
@@ -32,6 +35,9 @@ extension AppTab {
         case .shop: return "bag"
         case .messages: return "bell"
         case .manage: return "slider.horizontal.3"
+        case .samen: return "person.2"
+        case .games: return "gamecontroller"
+        case .drone: return "paperplane"
         }
     }
     var needsHome: Bool { [.dashboard, .cameras, .parcels, .messages].contains(self) }
@@ -41,19 +47,20 @@ extension AppTab {
 struct MenuLayout: Equatable {
     static let key = "menuLayout", limit = 5
     var bar: [AppTab] = [.start, .docker, .documents, .dashboard, .cameras]
-    var side: [AppTab] = [.media, .home, .parcels, .shop, .messages, .manage]
+    var side: [AppTab] = [.media, .samen, .games, .home, .parcels, .drone, .shop, .messages, .manage]
     init() {}
     init(_ text: String) {
         let parts = text.split(separator: "|", omittingEmptySubsequences: false).map { $0.split(separator: ",").compactMap { AppTab(rawValue: String($0)) } }
         guard parts.count == 2, !parts[0].isEmpty else { return }
         bar = Array(parts[0].prefix(Self.limit))
         side = parts[1].filter { !bar.contains($0) }
-        side += AppTab.allCases.filter { !bar.contains($0) && !side.contains($0) }
+        // Nieuwe onderdelen komen bovenaan, zodat je ze ziet.
+        side = AppTab.allCases.filter { !bar.contains($0) && !side.contains($0) } + side
     }
     var text: String { bar.map(\.rawValue).joined(separator: ",") + "|" + side.map(\.rawValue).joined(separator: ",") }
     /// Volgorde in het zijmenu.
     var all: [AppTab] {
-        self == MenuLayout() ? [.start, .docker, .media, .documents, .home, .dashboard, .parcels, .cameras, .shop, .messages, .manage] : bar + side
+        self == MenuLayout() ? [.start, .samen, .games, .docker, .media, .documents, .home, .dashboard, .parcels, .cameras, .drone, .shop, .messages, .manage] : bar + side
     }
 }
 
@@ -63,6 +70,7 @@ private func newsCount(_ tab: AppTab, _ store: ServerStore, _ status: HomeStatus
     case .docker: return store.updatable.count
     case .parcels: return status.parcels.filter { !$0.isDelivered }.count
     case .messages: return store.unread?.total ?? 0
+    case .games: return Together.shared.state?.aanzet?.count ?? 0
     default: return 0
     }
 }
@@ -149,7 +157,7 @@ struct SideMenu: View {
             .padding(.horizontal, 17).padding(.top, 18)
             ScrollView {
                 VStack(spacing: 3) {
-                    ForEach(MenuLayout(layoutText).all.filter { !$0.needsHome || services.isConfigured(.homeAssistant) }) { tab in
+                    ForEach(MenuLayout(layoutText).all.filter { (!$0.needsHome || services.isConfigured(.homeAssistant)) && !PageUse.shared.isHidden($0) }) { tab in
                         if tab == .dashboard { row(tab).contextMenu { DashboardChoices(model: dashboard) } } else { row(tab) }
                     }
                 }

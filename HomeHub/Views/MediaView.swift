@@ -11,6 +11,7 @@ struct MediaView: View {
                 case .agenda: AgendaView()
                 case .watch: JellyfinView()
                 case .books: BooksView()
+                case .audio: AudioView()
                 case .downloads: DownloadsView()
                 case .requests: RequestsView()
                 }
@@ -34,7 +35,7 @@ struct MediaView: View {
                 MenuButton()
                 Text("Media").font(.system(size: 33, weight: .bold)).tracking(-0.7).padding(.leading, 4).accessibilityAddTraits(.isHeader)
                 Spacer()
-                if [.discover, .books].contains(router.mediaSection) { HeaderButton(isSearching ? "Stop met zoeken" : "Zoeken", isSearching ? "xmark" : "magnifyingglass") { withAnimation(.snappy) { isSearching.toggle() } } }
+                if [.discover, .books, .audio].contains(router.mediaSection) { HeaderButton(isSearching ? "Stop met zoeken" : "Zoeken", isSearching ? "xmark" : "magnifyingglass") { withAnimation(.snappy) { isSearching.toggle() } } }
                 HeaderButton("Ondertitels", "captions.bubble") { router.extra = .subtitles }
             }
             .padding(.horizontal, 18)
@@ -89,7 +90,8 @@ struct DiscoverView: View {
     @State private var books: [Book] = []
     @State private var error: String?
     @State private var isLoading = true
-    enum Kind: String, CaseIterable { case all = "Alles", films = "Films", series = "Series", books = "Boeken" }
+    enum Kind: String, CaseIterable { case all = "Alles", films = "Films", series = "Series", books = "Boeken", audio = "Audioboeken" }
+    private var hasAudio: Bool { services.secrets[.audiobookshelf] != nil }
     private var hasBooks: Bool { services.secrets[.calibre] != nil || services.secrets[.bindery] != nil }
     private var shown: [MediaItem] { results.filter { kind == .all || (kind == .series) == $0.isTV } }
 
@@ -107,10 +109,10 @@ struct DiscoverView: View {
                 } else if !search.isEmpty {
                     VStack(alignment: .leading, spacing: 26) {
                         Picker("Soort", selection: $kind) {
-                            ForEach(Kind.allCases.filter { $0 != .books || hasBooks }, id: \.self) { Text($0.rawValue) }
+                            ForEach(Kind.allCases.filter { ($0 != .books || hasBooks) && ($0 != .audio || hasAudio) }, id: \.self) { Text($0.rawValue) }
                         }
                         .pickerStyle(.segmented)
-                        if kind != .books {
+                        if kind != .books, kind != .audio {
                             MediaBlock(title: kind == .all ? "Films en series" : kind.rawValue) {
                                 if shown.isEmpty { Text(isLoading ? "Zoeken…" : "Niets gevonden.").foregroundStyle(.secondary) }
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12, alignment: .top)], spacing: 18) {
@@ -126,12 +128,13 @@ struct DiscoverView: View {
                                 }
                             }
                         }
+                        if hasAudio, kind == .all || kind == .audio { AudioResults(search: search) }
                         // Blijft bestaan bij het wisselen, zodat een lopende aanvraag zichtbaar blijft.
                         if hasBooks {
                             BookResults(search: search, isCompact: kind == .all)
                                 .frame(maxHeight: kind == .all || kind == .books ? nil : 0).clipped()
                                 .opacity(kind == .all || kind == .books ? 1 : 0)
-                                .accessibilityHidden(kind == .films || kind == .series)
+                                .accessibilityHidden(kind == .films || kind == .series || kind == .audio)
                         }
                     }
                     .padding()

@@ -469,7 +469,7 @@ struct YearView: View {
     @Environment(ServicesStore.self) private var services
     @Environment(ServerStore.self) private var store
     @AppStorage("energyPrice") private var price = 0.0
-    @State private var year = YearReview.year()
+    @State private var year = YearReview.first()
     @State private var lines: [String: [YearReview.Line]] = [:]
     @State private var months: [StatPoint] = []
     @State private var isLoading = true

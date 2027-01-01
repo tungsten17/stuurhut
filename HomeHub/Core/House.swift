@@ -125,18 +125,26 @@ extension HomeAssistant {
     }
 
     /// Laat de AI een foto bekijken. De foto gaat naar je eigen Home Assistant en wordt daarna meteen weggehaald.
-    func look(_ jpeg: Data, _ instructions: String, entity: String) async throws -> String {
-        let folder = "media-source://media_source/local/homehub", file = "kijk-\(Int(Date().timeIntervalSince1970)).jpg", mark = "homehub-\(UUID().uuidString)"
-        var body = Data("--\(mark)\r\nContent-Disposition: form-data; name=\"media_content_id\"\r\n\r\n\(folder)\r\n--\(mark)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(file)\"\r\nContent-Type: image/jpeg\r\n\r\n".utf8)
-        body.append(jpeg); body.append(Data("\r\n--\(mark)--\r\n".utf8))
-        _ = try await HTTP.send(name, base, "/api/media_source/local_source/upload", method: "POST", headers: ["Authorization": "Bearer \(token)"], body: body, type: "multipart/form-data; boundary=\(mark)", timeout: 60)
-        let picture = "\(folder)/\(file)"
+    func look(_ jpeg: Data, _ instructions: String, entity: String) async throws -> String { try await look([jpeg], instructions, entity: entity) }
+    /// Meer foto's in één vraag, bijvoorbeeld de beelden uit een filmpje.
+    func look(_ pictures: [Data], _ instructions: String, entity: String) async throws -> String {
+        let folder = "media-source://media_source/local/homehub", stamp = UUID().uuidString.prefix(8)
+        var sent: [String] = []
+        func clean() async { for p in sent { try? await drop(p) } }
         do {
-            let reply = try await ask("ai_task", "generate_data", ["task_name": .string("HomeHub"), "entity_id": .string(entity), "instructions": .string(instructions), "attachments": .array([.object(["media_content_id": .string(picture), "media_content_type": .string("image/jpeg")])])], timeout: 120)
-            try? await drop(picture)
+            for (i, jpeg) in pictures.enumerated() {
+                let file = "kijk-\(stamp)-\(i).jpg", mark = "homehub-\(UUID().uuidString)"
+                var body = Data("--\(mark)\r\nContent-Disposition: form-data; name=\"media_content_id\"\r\n\r\n\(folder)\r\n--\(mark)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(file)\"\r\nContent-Type: image/jpeg\r\n\r\n".utf8)
+                body.append(jpeg); body.append(Data("\r\n--\(mark)--\r\n".utf8))
+                _ = try await HTTP.send(name, base, "/api/media_source/local_source/upload", method: "POST", headers: ["Authorization": "Bearer \(token)"], body: body, type: "multipart/form-data; boundary=\(mark)", timeout: 60)
+                sent.append("\(folder)/\(file)")
+            }
+            let files = JSONValue.array(sent.map { .object(["media_content_id": .string($0), "media_content_type": .string("image/jpeg")]) })
+            let reply = try await ask("ai_task", "generate_data", ["task_name": .string("HomeHub"), "entity_id": .string(entity), "instructions": .string(instructions), "attachments": files], timeout: 150)
+            await clean()
             guard let text = reply["data"]?.text, !text.isEmpty else { throw ServiceError.unreadable("De AI") }
             return text
-        } catch { try? await drop(picture); throw error }
+        } catch { await clean(); throw error }
     }
     private func drop(_ media: String) async throws { let _: JSONValue = try await socket(["type": .string("media_source/local_source/remove"), "media_content_id": .string(media)]) }
 

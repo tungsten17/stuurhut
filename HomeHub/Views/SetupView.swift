@@ -24,6 +24,7 @@ struct SetupView: View {
 
     var body: some View {
         Form {
+            if isFirstRun { Section { NavigationLink { RestoreView() } label: { RowLabel("Ik heb een reservekopie", systemImage: "icloud.and.arrow.down") } } footer: { Text("Dan staat alles met één wachtwoord weer klaar. Heb je er geen, vul dan hieronder je server in.") } }
             Section {
                 TextField("Naam", text: $name)
                 address("Thuisadres, zoals 192.168.1.10", $home)
@@ -47,9 +48,6 @@ struct SetupView: View {
                     HStack { Text(isTesting ? "Verbinding testen…" : isFirstRun ? "Verbind" : "Test en bewaar"); Spacer(); if isTesting { ProgressView() } }
                 }
                 .disabled(isTesting || config.urls.isEmpty || (isFirstRun && key.isEmpty))
-            }
-            if isFirstRun {
-                Section { NavigationLink { BackupView() } label: { RowLabel("Zet een los bestand terug", systemImage: "lock.doc") } } footer: { Text("Heb je zelf een los bestand bewaard? Dan staat alles zo weer klaar. Staat je kopie op de server? Vul dan eerst hierboven het adres en de sleutel in, en kies daarna in Beheer voor Reservekopie van de app.") }
             }
             if !isFirstRun {
                 Section {

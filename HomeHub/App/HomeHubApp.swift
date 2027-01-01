@@ -39,6 +39,7 @@ struct HomeHubApp: App {
                 } else {
                     NavigationStack { SetupView(isFirstRun: true) }
                 }
+                ToastView()
                 if lock.isLocked { LockView() }
             }
             .onOpenURL { url in if url.scheme == "homehub" { router.handle(url) } else { router.receive(url, store) } }
@@ -64,11 +65,12 @@ struct HomeHubApp: App {
             }
             .task {
                 backup.onRestore = { [store, services, connector, lock] in
-                    lock.reload(); store.reloadSaved(); services.reloadSaved(); PinnedPapers.shared.reload()
+                    lock.reload(); store.reloadSaved(); services.reloadSaved(); PinnedPapers.shared.reload(); PageUse.shared.reload()
                     Task { await connector.reconnect(); await services.resolveHomeAssistant(); await store.loadContainers() }
                 }
                 backup.upload = { [store] data, id in try await store.sendCopy(data, id) }
                 backup.download = { [store] in try await store.readCopy() }
+                SettingsBackup.refreshKeychain()
                 await services.resolveHomeAssistant()
             }
             .task { await followNetwork() }
@@ -81,6 +83,7 @@ struct HomeHubApp: App {
         guard ProcessInfo.processInfo.environment["HOMEHUB_DEMO"] == nil, Date().timeIntervalSince(Self.lastTidy) > 900 else { return }
         Self.lastTidy = Date()
         if store.extra?.samen == nil { await store.loadExtra() }
+        await Outbox.shared.flush(services, store)
         await Diary.shared.send(services.samen(store))
         if WakeStore.plan.isOn || !WakeStore.once.isEmpty { _ = await Wake.plan(services) }
     }
@@ -112,7 +115,7 @@ struct HomeHubApp: App {
 
 /// Snelkoppelingen onder het app-icoon.
 @MainActor @Observable
-final class Shortcuts { static let shared = Shortcuts(); var pending: URL? }
+final class Shortcuts { static let shared = Shortcuts(); var pending: URL?; @ObservationIgnored var recipeText = "" }
 
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -243,6 +246,15 @@ private struct PreviewScreen: View {
         case let x where x.hasPrefix("x-"): RootView().onAppear { router.extra = Extra(rawValue: String(x.dropFirst(2))) }
         case "webspelen", "webfilms": NavigationStack { SamenWebView(place: String(name.dropFirst(3)), title: "Samen") }
         case "startsamen": RootView().onAppear { UserDefaults.standard.set(#"{"parts":["samen","quick"],"hidden":[]}"#, forKey: "startLayout") }
+        case "games", "drone", "samentab": RootView().onAppear { router.tab = name == "games" ? .games : name == "drone" ? .drone : .samen }
+        case "audio": MediaView().onAppear { router.mediaSection = .audio }.task { await store.loadContainers() }
+        case "speler": MediaView().onAppear { router.mediaSection = .audio }.task { await store.loadContainers(); if let b = try? await services.audioShelf(store)?.books().first { await AudioPlayer.shared.start(b) { services.audioShelf(store) } } }.sheet(isPresented: .constant(AudioPlayer.shared.session != nil)) { AudioPlayerView() }
+        case "verbergen": NavigationStack { HiddenPagesView() }
+        case "icloud": NavigationStack { DriveHelpView() }
+        case "terugzetten": NavigationStack { RestoreView() }
+        case "zoekdonker", "zoekdobbel": NavigationStack { GlobalResults(search: name == "zoekdonker" ? "donker" : "dobbel") }
+        case "toast": RootView().task { Toast.shared.show("Naar Paperless: Energierekening december", "arrow.up.doc") }
+        case "spelyahtzee": RootView().onAppear { router.game = "yahtzee"; router.tab = .games }
         case "receptenlijst": NavigationStack { ShareHelpView() }
         case "koken": CookView(recipe: RecipeDraft(name: "Pasta pesto", servings: "2", time: "25 minuten", ingredients: ["200 gram pasta", "Potje pesto"], steps: ["Breng een grote pan water met zout aan de kook.", "Kook de pasta 10 minuten."])).task { await store.loadExtra() }
         case "receptlink": RootView().onAppear { router.handle(URL(string: "homehub://recept?url=https%3A%2F%2Fvoorbeeld.nl%2Fpasta")!) }

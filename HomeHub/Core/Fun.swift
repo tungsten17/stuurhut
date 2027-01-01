@@ -173,6 +173,8 @@ struct FilmSet: Identifiable, Equatable, Hashable, Sendable {
 struct YearReview: Equatable, Sendable {
     struct Line: Identifiable, Equatable, Sendable { let icon, title, detail: String; var id: String { title } }
     static func year(_ now: Date = Date(), calendar: Calendar = .current) -> Int { calendar.component(.year, from: now) }
+    /// In januari is het nieuwe jaar nog leeg. Dan laat de app eerst het vorige jaar zien.
+    static func first(_ now: Date = Date(), calendar: Calendar = .current) -> Int { calendar.component(.month, from: now) == 1 ? year(now, calendar: calendar) - 1 : year(now, calendar: calendar) }
     static func top<T: Hashable>(_ values: [T]) -> (T, Int)? { Dictionary(grouping: values) { $0 }.map { ($0.key, $0.value.count) }.max { $0.1 < $1.1 } }
     static func parcels(_ archive: [PastParcel], _ year: Int, calendar: Calendar = .current) -> [Line] {
         let mine = archive.filter { calendar.component(.year, from: $0.date) == year }

@@ -208,10 +208,12 @@ struct StockView: View {
             let shown = s.voorraad.filter { search.isEmpty || Match.hit(search, [$0.naam, $0.plek ?? "", $0.merk ?? ""]) }, soon = shown.filter { ($0.days() ?? 99) <= 3 }
             Section {
                 Button { scans = true } label: { Label("Scan een streepjescode", systemImage: "barcode.viewfinder").fontWeight(.semibold) }
+                NavigationLink { StockScanView() } label: { Label("Scan de kast met een foto of filmpje", systemImage: "camera.viewfinder") }
                 Button("Vul zelf in", systemImage: "square.and.pencil") { draft = StockDraft() }
                 if isLooking { HStack { Text("Product opzoeken…"); Spacer(); ProgressView() } }
             } footer: { if s.voorraad.isEmpty { Text("Scan wat je in de kast zet en kies de datum. Je krijgt om vier uur een seintje als iets op moet.") } }
-            if !soon.isEmpty { Section("Moet op") { ForEach(soon) { row($0) } } }
+            if let cart = s.picnicbesteld, search.isEmpty { Section { NavigationLink { PicnicStockView(cart: cart) } label: { HStack(spacing: 13) { TileIcon(icon: "cart"); VStack(alignment: .leading, spacing: 2) { Text("Picnic-bestelling").font(.body.weight(.semibold)); Text("\(cart.items.count) dingen. Bezorgd? Zet ze in de voorraad.").font(.system(size: 14)).foregroundStyle(Theme.muted) } } } } }
+            if !soon.isEmpty { Section("Moet op") { ForEach(soon) { row($0) }; NavigationLink { UseUpView() } label: { Label("Bedenk er een gerecht mee", systemImage: "wand.and.stars") } } }
             ForEach(Dictionary(grouping: shown.filter { i in !soon.contains { $0.id == i.id } }) { $0.plek ?? "Kast" }.sorted { $0.key < $1.key }, id: \.key) { place, items in Section(place) { ForEach(items) { row($0) } } }
         }
         .searchable(text: $search, prompt: "Heb ik nog…")
@@ -345,6 +347,7 @@ struct WeekView: View {
 /// Films kiezen, uitjes en spelletjes. Hetzelfde scherm dat je partner op haar iPhone ziet.
 struct SamenWebView: View {
     var place: String?
+    var game: String?
     var title = "Samen"
     @Environment(ServicesStore.self) private var services
     @Environment(ServerStore.self) private var store
@@ -357,35 +360,282 @@ struct SamenWebView: View {
             else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .navigationTitle(title)
+        .keepsAwake(place == "spelen")
         .task(id: store.address) {
             guard target == nil else { return }
             if store.extra?.samen == nil { await store.loadExtra() }
             guard let client = services.samen(store) else { error = "De app Samen op je server geeft geen antwoord."; return }
-            do { let url = try await client.page(); target = WebTarget(title: title, url: place.flatMap { URL(string: url.absoluteString + "&plek=\($0)") } ?? url) } catch { self.error = error.localizedDescription }
+            do { target = WebTarget(title: title, url: try await client.page(place, game: game)) } catch { self.error = error.localizedDescription }
         }
     }
 }
+extension View {
+    /// Het scherm gaat niet uit zolang dit in beeld is, bijvoorbeeld tijdens een spel.
+    func keepsAwake(_ on: Bool = true) -> some View {
+        onAppear { if on { UIApplication.shared.isIdleTimerDisabled = true } }.onDisappear { if on { UIApplication.shared.isIdleTimerDisabled = false } }
+    }
+}
+
+/// Samen als eigen onderdeel in het zijmenu.
+struct SamenTab: View {
+    var body: some View {
+        NavigationStack { SamenView().toolbar { ToolbarItem(placement: .topBarLeading) { PlainMenuButton() } }.rootPage(.samen) }
+    }
+}
+/// De menuknop voor pagina's zonder gekleurde kop.
+struct PlainMenuButton: View {
+    @Environment(Router.self) private var router
+    @Environment(\.hasSidebar) private var hasSidebar
+    var body: some View { if !hasSidebar { Button("Menu", systemImage: "line.3.horizontal.decrease") { router.isMenuOpen = true } } }
+}
+
+// MARK: Spellen
+
+/// Alle spellen die je met z'n tweeën of met visite kunt doen.
+enum Game: String, CaseIterable, Identifiable {
+    case muziek, film, kent, zee, woord, yahtzee, schets, dertig, galg, moord, rad
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .muziek: "Muziekquiz"; case .film: "Filmquiz"; case .kent: "Wie kent wie"; case .zee: "Zeeslag"; case .woord: "Woordduel"; case .yahtzee: "Yahtzee"
+        case .schets: "Teken en raad"; case .dertig: "30 seconden"; case .galg: "Galgje"; case .moord: "Moordspel"; case .rad: "Rad van fortuin"
+        }
+    }
+    var emoji: String {
+        switch self { case .muziek: "🎵"; case .film: "🎬"; case .kent: "💞"; case .zee: "🚢"; case .woord: "🔤"; case .yahtzee: "🎲"; case .schets: "✏️"; case .dertig: "⏱️"; case .galg: "🐈"; case .moord: "🔎"; case .rad: "🎡" }
+    }
+    var detail: String {
+        switch self {
+        case .muziek: "Spotify op de JBL Bar"; case .film: "Over jullie eigen films"; case .kent: "Raad wat de ander kiest"; case .zee: "Zink de vloot"; case .woord: "Vijf letters, zes keer"; case .yahtzee: "Drie keer gooien"
+        case .schets: "Kunst, of zoiets"; case .dertig: "Ook met visite"; case .galg: "Met een kat"; case .moord: "Met z'n allen"; case .rad: "Laat het lot kiezen"
+        }
+    }
+    /// Andere woorden waarmee je het spel kunt zoeken.
+    var words: String {
+        switch self {
+        case .muziek: "liedjes raden hitster spotify quiz"; case .film: "films raden quiz"; case .kent: "vragen over elkaar koppel"; case .zee: "schepen boten"; case .woord: "lingo wordle letters"; case .yahtzee: "dobbelen dobbelstenen"
+        case .schets: "pictionary tekenen"; case .dertig: "30 seconds thirty woorden omschrijven"; case .galg: "hangman letters kat"; case .moord: "murder mystery detective dader"; case .rad: "draaien kiezen loten fortuin"
+        }
+    }
+}
+struct GamesView: View {
+    @Environment(ServicesStore.self) private var services
+    @Environment(ServerStore.self) private var store
+    @Environment(Router.self) private var router
+    @State private var path: [Game] = []
+    private var turns: [String] { Together.shared.state?.aanzet ?? [] }
+    var body: some View {
+        NavigationStack(path: $path) {
+            MainPage(tab: .games, title: "Games", subtitle: turns.isEmpty ? "Waar hebben jullie zin in?" : turns.count == 1 ? "Je bent aan zet bij 1 spel" : "Je bent aan zet bij \(turns.count) spellen") {
+                HeaderButton("Ververs", "arrow.clockwise") { Task { await Together.shared.load(services, store) } }
+            } content: {
+                if let error = Together.shared.error, Together.shared.state == nil { ContentUnavailableView("Laden lukt niet", systemImage: "wifi.exclamationmark", description: Text(error)) }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                    ForEach(Game.allCases.sorted { turns.contains($0.rawValue) && !turns.contains($1.rawValue) }) { g in
+                        let isOn = turns.contains(g.rawValue)
+                        Button { path = [g] } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack(alignment: .top) { Text(g.emoji).font(.system(size: 36)).accessibilityHidden(true); Spacer(); if isOn { Circle().fill(Theme.warm).frame(width: 12, height: 12).accessibilityHidden(true) } }
+                                Text(g.title).font(.body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                                Text(isOn ? "Jij bent aan zet" : g.detail).font(.system(size: 14, weight: isOn ? .semibold : .regular)).foregroundStyle(isOn ? Theme.warm : Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(15).card()
+                        }
+                        .buttonStyle(PressStyle()).accessibilityElement(children: .combine)
+                    }
+                }
+                CardSection("In je eentje") { ExtraRow(extra: .tycoon); ExtraRow(extra: .steam) }
+            }
+            .navigationDestination(for: Game.self) { SamenWebView(place: "spelen", game: $0.rawValue, title: $0.title) }
+        }
+        .task(id: store.address) { if store.extra?.samen == nil { await store.loadExtra() }; await poll(every: 20) { await Together.shared.load(services, store) } }
+        .onChange(of: router.game, initial: true) { _, g in if let g { router.game = nil; path = Game(rawValue: g).map { [$0] } ?? [] } }
+    }
+}
+
+// MARK: Ons lijstje
+
+/// De gezamenlijke taken. Wat je hier afvinkt, ziet de ander meteen.
+struct TaskRow: View {
+    let task: Samen.Task
+    let state: Samen.State
+    @Environment(ServicesStore.self) private var services
+    @Environment(ServerStore.self) private var store
+    @State private var taps = 0
+    var body: some View {
+        Button { taps += 1; Task { await Together.shared.act("taakaf", ["id": .string(task.id), "af": .bool(!task.isDone)], services, store) } } label: {
+            HStack(spacing: 13) {
+                Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(task.isDone ? Theme.good : Theme.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(task.tekst).strikethrough(task.isDone).foregroundStyle(task.isDone ? Theme.muted : Color.primary).multilineTextAlignment(.leading)
+                    if !detail.isEmpty { Text(detail).font(.system(size: 14)).foregroundStyle(isLate ? Theme.warm : Theme.muted) }
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).sensoryFeedback(.success, trigger: taps)
+        .accessibilityValue(task.isDone ? "Gedaan" : "Nog te doen")
+    }
+    private var isLate: Bool { !task.isDone && !(task.op ?? "").isEmpty && (task.op ?? "") <= state.vandaag }
+    private var detail: String {
+        var parts: [String] = []
+        if let w = task.voor, !w.isEmpty { parts.append("Voor \(state.who(w))") }
+        if let day = task.op.flatMap({ Samen.day($0) }) { parts.append(Format.day(day)) }
+        return parts.joined(separator: ", ")
+    }
+}
+struct OurListView: View {
+    @Environment(ServicesStore.self) private var services
+    @Environment(ServerStore.self) private var store
+    @State private var edit: Draft?
+    private struct Draft: Identifiable { var id = UUID().uuidString; var key: String?; var text = "", who = "", hasDate = false, date = Date() }
+    var body: some View {
+        SamenScreen(title: "Ons lijstje") { s in
+            Section {
+                if s.todo.isEmpty { Label("Alles is gedaan. Verdacht rustig.", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.good) }
+                ForEach(s.todo) { t in TaskRow(task: t, state: s).swipeActions { remove(t); Button("Pas aan") { edit = draft(t) }.tint(Theme.accent) }.contextMenu { Button("Pas aan", systemImage: "pencil") { edit = draft(t) }; remove(t) } }
+                Button("Zet iets op de lijst", systemImage: "plus") { edit = Draft() }
+            } footer: { Text("Dit staat ook op Start en op de site van \(s.who("a")).") }
+            let done = (s.taken ?? []).filter(\.isDone)
+            if !done.isEmpty { Section("Net gedaan") { ForEach(done) { TaskRow(task: $0, state: s) } } }
+        }
+        .toolbar { ToolbarItem(placement: .primaryAction) { Button("Voeg toe", systemImage: "plus") { edit = Draft() } } }
+        .sheet(item: $edit) { d in NavigationStack { TaskEditor(key: d.key, text: d.text, who: d.who, hasDate: d.hasDate, date: d.date) }.presentationDetents([.medium, .large]).lockable() }
+    }
+    private func draft(_ t: Samen.Task) -> Draft { let day = t.op.flatMap { Samen.day($0) }; return Draft(key: t.id, text: t.tekst, who: t.voor ?? "", hasDate: day != nil, date: day ?? Date()) }
+    private func remove(_ t: Samen.Task) -> some View { Button("Verwijder", systemImage: "trash", role: .destructive) { Task { await Together.shared.act("taakweg", ["id": .string(t.id)], services, store) } } }
+}
+private struct TaskEditor: View {
+    let key: String?
+    @State var text: String
+    @State var who: String
+    @State var hasDate: Bool
+    @State var date: Date
+    @Environment(ServicesStore.self) private var services
+    @Environment(ServerStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var types: Bool
+    var body: some View {
+        Form {
+            TextField("Wat moet er gebeuren?", text: $text, axis: .vertical).focused($types)
+            Picker("Voor", selection: $who) { Text("Wie eerst is").tag(""); Text(Together.shared.state?.who("m") ?? "Jij").tag("m"); Text(Together.shared.state?.who("a") ?? "De ander").tag("a") }
+            Toggle("Op een dag", isOn: $hasDate)
+            if hasDate { DatePicker("Dag", selection: $date, displayedComponents: .date).environment(\.locale, nl) }
+        }
+        .pageTitle(key == nil ? "Op de lijst" : "Aanpassen").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Annuleer") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) { Button("Bewaar") { save() }.disabled(text.trimmingCharacters(in: .whitespaces).isEmpty) }
+        }
+        .onAppear { if key == nil { types = true } }
+    }
+    private func save() {
+        var data: [String: JSONValue] = ["tekst": .string(text), "voor": .string(who), "op": .string(hasDate ? Samen.text(date) : "")]
+        if let key { data["id"] = .string(key) }
+        Task { if await Together.shared.act("taak", data, services, store) { dismiss() } }
+    }
+}
+
 /// Alles voor jullie samen, met de uitleg voor de iPhone van je partner.
 struct SamenView: View {
     @Environment(ServicesStore.self) private var services
     @Environment(ServerStore.self) private var store
+    @Environment(Router.self) private var router
     @State private var pin = ""
     @State private var saved = false
     var body: some View {
         SamenScreen(title: "Samen") { s in
+            if !s.todo.isEmpty { Section("Ons lijstje") { ForEach(s.todo.prefix(4)) { TaskRow(task: $0, state: s) }; NavigationLink { OurListView() } label: { Text(s.todo.count > 4 ? "Alle \(s.todo.count)" : "Hele lijst") } } }
             Section {
-                NavigationLink { SamenWebView(place: "films", title: "Films kiezen") } label: { RowLabel("Films kiezen", systemImage: "hand.draw") }
-                NavigationLink { SamenWebView(place: "spelen", title: "Spelen") } label: { RowLabel("Moordspel en rad van fortuin", systemImage: "theatermasks") }
-                NavigationLink { SamenWebView(place: "uitjes", title: "Uitjes") } label: { RowLabel("Uitjes en Verras ons", systemImage: "map") }
-                ForEach([Extra.chores, .counting, .journey, .stock]) { ExtraRow(extra: $0) }
+                web("vandaag", "Vandaag en briefjes", "note.text")
+                web("huis", "Huis en voordeur", "house")
+                web("films", "Films kiezen", "hand.draw")
+                web("eten", "Eten: recepten en Picnic", "fork.knife")
+                web("uitjes", "Uitjes en Verras ons", "map")
+                Button { router.extra = nil; router.tab = .games } label: { RowLabel("Games", systemImage: "gamecontroller", value: (s.aanzet?.count ?? 0) > 0 ? "Jij bent" : nil) }
             }
+            Section { ForEach(s.todo.isEmpty ? [Extra.list, .chores, .counting, .journey, .stock, .pets] : [.chores, .counting, .journey, .stock, .pets]) { ExtraRow(extra: $0) } }
             ScoreSection(state: s)
+            DoorPhones(state: s)
             Section {
-                HStack { SecureField(s.pin?.ingesteld == true ? "Nieuwe pincode" : "Kies een pincode (4 tot 8 cijfers)", text: $pin).keyboardType(.numberPad); Button("Bewaar") { Task { if await Together.shared.act("pin", ["pin": .string(pin)], services, store) { pin = ""; saved = true } } }.disabled(!(4...8).contains(pin.count) || !pin.allSatisfy(\.isNumber)) }
-                if let base = services.samen(store)?.base { ShareLink(item: base) { Label("Stuur het adres", systemImage: "square.and.arrow.up") } }
-            } header: { Text("Voor \(s.who("a"))") } footer: { Text((saved ? "De pincode is bewaard. " : "") + "Op haar iPhone: open het adres in Safari, vul de pincode in, tik op Deel en kies Zet op beginscherm. Dat werkt thuis op de wifi. Buiten de deur heeft ze Tailscale nodig.") }
+                HStack { SecureField(s.pin?.ingesteld == true ? "Nieuwe pincode (8 tot 12 cijfers)" : "Kies een pincode (8 tot 12 cijfers)", text: $pin).keyboardType(.numberPad); Button("Bewaar") { Task { if await Together.shared.act("pin", ["pin": .string(pin)], services, store) { pin = ""; saved = true } } }.disabled(!(8...12).contains(pin.count) || !pin.allSatisfy(\.isNumber)) }
+                NavigationLink { ExtraPasswordView() } label: { RowLabel("Extra wachtwoord", systemImage: "key", value: s.extra == true ? "Aan" : "Uit") }
+                if let link = s.adres.flatMap(URL.init(string:)) ?? services.samen(store)?.base { ShareLink(item: link) { Label("Stuur het adres", systemImage: "square.and.arrow.up") } }
+            } header: { Text("Voor \(s.who("a"))") } footer: {
+                Text((saved ? "De pincode is bewaard. \(s.who("a")) moet opnieuw inloggen. " : "") + (s.adres == nil ? "Op haar iPhone: open het adres in Safari, vul de pincode in, tik op Deel en kies Zet op beginscherm. Dit adres werkt thuis op de wifi." : "Op haar iPhone: open het adres in Safari, vul de pincode in, tik op Deel en kies Zet op beginscherm. Het werkt overal, ook buiten de deur. Tailscale is niet nodig."))
+            }
         }
         .sensoryFeedback(.success, trigger: saved)
+    }
+    private func web(_ place: String, _ title: String, _ icon: String) -> some View { NavigationLink { SamenWebView(place: place, title: title) } label: { RowLabel(title, systemImage: icon) } }
+}
+/// De telefoons die de voordeur mogen openen. Goedkeuren kan alleen met Face ID.
+private struct DoorPhones: View {
+    let state: Samen.State
+    @Environment(ServicesStore.self) private var services
+    @Environment(ServerStore.self) private var store
+    @Environment(AppLock.self) private var lock
+    @State private var asked: Samen.Door.Phone?
+    var body: some View {
+        let phones = state.deur?.telefoons ?? []
+        if !phones.isEmpty {
+            Section {
+                ForEach(phones) { p in
+                    HStack(spacing: 13) {
+                        TileIcon(icon: p.isApproved ? "iphone.gen3" : "iphone.gen3.badge.exclamationmark", color: p.isApproved ? nil : Theme.warm)
+                        VStack(alignment: .leading, spacing: 2) { Text("Telefoon van \(state.who(p.van ?? "a"))").font(.body.weight(.semibold)); Text(p.isApproved ? "Mag de voordeur openen" : "Wacht op jou. Code \(p.code ?? "onbekend")").font(.system(size: 14)).foregroundStyle(p.isApproved ? Theme.muted : Theme.warm) }
+                        Spacer(minLength: 4)
+                        if !p.isApproved { Button("Keur goed") { asked = p }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Theme.accent) }
+                    }
+                    .swipeActions { Button("Haal weg", role: .destructive) { act(p, ["weg": .bool(true)]) } }
+                    .contextMenu { Button("Haal weg", systemImage: "trash", role: .destructive) { act(p, ["weg": .bool(true)]) } }
+                }
+                if let last = state.deur?.geopend?.first { Text("Laatst geopend via de site: \(Date(timeIntervalSince1970: last.op / 1000).dayAndClock.lowercased()), door \(state.who(last.van ?? "a")).").font(.system(size: 14)).foregroundStyle(Theme.muted) }
+            } header: { Text("Voordeur op de site") } footer: { Text("Vergelijk de code eerst met de code op die telefoon. Weghalen kan altijd: veeg naar links.") }
+            .confirmationDialog("Staat code \(asked?.code ?? "") op de telefoon van \(state.who(asked?.van ?? "a"))?", isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }), titleVisibility: .visible) {
+                if let p = asked { Button("Ja, keur goed") { Task { if await lock.verify("Laat deze telefoon de voordeur openen") { act(p, ["goed": .bool(true)]) } } } }
+            } message: { Text("Daarna kan die telefoon je voordeur openen, steeds met Face ID.") }
+        }
+    }
+    private func act(_ p: Samen.Door.Phone, _ data: [String: JSONValue]) { Task { await Together.shared.act("deurtelefoon", data.merging(["nr": p.nr]) { a, _ in a }, services, store) } }
+}
+/// Een tweede wachtwoord voor de site, bovenop de pincode.
+private struct ExtraPasswordView: View {
+    @Environment(ServicesStore.self) private var services
+    @Environment(ServerStore.self) private var store
+    @Environment(AppLock.self) private var lock
+    @State private var first = ""
+    @State private var second = ""
+    @State private var message: String?
+    @State private var error: String?
+    @State private var isBusy = false
+    @State private var asks = false
+    private var isOn: Bool { Together.shared.state?.extra == true }
+    var body: some View {
+        Form {
+            Section {
+                SecureField("Nieuw wachtwoord", text: $first).textContentType(.newPassword)
+                SecureField("Nog een keer", text: $second).textContentType(.newPassword)
+                Button { run(first) } label: { HStack { Text(isOn ? "Wijzig het wachtwoord" : "Zet het wachtwoord aan"); Spacer(); if isBusy { ProgressView() } } }.disabled(first.count < 12 || first != second || isBusy)
+            } header: { Text(isOn ? "Het extra wachtwoord staat aan" : "Extra wachtwoord") } footer: {
+                Text(!second.isEmpty && first != second ? "De wachtwoorden zijn niet gelijk." : "Minstens 12 tekens. Een korte zin werkt goed. De site vraagt hem naast de pincode, en een telefoon kan hem onthouden. Daarna moet iedereen één keer opnieuw inloggen.")
+            }
+            if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+            if let message { Label(message, systemImage: "checkmark.circle").foregroundStyle(Theme.good) }
+            if isOn { Section { Button("Haal het wachtwoord weg", role: .destructive) { asks = true }.disabled(isBusy) } }
+        }
+        .pageTitle("Extra wachtwoord").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Extra wachtwoord weghalen?", isPresented: $asks, titleVisibility: .visible) { Button("Haal weg", role: .destructive) { run(nil) } } message: { Text("Dan is de pincode alleen genoeg om in te loggen.") }
+    }
+    private func run(_ new: String?) {
+        guard let client = services.samen(store) else { error = "De server is nu niet bereikbaar."; return }
+        error = nil; message = nil
+        Task {
+            guard await lock.confirm(new == nil ? "Haal het extra wachtwoord weg" : "Stel het extra wachtwoord in") else { return }
+            isBusy = true; defer { isBusy = false }
+            do { try await client.extraPassword(new); first = ""; second = ""; message = new == nil ? "Het wachtwoord is weg." : "Het wachtwoord staat aan."; await Together.shared.load(services, store) } catch { self.error = error.localizedDescription }
+        }
     }
 }
 
@@ -397,12 +647,18 @@ struct SamenPanel: View {
     @Environment(ServerStore.self) private var store
     @Environment(Router.self) private var router
     var body: some View {
-        let s = Together.shared.state, open = s?.open ?? [], next = s?.aftellen.first, old = (s?.voorraad ?? []).filter { ($0.days() ?? 99) <= 1 }
+        let s = Together.shared.state, open = s?.open ?? [], next = s?.aftellen.first, old = (s?.voorraad ?? []).filter { ($0.days() ?? 99) <= 1 }, tasks = s?.todo ?? [], waiting = (s?.deur?.telefoons ?? []).filter { !$0.isApproved }
         VStack(alignment: .leading, spacing: 10) {
-            if !open.isEmpty || next != nil || !old.isEmpty {
-                HStack(alignment: .firstTextBaseline) { PanelTitle("In huis"); Spacer(); Button("Meer") { router.extra = .samen }.font(.system(size: 15)) }
+            if let s, !tasks.isEmpty {
+                HStack(alignment: .firstTextBaseline) { PanelTitle("Ons lijstje"); Spacer(); Button(tasks.count > 3 ? "Alle \(tasks.count)" : "Meer") { router.extra = .list }.font(.system(size: 15)) }
+                CardSection { ForEach(tasks.prefix(3)) { TaskRow(task: $0, state: s) } }
+            }
+            if !open.isEmpty || next != nil || !old.isEmpty || !waiting.isEmpty || s?.picnicbesteld != nil {
+                HStack(alignment: .firstTextBaseline) { PanelTitle("In huis"); Spacer(); Button("Meer") { router.tab = .samen }.font(.system(size: 15)) }
                 CardSection {
+                    if let p = waiting.first { Button { router.tab = .samen } label: { line("iphone.gen3.badge.exclamationmark", "Telefoon van \(s?.who(p.van ?? "a") ?? "de ander") wacht op jou", "Keur hem goed voor de voordeur, code \(p.code ?? "")") } }
                     ForEach(open.prefix(3)) { ChoreRow(chore: $0) }
+                    if let cart = s?.picnicbesteld { Button { router.extra = .stock } label: { line("cart", "Picnic bezorgd?", "Zet \(cart.items.count) dingen in de voorraad") } }
                     if !old.isEmpty { Button { router.extra = .stock } label: { line("refrigerator", old.count == 1 ? "\(old[0].naam) moet op" : "\(old.count) dingen moeten op", old.count == 1 ? old[0].expiry() ?? "" : old.prefix(3).map(\.naam).joined(separator: ", ")) } }
                     if let next { Button { router.extra = .counting } label: { HStack(spacing: 13) { Text(next.icoon).font(.system(size: 24)).frame(width: 44, height: 44); VStack(alignment: .leading, spacing: 2) { Text(next.titel).font(.body.weight(.semibold)); Text(next.nog == 0 ? "Vandaag!" : next.nog == 1 ? "Morgen" : "Nog \(next.nog) dagen").font(.system(size: 14)).foregroundStyle(Theme.muted) } } } }
                 }

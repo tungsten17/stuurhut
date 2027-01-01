@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// Bewaart de API-sleutel in de sleutelhanger van dit apparaat.
+/// Bewaart sleutels en wachtwoorden in de sleutelhanger. Ze gaan mee als je rechtstreeks overzet naar een nieuwe iPhone.
 enum Keychain {
     private static func query(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
@@ -24,7 +24,7 @@ enum Keychain {
         guard let value, !value.isEmpty else { return true }
         var q = query(account)
         q[kSecValueData as String] = Data(value.utf8)
-        q[kSecAttrAccessible as String] = whileLocked ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly : kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        q[kSecAttrAccessible as String] = whileLocked ? kSecAttrAccessibleAfterFirstUnlock : kSecAttrAccessibleWhenUnlocked
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
 }

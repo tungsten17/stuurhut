@@ -1,3 +1,4 @@
+import AppIntents
 import CommonCrypto
 import CryptoKit
 import SwiftUI
@@ -7,7 +8,7 @@ import SwiftUI
 @MainActor @Observable
 final class SettingsBackup {
     enum Problem: LocalizedError {
-        case password, unreadable, noFile, tooShort, keychain, noServer, nothingThere
+        case password, unreadable, noFile, tooShort, keychain, noServer, nothingThere, locked
         var errorDescription: String? {
             switch self {
             case .password: return "Dit wachtwoord past niet bij de reservekopie."
@@ -15,6 +16,7 @@ final class SettingsBackup {
             case .noFile: return "Het bestand is niet te openen."
             case .noServer: return "De server is niet bereikbaar."
             case .nothingThere: return "Op de server staat nog geen reservekopie."
+            case .locked: return "Kies eerst in HomeHub bij Beheer, Reservekopie een wachtwoord. En ontgrendel je iPhone."
             case .tooShort: return "Kies een wachtwoord van minstens 8 tekens."
             case .keychain: return "Het wachtwoord kon niet veilig worden bewaard op dit apparaat."
             }
@@ -65,6 +67,25 @@ final class SettingsBackup {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(Self.filename)
         try await Self.seal(Self.collect(), password).write(to: url, options: .atomic)
         return url
+    }
+    static let driveKey = "backupDrive"
+    /// De versleutelde kopie voor de app Opdrachten, die hem in iCloud Drive zet. Werkt zodra je een wachtwoord hebt gekozen.
+    static func copyForShortcuts() async throws -> Data {
+        guard let password = Keychain.read(passwordAccount) else { throw Problem.locked }
+        let content = collect()
+        guard content.secrets["apiKey"] != nil else { throw Problem.locked }
+        let data = try await seal(content, password)
+        UserDefaults.standard.set(Date(), forKey: driveKey)
+        return data
+    }
+    /// Schrijft alle sleutels één keer opnieuw weg, zodat ze meegaan als je overstapt op een nieuwe iPhone.
+    static func refreshKeychain() {
+        let key = "keychainMoves"
+        guard !UserDefaults.standard.bool(forKey: key), let api = Keychain.read("apiKey") else { return }
+        let all = collect().secrets
+        for (account, value) in all where account != SteamStore.account { Keychain.write(value, account: account) }
+        if let password = Keychain.read(passwordAccount) { Keychain.write(password, account: passwordAccount) }
+        if Keychain.read("apiKey") == api { UserDefaults.standard.set(true, forKey: key) }
     }
     func restore(file url: URL, password: String) async throws {
         guard let data = try? Data(contentsOf: url) else { throw Problem.noFile }
@@ -193,5 +214,15 @@ final class SettingsBackup {
             guard let box = try? AES.GCM.SealedBox(combined: file.box), let data = try? AES.GCM.open(box, using: secret) else { throw Problem.password }
             return try JSONDecoder().decode(Content.self, from: data)
         }.value
+    }
+}
+
+/// Voor een automatisering in Opdrachten: geeft de versleutelde reservekopie, die Opdrachten in iCloud Drive bewaart.
+struct BackupIntent: AppIntent {
+    static let title: LocalizedStringResource = "Maak reservekopie van HomeHub"
+    static let description = IntentDescription("Geeft één versleuteld bestand met al je instellingen, sleutels en wachtwoorden. Zet daarna de actie Bewaar bestand.")
+    static let openAppWhenRun = false
+    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
+        .result(value: IntentFile(data: try await SettingsBackup.copyForShortcuts(), filename: SettingsBackup.filename, type: .data))
     }
 }

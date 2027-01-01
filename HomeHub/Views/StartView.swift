@@ -36,12 +36,12 @@ struct StartView: View {
                     HeaderButton("Zoek overal", "magnifyingglass") { showSearch = true }
                     HeaderButton("Meldingen", "bell", hasNews: (store.unread?.total ?? 0) > 0) { router.tab = .messages }
                     Menu {
-                        Menu("Je dag", systemImage: "sun.max") { ForEach(Extra.day) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
-                        Menu("Je huis", systemImage: "house") { ForEach(Extra.home) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
-                        Menu("Eten", systemImage: "fork.knife") { ForEach(Extra.food) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
-                        Menu("Samen", systemImage: "person.2") { ForEach(Extra.together) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
-                        Menu("Voor jezelf", systemImage: "person") { ForEach(Extra.mine) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
-                        Menu("Films en series", systemImage: "popcorn") { ForEach(Extra.watch) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
+                        Menu("Je dag", systemImage: "sun.max") { ForEach(Extra.day.shown) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
+                        Menu("Je huis", systemImage: "house") { ForEach(Extra.home.shown) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
+                        Menu("Eten", systemImage: "fork.knife") { ForEach(Extra.food.shown) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
+                        Menu("Samen", systemImage: "person.2") { ForEach(Extra.together.shown) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
+                        Menu("Voor jezelf", systemImage: "person") { ForEach(Extra.mine.shown) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
+                        Menu("Films en series", systemImage: "popcorn") { ForEach(Extra.watch.shown) { e in Button(e.title, systemImage: e.icon) { router.extra = e } } }
                         Divider()
                         Button("Start aanpassen", systemImage: "slider.horizontal.3") { editsLayout = true }
                         Button("Ververs", systemImage: "arrow.clockwise") { Task { await refresh() } }
@@ -539,7 +539,7 @@ struct SearchScreen: View {
                             ForEach(recent, id: \.self) { r in Button { search = r } label: { RowLabel(r, systemImage: "clock") }.tint(.primary) }.onDelete { gone in var l = recent; l.remove(atOffsets: gone); recentText = l.joined(separator: "\n") }
                             Button("Wis de lijst") { recentText = "" }
                         } header: { Text("Laatst gezocht") }
-                        Section("Snel naar") { ForEach(Extra.all) { e in ExtraRow(extra: e) } }
+                        Section("Snel naar") { ForEach(Extra.all.shown) { e in ExtraRow(extra: e) } }
                     }
                 } else {
                 ContentUnavailableView("Zoek overal", systemImage: "magnifyingglass", description: Text("Documenten, films, series, boeken, apps, lampen, instellingen en meer.")).frame(maxWidth: .infinity, maxHeight: .infinity)

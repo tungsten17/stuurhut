@@ -33,6 +33,7 @@ struct RootView: View {
         .alert(item: $store.alert) { item in
             Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
         }
+        .onChange(of: router.tab, initial: true) { _, t in PageUse.shared.count(t) }
         .sheet(item: $router.sheet) { _ in NavigationStack { MenuEditor() }.lockable() }
         .sheet(item: $router.extra) { ExtraSheet(extra: $0).lockable() }
         .fullScreenCover(isPresented: $router.showsDoorbell) { NavigationStack { DoorbellView() }.lockable() }
@@ -62,6 +63,9 @@ struct RootView: View {
                 case .shop: ShopView()
                 case .messages: MessagesView()
                 case .manage: MoreView()
+                case .samen: SamenTab()
+                case .games: GamesView()
+                case .drone: NavigationStack { DroneView() }
                 }
             }
             .environment(store).environment(services).environment(router).environment(tailscale).environment(connector).environment(lock).environment(status).environment(backup)

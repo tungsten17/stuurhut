@@ -326,6 +326,38 @@ private struct ResultSection<Item: Identifiable, Row: View>: View {
     }
 }
 
+/// Elke pagina, elk spel en elk onderdeel van Media, met andere woorden waarop je het ook vindt.
+@MainActor struct OwnPage: Identifiable {
+    enum Kind { case extra(Extra), tab(AppTab), media(MediaSection), game(Game) }
+    let kind: Kind
+    var id: String { title + icon }
+    var title: String { switch kind { case .extra(let e): e.title; case .tab(let t): t.title; case .media(let m): "Media: \(m.rawValue)"; case .game(let g): "Spel: \(g.title)" } }
+    var icon: String { switch kind { case .extra(let e): e.icon; case .tab(let t): t.icon; case .media: "play.rectangle"; case .game: "gamecontroller" } }
+    var words: String { switch kind { case .extra(let e): e.words; case .tab(let t): t.words; case .media(let m): m == .audio ? "audiobookshelf luisterboek luisteren" : m == .books ? "calibre lezen ebook" : m == .watch ? "films series kijken" : m == .downloads ? "torrent qbittorrent" : "films series"; case .game(let g): g.words + " spelen spelletje game" } }
+    static let all: [OwnPage] = Set(Extra.allCases).sorted { $0.title < $1.title }.map { OwnPage(kind: .extra($0)) } + AppTab.allCases.filter { ![.samen, .documents, .cameras, .shop, .parcels, .messages].contains($0) }.map { OwnPage(kind: .tab($0)) } + MediaSection.allCases.map { OwnPage(kind: .media($0)) } + Game.allCases.map { OwnPage(kind: .game($0)) }
+    func open(_ router: Router) {
+        switch kind {
+        case .extra(.samen): router.tab = .samen
+        case .extra(let e): router.extra = e
+        case .tab(let t): router.tab = t
+        case .media(let m): router.mediaSection = m; router.tab = .media
+        case .game(let g): router.game = g.rawValue; router.tab = .games
+        }
+    }
+}
+private struct AudioSection: View {
+    let search: String
+    @Environment(ServerStore.self) private var store
+    @Environment(ServicesStore.self) private var services
+    @State private var books: [AudioShelf.Book] = []
+    var body: some View {
+        ResultSection(title: "Audioboeken", items: Match.filter(books, search, name: { $0.title }, more: { [$0.author, $0.series] })) { b in
+            Button { let services = services, store = store; Task { await AudioPlayer.shared.start(b) { services.audioShelf(store) } } } label: { HStack(spacing: 12) { AudioCover(book: b).frame(width: 46); VStack(alignment: .leading, spacing: 2) { Text(b.title).lineLimit(2); Text([b.author, b.length].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }; Spacer(); if AudioPlayer.shared.book?.id == b.id { Image(systemName: "waveform").foregroundStyle(Theme.tint) } } }.tint(.primary)
+        }
+        .task(id: services.baseURL(.audiobookshelf, store)) { if let list = try? await services.audioShelf(store)?.books() { books = list } }
+    }
+}
+
 /// Zoekt in alles tegelijk, gegroepeerd per soort.
 struct GlobalResults: View {
     let search: String
@@ -347,7 +379,8 @@ struct GlobalResults: View {
         case storage = "Opslag", health = "Schijfgezondheid", machines = "Virtuele machines", notifications = "Meldingen van Unraid", logs = "Logboeken", temperatures = "Temperaturen", terminal = "Terminal",
              documents = "Documenten", labels = "Label printen", cleanup = "Opruimen", indexers = "Zoekbronnen", apps = "Gekoppelde apps", logins = "Automatisch inloggen",
              automations = "Automatiseringen", scripts = "Scripts", scenes = "Scènes", integrations = "Integraties", updates = "Home Assistant-updates", cameras = "Camera's",
-             shop = "Appwinkel", parcels = "Pakketten", messages = "Meldingen", theme = "Kleuren en weergave", copy = "Reservekopie van de app", expiry = "Aflopende contracten", mail = "E-mail naar Paperless", energy = "Stroomverbruik"
+             shop = "Appwinkel", parcels = "Pakketten", messages = "Meldingen", theme = "Kleuren en weergave", copy = "Reservekopie van de app", expiry = "Aflopende contracten", mail = "E-mail naar Paperless",
+             server = "Server en beveiliging", tailscale = "Tailscale", hide = "Pagina's verbergen", menu = "Menu aanpassen", sharing = "Recepten delen vanuit andere apps", tax = "Belastingmap", duplicates = "Dubbele documenten", parcelAdd = "Pakket toevoegen", parcelArchive = "Bezorgde pakketten", unraid = "Alle Unraid-instellingen", doorbell = "Deurbel", cleanPower = "Server herstarten of uitschakelen"
         var id: String { rawValue }
         var icon: String {
             switch self {
@@ -376,7 +409,61 @@ struct GlobalResults: View {
             case .copy: return "lock.doc"
             case .expiry: return "calendar"
             case .mail: return "envelope"
-            case .energy: return "bolt"
+            case .server: return "gearshape"
+            case .tailscale: return "lock.shield"
+            case .hide: return "eye.slash"
+            case .menu: return "menubar.rectangle"
+            case .sharing: return "square.and.arrow.up"
+            case .tax: return "percent"
+            case .duplicates: return "doc.on.doc"
+            case .parcelAdd: return "plus"
+            case .parcelArchive: return "archivebox"
+            case .unraid: return "gearshape.2"
+            case .doorbell: return "bell.and.waves.left.and.right"
+            case .cleanPower: return "power"
+            }
+        }
+        /// Andere woorden waarop je dit ook vindt.
+        var words: String {
+            switch self {
+            case .storage: return "ruimte vol schijf"
+            case .health: return "smart disk kapot"
+            case .machines: return "vm windows"
+            case .notifications: return "waarschuwing server"
+            case .logs: return "fouten log"
+            case .temperatures: return "warm heet graden"
+            case .terminal: return "ssh opdracht"
+            case .documents: return "paperless papier scan map"
+            case .labels: return "printer sticker retour"
+            case .cleanup: return "verwijderen films oud"
+            case .indexers: return "prowlarr torrent"
+            case .apps: return "koppelen api sleutel token instellingen"
+            case .logins: return "wachtwoord inloggen gebruikersnaam"
+            case .automations: return "regels automatisch"
+            case .scripts: return "opdracht"
+            case .scenes: return "sfeer licht"
+            case .integrations: return "koppeling"
+            case .updates: return "bijwerken nieuwe versie"
+            case .cameras: return "beeld tapo ring"
+            case .shop: return "installeren docker app store"
+            case .parcels: return "bezorging postnl dhl track"
+            case .messages: return "push bericht"
+            case .theme: return "donker licht thema kleur weergave naam begroeting"
+            case .copy: return "backup icloud kopie terugzetten wachtwoord nieuwe iphone"
+            case .expiry: return "opzeggen contract einde"
+            case .mail: return "gmail post bijlage"
+            case .server: return "face id vergrendelen slot adres sleutel api instellingen"
+            case .tailscale: return "vpn buiten de deur verbinding"
+            case .hide: return "opruimen pagina weghalen menu"
+            case .menu: return "volgorde knoppen balk zijmenu"
+            case .sharing: return "opdrachten deelmenu safari allerhande jumbo picnic"
+            case .tax: return "aangifte belastingdienst"
+            case .duplicates: return "dubbel"
+            case .parcelAdd: return "volgcode barcode plakken"
+            case .parcelArchive: return "archief oud"
+            case .unraid: return "webinterface instellingen"
+            case .doorbell: return "voordeur camera openen"
+            case .cleanPower: return "reboot uit aan"
             }
         }
         var tab: AppTab? {
@@ -386,10 +473,11 @@ struct GlobalResults: View {
             case .shop: return .shop
             case .parcels: return .parcels
             case .messages: return .messages
+            case .cleanPower: return .manage
             default: return nil
             }
         }
-        var needsHome: Bool { [.automations, .scripts, .scenes, .integrations, .updates, .cameras, .parcels, .messages, .energy].contains(self) }
+        var needsHome: Bool { [.automations, .scripts, .scenes, .integrations, .updates, .cameras, .parcels, .messages, .parcelAdd, .doorbell].contains(self) }
     }
 
     private var text: String { search.trimmingCharacters(in: .whitespaces) }
@@ -414,7 +502,8 @@ struct GlobalResults: View {
         let more = UnraidPage.parse(saved).filter { !known.contains($0.path) }.map { UnraidLink(title: $0.title, icon: "puzzlepiece.extension", path: $0.path) }
         return Match.filter(own + more, text, name: { $0.title }, more: { [$0.path] })
     }
-    private var places: [Place] { Match.filter(Place.allCases.filter { hasHome || !$0.needsHome }, text, name: { $0.rawValue }) }
+    private var places: [Place] { Match.filter(Place.allCases.filter { hasHome || !$0.needsHome }, text, name: { $0.rawValue }, more: { [$0.words] }) }
+    private var ownPages: [OwnPage] { Match.filter(OwnPage.all, text, name: { $0.title }, more: { [$0.words] }) }
     private var found: [HAState] { Match.filter(index.states, text, name: { $0.name }, more: { [$0.entity_id, $0.kind] }) }
     private var entries: [HAEntry] { Match.filter(index.entries, text, name: { $0.title }, more: { [$0.domain] }) }
     private var addons: [HAAddon] { Match.filter(index.addons, text, name: { $0.name }) }
@@ -423,12 +512,16 @@ struct GlobalResults: View {
     var body: some View {
         let states = found
         List {
+            // Zoek je een pagina, dan staat die bovenaan.
+            ResultSection(title: "Pagina's en spellen", items: ownPages) { p in Button { p.open(router) } label: { RowLabel(p.title, systemImage: p.icon) }.tint(.primary) }
+            settings
             server
             files
             screen
+            if services.secrets[.audiobookshelf] != nil { AudioSection(search: text) }
             downloads
             home(states)
-            settings
+            more
         }
         .overlay { if isEmpty(states) { if isSearching || index.isLoading { ProgressView() } else { ContentUnavailableView.search(text: text) } } }
         .task(id: "\(store.containers.isEmpty) \(text)") { await find() }
@@ -438,7 +531,7 @@ struct GlobalResults: View {
     private func isEmpty(_ states: [HAState]) -> Bool {
         let own = containers.isEmpty && machines.isEmpty && disks.isEmpty && shares.isEmpty && notes.isEmpty && logs.isEmpty && torrents.isEmpty
         let online = documents.isEmpty && media.isEmpty && library.isEmpty && books.isEmpty && !hasBindery
-        let rest = pages.isEmpty && places.isEmpty && states.isEmpty && entries.isEmpty && addons.isEmpty && homePages.isEmpty
+        let rest = ownPages.isEmpty && pages.isEmpty && places.isEmpty && states.isEmpty && entries.isEmpty && addons.isEmpty && homePages.isEmpty
         return own && online && rest
     }
 
@@ -516,6 +609,8 @@ struct GlobalResults: View {
             if let tab = p.tab { Button { router.tab = tab } label: { RowLabel(p.rawValue, systemImage: p.icon) } }
             else { NavigationLink { destination(p) } label: { RowLabel(p.rawValue, systemImage: p.icon) } }
         }
+    }
+    @ViewBuilder private var more: some View {
         ResultSection(title: "Unraid-instellingen", items: pages) { p in
             NavigationLink { GUIScreen(task: .page(p.path), title: p.title) } label: { RowLabel(p.title, systemImage: p.icon) }
         }
@@ -547,8 +642,18 @@ struct GlobalResults: View {
         case .copy: BackupView()
         case .expiry: ExpiryView()
         case .mail: MailView()
-        case .energy: EnergyView()
-        case .documents, .cameras, .shop, .parcels, .messages: EmptyView()
+        case .server: SetupView(isFirstRun: false)
+        case .tailscale: TailscaleView()
+        case .hide: HiddenPagesView()
+        case .menu: MenuEditor()
+        case .sharing: ShareHelpView()
+        case .tax: TaxView()
+        case .duplicates: DuplicatesView()
+        case .parcelAdd: AddParcelView()
+        case .parcelArchive: ParcelArchiveView()
+        case .unraid: UnraidPagesView()
+        case .doorbell: DoorbellView()
+        case .documents, .cameras, .shop, .parcels, .messages, .cleanPower: EmptyView()
         }
     }
 

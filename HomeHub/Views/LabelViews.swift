@@ -75,13 +75,8 @@ struct SharedPDFView: View {
                     Text("Wat wil je hiermee doen?").font(.headline)
                     NavigationLink { LabelPrintView(pdf: pdf.data) { dismiss() } } label: { choice("Label printen", "printer") }
                         .buttonStyle(.borderedProminent).tint(Theme.accent)
-                    NavigationLink {
-                        PaperlessShareView(pdf: pdf) {
-                            dismiss()
-                            Task { try? await Task.sleep(for: .milliseconds(700)); store.alert = AppAlert(title: "Verstuurd", message: "Paperless verwerkt \(pdf.title) nu.") }
-                        }
-                    } label: { choice("Toevoegen aan Paperless", "doc.badge.plus") }
-                        .buttonStyle(.bordered)
+                    if services.secrets[.paperless] == nil { NavigationLink { ConnectPrompt(service: .paperless, text: "Daarna kun je deze pdf versturen.") } label: { choice("Toevoegen aan Paperless", "doc.badge.plus") }.buttonStyle(.bordered) }
+                    else { Button { Outbox.shared.put(pdf, services, store); dismiss() } label: { choice("Toevoegen aan Paperless", "doc.badge.plus") }.buttonStyle(.bordered) }
                     if services.secrets[.mealie] != nil {
                         Button { let data = pdf.data; dismiss(); Task { try? await Task.sleep(for: .milliseconds(600)); router.recipe = IncomingRecipe(pdf: data) } } label: { choice("Recept", "fork.knife") }.buttonStyle(.bordered)
                     }
@@ -101,16 +96,62 @@ struct SharedPDFView: View {
     }
 }
 
-private struct PaperlessShareView: View {
-    let pdf: SharedPDF
-    let onDone: () -> Void
-    @Environment(ServicesStore.self) private var services
+/// Documenten die naar Paperless gaan. Lukt het niet meteen, dan bewaart de app ze en probeert het later weer.
+@MainActor @Observable
+final class Outbox {
+    static let shared = Outbox()
+    private struct Item: Codable { let title, filename: String; let data: Data }
+    private let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("naar-paperless")
+    @ObservationIgnored private var isBusy = false
+    func put(_ pdf: SharedPDF, _ services: ServicesStore, _ store: ServerStore) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let item = Item(title: pdf.title, filename: pdf.filename, data: pdf.data)
+        guard let data = try? PropertyListEncoder().encode(item), (try? data.write(to: folder.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000)).plist"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { store.alert = AppAlert(title: "Paperless", message: "Het bestand kon niet worden bewaard op je iPhone."); return }
+        Toast.shared.show("Naar Paperless: \(pdf.title)", "arrow.up.doc")
+        Task { await flush(services, store) }
+    }
+    func flush(_ services: ServicesStore, _ store: ServerStore) async {
+        guard !isBusy else { return }
+        let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }
+        guard !files.isEmpty else { return }
+        isBusy = true
+        // Ga je meteen terug naar de andere app, dan krijgt het versturen nog even tijd.
+        let time = UIApplication.shared.beginBackgroundTask()
+        defer { isBusy = false; UIApplication.shared.endBackgroundTask(time) }
+        if store.containers.isEmpty { await store.loadContainers() }
+        guard let client = services.paperless(store) else { Toast.shared.show("Paperless is niet bereikbaar. Ik probeer het later weer.", "clock"); return }
+        for file in files {
+            guard let data = try? Data(contentsOf: file), let item = try? PropertyListDecoder().decode(Item.self, from: data) else { try? FileManager.default.removeItem(at: file); continue }
+            do {
+                let job = try await client.upload(item.data, filename: item.filename, title: item.title, mime: "application/pdf")
+                try? FileManager.default.removeItem(at: file)
+                if case .refused(let why) = try? await client.result(of: job, patience: 60) { store.alert = AppAlert(title: item.title, message: why) } else { Toast.shared.show("\(item.title) staat in Paperless", "checkmark.circle.fill") }
+            } catch ServiceError.http(_, let code, let why) where (400..<500).contains(code) && code != 408 {
+                try? FileManager.default.removeItem(at: file)
+                store.alert = AppAlert(title: item.title, message: why ?? "Paperless neemt dit bestand niet aan.")
+            } catch { Toast.shared.show("Nog niet verstuurd. Ik probeer het later weer.", "clock"); return }
+        }
+    }
+}
+/// Een korte melding die vanzelf weer weggaat.
+@MainActor @Observable
+final class Toast {
+    static let shared = Toast()
+    private(set) var text: String?
+    private(set) var icon = "checkmark.circle.fill"
+    @ObservationIgnored private var hide: Task<Void, Never>?
+    func show(_ new: String, _ symbol: String) {
+        withAnimation(.snappy) { text = new; icon = symbol }
+        UIAccessibility.post(notification: .announcement, argument: new)
+        hide?.cancel(); hide = Task { try? await Task.sleep(for: .seconds(3.5)); if !Task.isCancelled { withAnimation(.snappy) { text = nil } } }
+    }
+}
+struct ToastView: View {
     var body: some View {
-        if services.secrets[.paperless] == nil {
-            ConnectPrompt(service: .paperless, text: "Daarna kun je deze pdf versturen.")
-        } else {
-            SendDocumentView(draft: Draft(data: pdf.data, filename: pdf.filename, mime: "application/pdf", pages: nil, title: pdf.title)) { _, _ in onDone() }
-                .navigationBarBackButtonHidden()
+        if let text = Toast.shared.text {
+            Label(text, systemImage: Toast.shared.icon).font(.system(size: 15, weight: .semibold)).lineLimit(2).padding(.horizontal, 18).padding(.vertical, 13)
+                .background(.regularMaterial, in: Capsule()).overlay { Capsule().strokeBorder(Theme.line) }.shadow(color: .black.opacity(0.2), radius: 12, y: 4)
+                .padding(.horizontal, 20).padding(.top, 8).frame(maxHeight: .infinity, alignment: .top).transition(.move(edge: .top).combined(with: .opacity)).allowsHitTesting(false)
         }
     }
 }

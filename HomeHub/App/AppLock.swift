@@ -37,6 +37,9 @@ final class AppLock {
         return await authenticate(reason)
     }
 
+    /// Altijd Face ID of de toegangscode, ook als de extra controle uit staat. Voor wie de voordeur mag openen.
+    func verify(_ reason: String) async -> Bool { await authenticate(reason) }
+
     private func authenticate(_ reason: String) async -> Bool {
         isAsking = true
         defer { isAsking = false }

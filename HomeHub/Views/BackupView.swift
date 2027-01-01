@@ -33,6 +33,7 @@ struct BackupView: View {
     @State private var failure: String?
     @State private var confirmOff = false
     @State private var shared: Shared?
+    private var drive: Date? { UserDefaults.standard.object(forKey: SettingsBackup.driveKey) as? Date }
     private struct Shared: Identifiable { let url: URL; var id: URL { url } }
     private var hasArrived: Bool { Int(store.extra?.kopie ?? 0) >= backup.sent && backup.sent > 0 }
 
@@ -57,6 +58,9 @@ struct BackupView: View {
                 } footer: {
                     Text("Verander je iets, dan werkt de app de kopie bij zodra je hem sluit. De server haalt hem binnen twee minuten op en stuurt hem versleuteld door naar Google Drive. De laatste twintig versies blijven bewaard.")
                 }
+                Section {
+                    NavigationLink { DriveHelpView() } label: { RowLabel("Automatisch in iCloud Drive", systemImage: "icloud", value: drive.map { Format.day($0) } ?? "Uit") }
+                } footer: { Text(drive.map { Date().timeIntervalSince($0) > 7 * 86400 ? "Al een week geen kopie naar iCloud Drive. Kijk in Opdrachten of de automatisering nog aanstaat." : "Laatst meegegeven op \($0.dayAndClock.lowercased())." } ?? "Eén keer instellen, daarna gaat het vanzelf. Ook je wachtwoorden en sleutels gaan mee, versleuteld.") }
                 Section {
                     Button("Bewaar een los bestand", systemImage: "square.and.arrow.up") { run { shared = Shared(url: try await backup.export()) } }.disabled(isWorking)
                 } footer: { Text("Kies daarna bijvoorbeeld \"Bewaar in Bestanden\". Het heeft hetzelfde wachtwoord.") }
@@ -92,4 +96,36 @@ struct BackupView: View {
     }
     /// Wacht tot de server meldt dat de kopie binnen is.
     private func follow() async { for _ in 0..<20 { if hasArrived { return }; try? await Task.sleep(for: .seconds(10)); await store.loadExtra() } }
+}
+
+/// Opdrachten mag wel in iCloud Drive schrijven, een zelf geïnstalleerde app niet. Daarom gaat het via een automatisering.
+struct DriveHelpView: View {
+    @Environment(\.openURL) private var openURL
+    private let steps = ["Open Opdrachten en tik onderaan op Automatisering. Tik op het plusje.", "Kies App. Kies HomeHub en vink Is gesloten aan. Zet hem op Voer direct uit, en tik op Volgende.", "Kies Nieuwe lege automatisering. Zoek de actie Maak reservekopie van HomeHub en voeg hem toe.", "Zoek daaronder de actie Bewaar bestand en voeg hem toe.", "Klap Bewaar bestand open. Zet Vraag waar te bewaren uit, kies een map in iCloud Drive en zet Overschrijf als bestand bestaat aan.", "Tik op Gereed. Sluit HomeHub een keer en kijk in Bestanden of het bestand er staat."]
+    var body: some View {
+        List {
+            Section { ForEach(Array(steps.enumerated()), id: \.offset) { i, s in HStack(alignment: .top, spacing: 13) { Text("\(i + 1)").font(.headline).foregroundStyle(.white).frame(width: 30, height: 30).background(Theme.accent, in: Circle()); Text(s) } }; Button("Open Opdrachten", systemImage: "arrow.up.forward.app") { openURL(URL(string: "shortcuts://")!) } } header: { Text("Eén keer instellen") } footer: { Text("Elke keer dat je HomeHub sluit, staat de nieuwste kopie in iCloud Drive. Een knop kan in Opdrachten net iets anders heten.") }
+            Section("Nieuwe iPhone?") { Text("Installeer HomeHub, kies op het eerste scherm Ik heb een reservekopie en pak het bestand uit iCloud Drive. Met je wachtwoord staat alles terug: adressen, sleutels, wachtwoorden en indeling. Alleen Tailscale log je opnieuw in."); Text("De app zelf zit niet in iCloud, want hij komt niet uit de App Store. Bewaar dus ook het installatiebestand.").foregroundStyle(Theme.muted) }
+        }
+        .pageTitle("Kopie in iCloud Drive").navigationBarTitleDisplayMode(.inline)
+    }
+}
+/// Op een nieuwe iPhone: bestand kiezen, wachtwoord invullen, klaar.
+struct RestoreView: View {
+    @Environment(SettingsBackup.self) private var backup
+    @State private var file: URL?
+    @State private var password = ""
+    @State private var picks = false
+    @State private var error: String?
+    @State private var isBusy = false
+    var body: some View {
+        Form {
+            Section { Button { picks = true } label: { HStack { Label(file == nil ? "Kies het bestand" : "Bestand gekozen", systemImage: file == nil ? "icloud.and.arrow.down" : "checkmark.circle.fill"); Spacer() } } } header: { Text("Stap 1") } footer: { Text("Het heet HomeHub reservekopie en staat in iCloud Drive, in de map die je koos.") }
+            Section { SecureField("Wachtwoord van de reservekopie", text: $password); Button { run() } label: { HStack { Text("Zet alles terug").fontWeight(.semibold); Spacer(); if isBusy { ProgressView() } } }.disabled(file == nil || password.isEmpty || isBusy) } header: { Text("Stap 2") } footer: { Text("Dit is het wachtwoord dat je zelf koos bij de reservekopie. Zonder dit wachtwoord kan niemand het bestand openen.") }
+            if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+        }
+        .pageTitle("Reservekopie terugzetten").navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $picks) { FilePicker(types: [.data, .item]) { file = $0.first; error = nil }.ignoresSafeArea() }
+    }
+    private func run() { guard let file else { return }; isBusy = true; error = nil; Task { defer { isBusy = false }; do { try await backup.restore(file: file, password: password) } catch { self.error = error.localizedDescription } } }
 }
