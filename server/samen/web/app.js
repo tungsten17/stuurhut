@@ -339,7 +339,7 @@ function sleepbaar(bord, s, leg) {
     sleept = true
     const toon = () => cel.forEach((c, k) => { const er = zeevakken(nu_).includes(k); c.className = er ? goed ? 'schip keus' : 'schip fout' : bezet.has(k) ? 'schip' : '' })
     const beweeg = f => { const [x, y] = vak(f), n = { ...b, x: Math.min(Math.max(x - dx, 0), b.v ? 9 : 10 - b.n), y: Math.min(Math.max(y - dy, 0), b.v ? 10 - b.n : 9) }; if (n.x === nu_.x && n.y === nu_.y) return; if (!bewoog) { bewoog = true; boot = i; try { bord.setPointerCapture(e.pointerId) } catch { /* muis */ } } nu_ = n; goed = zeevakken(n).every(c => !bezet.has(c)); toon() }
-    const los = () => { removeEventListener('pointermove', beweeg); removeEventListener('pointerup', los); removeEventListener('pointercancel', los); sleept = false; if (!bewoog) return; losgelaten = Date.now(); if (goed && (nu_.x !== b.x || nu_.y !== b.y)) { Object.assign(s.boten[i], nu_); leg(i, nu_.x, nu_.y, b.v) } else { if (!goed) meld('Daar ligt al een boot.'); teken() } }
+    const los = () => { removeEventListener('pointermove', beweeg); removeEventListener('pointerup', los); removeEventListener('pointercancel', los); sleept = false; if (!bewoog) { if (uitgesteld) setTimeout(na_, 50); return } uitgesteld = false; losgelaten = Date.now(); if (goed && (nu_.x !== b.x || nu_.y !== b.y)) { Object.assign(s.boten[i], nu_); leg(i, nu_.x, nu_.y, b.v) } else { if (!goed) meld('Daar ligt al een boot.'); teken() } }
     addEventListener('pointermove', beweeg); addEventListener('pointerup', los); addEventListener('pointercancel', los)
   })
   return bord
@@ -398,7 +398,7 @@ function woordkaart() {
   return h('section.kaart.woordduel', {}, h('h2', {}, 'Woordduel', s.uit ? stopKnop('woordduel', true) : stopKnop('woordduel')),
     s.uit ? [winst(s.uit, 'Gelijk. Even slim.'), h('p', { style: { textAlign: 'center', marginBottom: '10px' } }, `Het woord was ${s.woord}.`)] : h('p.stil', { style: { marginBottom: '10px' } }, s.klaar ? `Het was ${s.woord}. ${naam(o)} is nog bezig, dus mond dicht.` : s.hunklaar ? `${naam(o)} is al klaar. Geen druk.` : 'Wie heeft de minste beurten nodig?'),
     h('div.duel', {}, h('div', {}, rijen(s.mijn, s.klaar ? '' : tikt), h('small', {}, 'Jij')), h('div.tegen', {}, rijen(s.hun, ''), h('small', {}, naam(o)))),
-    !s.klaar && !s.uit && h('div.toetsen', {}, ['qwertyuiop', 'asdfghjkl'].map(r => h('div', {}, [...r].map(toets))), h('div', {}, toets('klaar'), [...'zxcvbnm'].map(toets), toets('weg'))), s.uit && h('div.knoppen', {}, h('button.knop', { onclick: begin }, 'Nog een woord')), telling(d.woordstand))
+    !s.klaar && !s.uit && h('div.toetsen', {}, ['qwertyuiop', 'asdfghjkl'].map(r => h('div', {}, [...r].map(toets))), h('div', {}, toets('klaar'), [...'zxcvbnm'].map(toets), toets('weg'))), s.uit && h('div.knoppen', {}, h('button.knop', { disabled: s.verder || null, onclick: () => doe('woordduel', { wat: 'nieuw' }) }, s.verder ? `Wachten op ${naam(o)}…` : 'Volgend woord')), s.uit && s.hunverder && !s.verder && h('p.stil', { style: { textAlign: 'center' } }, `${naam(o)} is klaar voor het volgende woord.`), telling(d.woordstand))
 }
 
 let quizTikker
@@ -485,12 +485,12 @@ function spelen() {
   const loopt = spel && !spel.geen, y = d.yahtzee, s = d.schets, g = d.galg
   const beurt = { moord: loopt, yahtzee: y && y.beurt === d.wie, schets: s && (s.fase === 'woord' ? s.tekenaar === d.wie : s.fase === 'bezig'), dertig: d.dertig && ((d.dertig.fase === 'klaar' && d.dertig.uitlegger === d.wie) || (d.dertig.fase === 'bezig' && d.dertig.uitlegger === d.wie) || (d.dertig.fase === 'tel' && (d.dertig.uitlegger === d.wie) !== d.dertig.duo)), galg: g && !g.uit && g.van && g.van !== d.wie }
   const k = d.kent, z = d.zee, o = d.woord, q = d.quiz, wacht = soort => q?.soort === soort && ((q.fase === 'vraag' && q.mijn === null) || q.fase === 'uitslag')
-  Object.assign(beurt, { kent: k && (k.fase === 'uitslag' || (k.fase === 'kies' && k.mijn === null)), zee: z && (z.beurt === d.wie || (z.fase === 'zetten' && !z.klaar[d.wie])), woord: o && !o.uit && !o.klaar, film: wacht('film'), muziek: wacht('muziek') || (q?.soort === 'muziek' && q.fase === 'wacht') })
+  Object.assign(beurt, { kent: k && (k.fase === 'uitslag' || (k.fase === 'kies' && k.mijn === null)), zee: z && (z.beurt === d.wie || (z.fase === 'zetten' && !z.klaar[d.wie])), woord: o && (o.uit ? !o.verder : !o.klaar), film: wacht('film'), muziek: wacht('muziek') || (q?.soort === 'muziek' && q.fase === 'wacht') })
   if (!spellen.some(x => x[0] === spelkeus)) return [h('div.speltegels', {}, spellen.map(([id, i, n, t]) => h('button', { onclick: () => { spelkeus = id; teken(); scrollTo(0, 0); if (id === 'moord') haalSpel() } }, h('span', { 'aria-hidden': 'true' }, i), h('b', {}, n), h('small', { class: beurt[id] ? 'bijna' : '' }, beurt[id] ? 'Jij bent aan zet' : t))))]
-  const wacht_ = { yahtzee: y && !y.uit, zee: z && !z.uit, kent: k && k.fase !== 'einde', woord: o && !o.uit, galg: g && !g.uit && !!g.van, schets: s && s.fase !== 'einde', dertig: d.dertig && d.dertig.fase !== 'einde' && d.dertig.duo }[spelkeus], ben = !!beurt[spelkeus]
+  const wacht_ = { yahtzee: y && !y.uit, zee: z && !z.uit, kent: k && k.fase !== 'einde', woord: !!o, galg: g && !g.uit && !!g.van, schets: s && s.fase !== 'einde', dertig: d.dertig && d.dertig.fase !== 'einde' && d.dertig.duo }[spelkeus], ben = !!beurt[spelkeus]
   spelgeluid(wacht_ && ben)
-  const wie_ = tablet ? '' : naam(ander_()), beurtbalk = wacht_ && !tablet ? h('div', { class: `beurtbalk${ben ? ' jij' : ''}`, role: 'status' }, ben ? spelkeus === 'zee' && z.fase === 'zetten' ? '👉 Leg je boten neer' : '👉 Jij bent aan de beurt' : spelkeus === 'zee' && z.fase === 'zetten' ? `⏳ ${wie_} legt nog boten neer` : spelkeus === 'dertig' && d.dertig.fase === 'bezig' ? '🗣️ Raden maar!' : `⏳ ${wie_} is aan de beurt`) : null
-  return [h('button.terug', { onclick: () => { spelkeus = ''; teken(); scrollTo(0, 0) } }, '‹ Alle spellen', Object.entries(beurt).some(([id, x]) => x && id !== spelkeus) && h('i', { 'aria-label': 'Er wacht nog een spel op je' })), beurtbalk,
+  const wie_ = tablet ? '' : naam(ander_()), beurtbalk = wacht_ && !tablet ? h('div', { class: `beurtbalk${ben ? ' jij' : ''}`, role: 'status' }, ben ? spelkeus === 'zee' && z.fase === 'zetten' ? '👉 Leg je boten neer' : spelkeus === 'schets' && s.fase === 'bezig' ? s.tekenaar === d.wie ? '✏️ Teken maar' : '👀 Wat wordt het?' : '👉 Jij bent aan de beurt' : spelkeus === 'zee' && z.fase === 'zetten' ? `⏳ ${wie_} legt nog boten neer` : spelkeus === 'dertig' && d.dertig.fase === 'bezig' ? '🗣️ Raden maar!' : `⏳ ${wie_} is aan de beurt`) : null
+  return [h('div.spelkop', {}, h('button.terug', { onclick: () => { spelkeus = ''; teken(); scrollTo(0, 0) } }, beurtbalk ? '‹' : '‹ Alle spellen', beurtbalk && h('span.verstopt', {}, 'Alle spellen'), Object.entries(beurt).some(([id, x]) => x && id !== spelkeus) && h('i', { 'aria-label': 'Er wacht nog een spel op je' })), beurtbalk),
     { yahtzee: yahtzeekaart, schets: schetskaart, dertig: dertigkaart, galg: galgkaart, moord: spelkaart, rad: radkaart, kent: kentkaart, zee: zeekaart, woord: woordkaart, film: () => quizkaart('film'), muziek: () => quizkaart('muziek') }[spelkeus]()]
 }
 
@@ -513,7 +513,7 @@ function yahtzeekaart() {
   const beurtnu = `${y.op}-${y.beurt}-${y.worp}-${Object.keys(y.blad.m).length + Object.keys(y.blad.a).length}`
   if (houd.beurt !== beurtnu) houd = { beurt: beurtnu, vast: [...y.vast] }
   const vast = mijn ? houd.vast : y.vast, kies_ = i => { houd.vast = houd.vast.map((v, j) => j === i ? !v : v); teken(); doe('yahtzee', { wat: 'vast', worp: y.worp, alle: houd.vast }) }
-  return h('section.kaart.yahtzee', {}, h('h2', {}, 'Yahtzee', h('button.knop.klein.licht', { onclick: () => (y.uit || !laatst || confirm('Dit spel stoppen en opnieuw beginnen?')) && begin(true) }, 'Nieuw')),
+  return h('section.kaart.yahtzee', {}, h('h2', {}, 'Yahtzee', h('span', { style: { display: 'flex', gap: '8px' } }, h('button.knop.klein.licht', { onclick: () => (y.uit || !laatst || confirm('Dit spel stoppen en opnieuw beginnen?')) && begin(true) }, 'Nieuw'), stopKnop('yahtzee', !!y.uit))),
     h('p', { style: { fontWeight: 650 }, 'aria-live': 'polite' }, kop), melding,
     h('table', {}, h('thead', {}, h('tr', {}, h('td'), ['m', 'a'].map(w => h('th', { scope: 'col', class: y.beurt === w ? 'beurt' : '' }, naam(w))))), h('tbody', {}, VAK.slice(0, 6).map(vakrij), som('Bonus vanaf 63', x => x.bonus ? '35' : `${x.boven}/63`, 'sub'), VAK.slice(6).map(vakrij), t.m.extra || t.a.extra ? som('Extra yahtzees', x => x.extra, 'sub') : null, som('Totaal', x => x.alles, 'som'))), tussen,
     !y.uit && h('div.worp', {}, h('div.stenen', { class: `stenen${rolt ? ' rolt' : ''}` }, y.stenen.map((n, i) => steen(n, { disabled: !mijn || !tel_ || y.klaarMetGooien || null, 'aria-pressed': String(vast[i]), 'aria-label': n ? `${n}${vast[i] ? ', blijft liggen' : ''}` : 'Nog niet gegooid', onclick: () => kies_(i) }))),
@@ -533,24 +533,45 @@ function hertrek() { if (!doek) return; const c = doek.getContext('2d'); c.fillS
 function schetsBij(e) {
   if (!d?.schets || d.schets.tekenaar === d.wie) return
   if (e.nr !== blad_.nr) blad_ = { nr: e.nr, lijnen: [] }
-  if (e.wat) { if (e.wat === 'wis') blad_.lijnen = []; else blad_.lijnen.pop(); return hertrek() }
+  if (e.wat) { blad_.lijnen.length = Math.min(blad_.lijnen.length, e.n ?? 0); return hertrek() }
   if (e.i > blad_.lijnen.length) return haalSchets()
-  const l = blad_.lijnen[e.i] ||= { k: e.k, d: e.d, p: [] }, van = l.p.length; l.p.push(...e.p); trek(l, van)
+  const l = blad_.lijnen[e.i] ||= { k: e.k, d: e.d, p: [] }, van = l.p.length; if (e.vanaf !== undefined && e.vanaf !== van) return haalSchets(); l.p.push(...e.p); trek(l, van)
 }
 async function haalSchets() { try { const r = await vraag('/api/schets'); if (r.nr === d.schets?.nr && d.schets.tekenaar !== d.wie || !blad_.lijnen.length) { blad_ = { nr: r.nr, lijnen: r.lijnen }; hertrek() } } catch { /* zo weer */ } }
-let uitgaand = Promise.resolve()
-const stuurLijn = x => { uitgaand = uitgaand.then(() => vraag('/api/schets', x)).catch(() => null) }
+// Versturen: steeds één bericht tegelijk, met alles erin wat intussen getekend is. Zo loopt de ander nooit verder achter dan één heen en weer.
+let uitrij = [], pompt = false
+async function pomp() {
+  if (pompt) return; pompt = true
+  let mis = 0
+  try {
+    while (uitrij.length) {
+      const x = uitrij[0]; let bericht = x
+      if (x.lijn) { const p = x.lijn.p.slice(x.gestuurd, x.gestuurd + 390); if (!p.length) { if (x.lijn.af) { uitrij.shift(); continue } break } bericht = { nr: x.nr, i: x.i, k: x.lijn.k, d: x.lijn.d, vanaf: x.gestuurd, p } }
+      try { await vraag('/api/schets', bericht); mis = 0; if (x.lijn) x.gestuurd += bericht.p.length; else uitrij.shift() } catch (e) { if (++mis > 6 || d?.schets?.nr !== x.nr || d.schets.fase !== 'bezig') { uitrij = []; break } await new Promise(k => setTimeout(k, 150 * mis)) }
+    }
+  } finally { pompt = false }
+}
+const stuurLijn = x => { uitrij.push(x); pomp() }
+let uitgesteld = false
+const na_ = () => { sleept = false; if (uitgesteld) { uitgesteld = false; teken() } }
 function tekendoek(s) {
-  const c = doek = h('canvas.doek', { width: 800, height: 800, role: 'img', 'aria-label': 'Tekening' })
+  // Zolang het dezelfde ronde is, blijft het dezelfde vel. Een nieuw vel midden in een streep gaf losse lijnen.
+  const wie = `${s.nr}|${s.fase === 'bezig'}|${s.tekenaar === d.wie}`; if (doek?.dataset.wie === wie) return doek
+  const c = doek = h('canvas.doek', { width: 800, height: 800, role: 'img', 'aria-label': 'Tekening' }); c.dataset.wie = wie
   if (blad_.nr !== s.nr) { blad_ = { nr: s.nr, lijnen: [] }; if (s.fase !== 'woord') haalSchets() }
   requestAnimationFrame(hertrek)
   if (s.tekenaar !== d.wie || s.fase !== 'bezig') return c
-  let lijn = null, i = 0, gestuurd = 0, klok
-  const punt = e => { const r = c.getBoundingClientRect(); return [Math.round(Math.min(Math.max((e.clientX - r.left) / r.width * 1000, 0), 1000)), Math.round(Math.min(Math.max((e.clientY - r.top) / r.height * 1000, 0), 1000))] }
-  const stuur = () => { while (lijn && lijn.p.length > gestuurd) { const p = lijn.p.slice(gestuurd, gestuurd + 300); gestuurd += p.length; stuurLijn({ nr: s.nr, i, k: lijn.k, d: lijn.d, p }) } }
-  c.addEventListener('pointerdown', e => { if (lijn) return; e.preventDefault(); try { c.setPointerCapture(e.pointerId) } catch { /* muis */ } sleept = true; lijn = { k: pen.k, d: pen.k === 7 ? 2 : pen.d, p: punt(e) }; i = blad_.lijnen.length; gestuurd = 0; blad_.lijnen.push(lijn); trek(lijn); klok = setInterval(stuur, 90) })
-  c.addEventListener('pointermove', e => { if (!lijn) return; e.preventDefault(); for (const x of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) { const p = punt(x), l = lijn.p; if (Math.hypot(p[0] - l.at(-2), p[1] - l.at(-1)) < 4) continue; const van = l.length; l.push(...p); trek(lijn, van) } })
-  const los = () => { if (!lijn) return; clearInterval(klok); stuur(); lijn = null; sleept = false; ververs() }
+  let lijn = null
+  const punt = e => { const r = c.getBoundingClientRect(); if (!c.isConnected || r.width < 20) return null; return [Math.round(Math.min(Math.max((e.clientX - r.left) / r.width * 1000, 0), 1000)), Math.round(Math.min(Math.max((e.clientY - r.top) / r.height * 1000, 0), 1000))] }
+  c.addEventListener('pointerdown', e => { if (lijn) return; e.preventDefault(); try { c.setPointerCapture(e.pointerId) } catch { /* muis */ } const p = punt(e); if (!p) return; sleept = true; lijn = { k: pen.k, d: pen.k === 7 ? 2 : pen.d, p }; const i = blad_.lijnen.length; blad_.lijnen.push(lijn); trek(lijn); stuurLijn({ nr: s.nr, i, lijn, gestuurd: 0 }) })
+  c.addEventListener('pointermove', e => { if (!lijn) return; e.preventDefault(); const doel = punt(e); if (!doel) return; const a = [lijn.p.at(-2), lijn.p.at(-1)], marge = 60
+    for (const x of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) {
+      // Sommige iPhones geven bij de tussenpunten een verkeerde plek. Wat niet tussen hier en daar ligt, telt niet.
+      const p = punt(x), l = lijn.p; if (!p || [0, 1].some(n => p[n] < Math.min(a[n], doel[n]) - marge || p[n] > Math.max(a[n], doel[n]) + marge)) continue
+      if (Math.hypot(p[0] - l.at(-2), p[1] - l.at(-1)) < 4) continue; const van = l.length; l.push(...p); trek(lijn, van)
+    }
+    pomp() })
+  const los = () => { if (!lijn) return; lijn.af = true; lijn = null; pomp(); na_() }
   c.addEventListener('pointerup', los); c.addEventListener('pointercancel', los); c.addEventListener('touchmove', e => e.preventDefault(), { passive: false })
   return c
 }
@@ -559,13 +580,13 @@ function schetskaart() {
   const s = d.schets, zet = (wat, eig = {}) => doe('schets', { wat, ...eig }), st = s?.stand || {}, tussen = st.m || st.a ? h('p.stil', { style: { marginTop: '10px' } }, `Spellen gewonnen: ${naam('m')} ${st.m || 0}, ${naam('a')} ${st.a || 0}.`) : null
   if (!s) return kaart('Teken en raad', h('p', {}, 'Jij krijgt een woord en tekent het. De ander ziet de tekening ontstaan en raadt wat het is. Zes rondes, om de beurt.'), h('p.stil', { style: { marginTop: '8px' } }, 'Snel geraden is 3 punten, daarna 2 en dan 1. De tekenaar krijgt er 2 als het wordt geraden.'), h('div.knoppen', {}, h('button.knop', { onclick: () => zet('nieuw') }, 'Ik begin met tekenen')), tussen)
   const ik = s.tekenaar === d.wie, kopje = h('div.schetskop', {}, h('span', {}, `Ronde ${s.ronde} van ${s.rondes}`), h('b', {}, `${naam('m')} ${s.punten.m} - ${s.punten.a} ${naam('a')}`)), stop = h('button.knop.klein.licht', { onclick: () => confirm('Het spel stoppen? De punten van dit spel zijn dan weg.') && zet('stop') }, 'Stop')
-  const schil = (...k) => h('section.kaart.schets', {}, h('h2', {}, 'Teken en raad', s.fase !== 'einde' && stop), kopje, ...k)
+  const schil = (...k) => s.fase === 'bezig' ? h('section.kaart.schets.bezig', {}, h('div.schetskop', {}, h('span', {}, `Ronde ${s.ronde}/${s.rondes}`), h('b', {}, `${naam('m')} ${s.punten.m} - ${s.punten.a} ${naam('a')}`), stop), ...k) : h('section.kaart.schets', {}, h('h2', {}, 'Teken en raad', s.fase !== 'einde' && stop), kopje, ...k)
   if (s.fase === 'woord') return schil(ik ? [h('p.stil', { style: { textAlign: 'center' } }, `Teken dit. Niet laten zien aan ${naam(s.rader)}!`), h('p.tekenwoord', {}, s.woord), h('div.knoppen', {}, h('button.knop', { onclick: () => zet('begin') }, 'Begin, de tijd loopt'), !s.gewisseld && h('button.knop.licht', { onclick: () => zet('ander') }, 'Ander woord'))] : h('p', { style: { margin: '14px 0' } }, `${naam(s.tekenaar)} kijkt naar het woord en denkt na. Of doet alsof.`))
   if (s.fase === 'bezig') {
     const eind = Date.now() + s.over, klok = h('span.klok', { role: 'timer' }), streep = h('i'), loop = () => { const r = Math.max(eind - Date.now(), 0); klok.textContent = `${Math.ceil(r / 1000)}`; streep.style.width = `${r / s.tijd * 100}%`; klok.classList.toggle('haast', r < 15000); if (!r) { clearInterval(schetsTikker); if (!sleept) document.activeElement?.blur(); sleept = false; setTimeout(async () => { try { d = await vraag('/api/alles'); teken() } catch { /* zo weer */ } }, 300) } }; loop(); schetsTikker = setInterval(loop, 250)
     const boven = h('div.tijd', {}, h('div.balkje', {}, streep), klok)
     if (ik) return schil(h('p.tekenwoord.klein_', {}, s.woord), boven, tekendoek(s), h('div.kleuren', { role: 'group', 'aria-label': 'Kleur' }, KLEUR.map((k, i) => h('button', { 'aria-label': KLEURNAAM[i], 'aria-pressed': String(pen.k === i), style: { background: k }, onclick: e => { pen.k = i; for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)) } }, i === 7 ? '🧽' : ''))),
-      h('div.knoppen', {}, h('button.knop.licht', { onclick: e => { pen.d = (pen.d + 1) % 3; e.currentTarget.textContent = `Lijn: ${['dun', 'dik', 'heel dik'][pen.d]}` } }, `Lijn: ${['dun', 'dik', 'heel dik'][pen.d]}`), h('button.knop.licht', { onclick: () => { if (!blad_.lijnen.length) return; blad_.lijnen.pop(); hertrek(); stuurLijn({ nr: s.nr, wat: 'terug' }) } }, 'Terug'), h('button.knop.licht', { onclick: () => { blad_.lijnen = []; hertrek(); stuurLijn({ nr: s.nr, wat: 'wis' }) } }, 'Wis')), gokjes(s))
+      h('div.knoppen', {}, h('button.knop.licht', { onclick: e => { pen.d = (pen.d + 1) % 3; e.currentTarget.textContent = ['Dun', 'Dik', 'Heel dik'][pen.d] } }, ['Dun', 'Dik', 'Heel dik'][pen.d]), h('button.knop.licht', { onclick: () => { if (!blad_.lijnen.length) return; blad_.lijnen.pop(); hertrek(); stuurLijn({ nr: s.nr, wat: 'terug', n: blad_.lijnen.length }) } }, 'Terug'), h('button.knop.licht', { onclick: () => { blad_.lijnen = []; hertrek(); stuurLijn({ nr: s.nr, wat: 'wis', n: 0 }) } }, 'Wis')), gokjes(s))
     const i = h('input', { type: 'text', maxlength: '40', placeholder: 'Wat is het?', 'aria-label': 'Wat is het?', autocomplete: 'off', autocapitalize: 'none', enterkeyhint: 'send', oninput: () => { gokTekst = i.value } }); i.value = gokTekst
     return schil(boven, tekendoek(s), h('p.streepjes', { 'aria-label': `${s.letters.replace(/ /g, '').length} letters` }, [...s.letters].map(c => h('i', { class: c === ' ' ? 'leeg' : '' }))), h('form.erbij', { 'data-blijf': '1', onsubmit: async e => { e.preventDefault(); const t = i.value.trim(); if (!t) return; gokTekst = ''; await zet('gok', { tekst: t, nr: s.nr + '-' + s.gokken.length }); if (d.schets?.fase === 'bezig') document.querySelector('.schets input')?.focus() } }, i, h('button.knop', { type: 'submit' }, 'Raad')), gokjes(s))
   }
@@ -723,9 +744,12 @@ document.addEventListener('visibilitychange', houdAan); addEventListener('pointe
 function teken() {
   houdAan()
   if (!d) return
+  // Midden in een streep of met een boot aan je vinger blijft het scherm zoals het is.
+  if (sleept && plek === 'spelen') { uitgesteld = true; return }
+  const inspel = !tablet && plek === 'spelen'; document.body.classList.toggle('zonderkop', inspel); document.body.classList.toggle('inspel', inspel && !!spelkeus)
   const y = scrollY, n = d.klusjes.filter(k => k.nu).length
   const inhoud = tablet ? (d.koken ? [kookkaart()] : muur()) : { vandaag, huis, films, eten, uitjes, spelen: spelen }[plek]()
-  app.replaceChildren(!tablet ? h('header.top', {}, h('div', { style: { maxWidth: '588px', margin: '0 auto' } }, h('h1', {}, d.titel), h('p', {}, groet()))) : '', h('main', {}, inhoud), tablet ? '' : h('nav.onder', { 'aria-label': 'Menu' }, tabs.map(([k, i, t]) => h('button', { 'aria-current': plek === k ? 'page' : null, onclick: () => { plek = k; onthoud('plek', k); teken(); scrollTo(0, 0); if (k === 'spelen') haalSpel(); if (k === 'eten') opEten() } }, h('span', { 'aria-hidden': 'true' }, i), t, k === 'vandaag' && n > 0 && h('i.stip', { style: { fontStyle: 'normal' }, 'aria-label': `${n} klusjes` }, n)))))
+  app.replaceChildren(!tablet && !inspel ? h('header.top', {}, h('div', { style: { maxWidth: '588px', margin: '0 auto' } }, h('h1', {}, d.titel), h('p', {}, groet()))) : '', h('main', {}, inhoud), tablet || (inspel && spelkeus) ? '' : h('nav.onder', { 'aria-label': 'Menu' }, tabs.map(([k, i, t]) => h('button', { 'aria-current': plek === k ? 'page' : null, onclick: () => { plek = k; onthoud('plek', k); teken(); scrollTo(0, 0); if (k === 'spelen') haalSpel(); if (k === 'eten') opEten() } }, h('span', { 'aria-hidden': 'true' }, i), t, k === 'vandaag' && n > 0 && h('i.stip', { style: { fontStyle: 'normal' }, 'aria-label': `${n} klusjes` }, n)))))
   passend()
   scrollTo(0, y)
 }
@@ -822,7 +846,7 @@ if (navigator.standalone || matchMedia('(display-mode: standalone)').matches || 
   const wiel = h('div.trek', { 'aria-hidden': 'true' }, h('i')); document.body.append(wiel)
   let y0 = null, x0 = 0, ver = 0, laadt = false
   const zet = (n, los) => { wiel.style.transition = los ? 'transform .25s, opacity .25s' : 'none'; wiel.style.transform = `translate(-50%, ${n}px)`; wiel.style.opacity = Math.min(n / 50, 1); wiel.firstChild.style.transform = laadt ? '' : `rotate(${n * 3}deg)` }
-  addEventListener('touchstart', e => { y0 = !laadt && scrollY <= 0 && laag.hidden && e.touches.length === 1 && e.target.type !== 'range' ? e.touches[0].clientY : null; x0 = e.touches[0].clientX; ver = 0 }, { passive: true })
+  addEventListener('touchstart', e => { y0 = !laadt && !(plek === 'spelen' && spelkeus) && scrollY <= 0 && laag.hidden && e.touches.length === 1 && e.target.type !== 'range' ? e.touches[0].clientY : null; x0 = e.touches[0].clientX; ver = 0 }, { passive: true })
   addEventListener('touchmove', e => {
     if (y0 === null) return
     const dy = e.touches[0].clientY - y0, dx = Math.abs(e.touches[0].clientX - x0)

@@ -340,7 +340,7 @@ serve(13378, (q, path, query, body, json, r) => {
   await doe({ actie: 'kat', wat: 'bewaar', naam: 'Mies', chip: '528140000123456', geboren: '2019-05-03', ras: 'Huiskat', verzekeraar: 'Ohra', polis: '1234567' });
   { const k = s.toets.stand().katten[0]; await doe({ actie: 'kat', id: k.id, wat: 'gewicht', kilo: '4,5', op: d(-50) }); await doe({ actie: 'kat', id: k.id, wat: 'gewicht', kilo: '4,3' }); await doe({ actie: 'kat', id: k.id, wat: 'zorg', naam: 'Ontwormen', laatst: d(-80), maanden: 3 }); }
   await doe({ actie: 'dierenarts', naam: 'Dierenkliniek Voorbeeld', telefoon: '030 123 4567', tijden: 'Ma t/m vr 9.00 tot 18.00' });
-  s.toets.stand().deur = { telefoons: [{ id: 'x', nr: 'n1', code: '4821', van: 'a', goed: false, op: Date.now() }], geopend: [{ op: Date.now() - 36e5, van: 'a' }] };
+  s.toets.stand().deur = { telefoons: [{ id: 'x', nr: 'n1', code: '4821', van: 'a', goed: false, op: Date.now() }], geopend: [{ op: Date.now() - 36e5, w: 'a' }] };
   s.bericht('picnic {"n":3,"totaal":9,"items":["Halfvolle melk","Bananen","Volkorenbrood"]}'); s.bericht('picnic {"n":0,"totaal":0,"items":[]}');
   await doe({ actie: 'klaar', klus: 'fontein' }); await doe({ actie: 'stappen', dagen: { [d(0)]: 6200, [d(-1)]: 9100, [d(-2)]: 12000 } });
   await fetch('http://127.0.0.1:8377/api/dagboek', { method: 'POST', headers: h, body: JSON.stringify({ punten: [[52.09, 5.12, 'Thuis', 0], [52.08, 5.17, 'Park', 3], [52.37, 4.9, 'Museum', 26]].map(([lat, lon, naam, u]) => ({ op: Date.now() - (30 - u) * 36e5, tot: Date.now() - (29 - u) * 36e5, lat, lon, naam })) }) });

@@ -64,7 +64,7 @@ struct Samen: Sendable {
             var id: String { nr.label ?? code ?? "" }
             var isApproved: Bool { goed != nil && goed != .null && goed != .bool(false) && goed != .number(0) }
         }
-        struct Opened: Decodable, Equatable, Identifiable, Sendable { let op: Double; let van: String?; var id: Double { op } }
+        struct Opened: Decodable, Equatable, Identifiable, Sendable { let op: Double; let w: String?; var id: Double { op } }
         let telefoons: [Phone]?; let geopend: [Opened]?
     }
     struct Cart: Decodable, Equatable, Sendable { let items: [String]; let op: Double?; var date: Date { Date(timeIntervalSince1970: (op ?? 0) / 1000) } }

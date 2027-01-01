@@ -407,6 +407,7 @@ function yahtzeeActie(b, w) {
   if (!['m', 'a'].includes(w)) return false
   const y = stand.yahtzee
   if (b.wat === 'nieuw') { if (y && !y.uit && y.laatst && b.toch !== true) return 'Er loopt nog een spel.'; stand.yahtzee = yahtzee.nieuw(y ? (y.begint === 'm' ? 'a' : 'm') : w); return }
+  if (b.wat === 'stop') { stand.yahtzee = null; return }
   const uit = yahtzee.zet(y, b, w)
   if (y?.uit && !y.geteld) { y.geteld = true; const s = stand.yahtzeestand ||= { m: 0, a: 0, gelijk: 0 }; s[y.uit]++; const hoog = Math.max(yahtzee.totaal(y.blad.m).alles, yahtzee.totaal(y.blad.a).alles); if (hoog > (s.record?.punten || 0)) s.record = { punten: hoog, wie: y.uit === 'gelijk' ? null : y.uit, op: nu() } }
   return uit
@@ -451,13 +452,17 @@ function schetsActie(b, w) {
 function schetsLijn(b, w) {
   const s = stand.schets; if (!s || s.fase !== 'bezig' || w !== s.tekenaar || b.nr !== s.nr || nu() >= s.tot) return false
   if (schetsblad.nr !== s.nr) schetsblad = { nr: s.nr, lijnen: [], n: 0 }
-  if (b.wat === 'wis') schetsblad.lijnen = []; else if (b.wat === 'terug') schetsblad.lijnen.pop()
+  const n_ = Number.isInteger(b.n) && b.n >= 0 ? b.n : null
+  if (b.wat === 'wis') schetsblad.lijnen = []; else if (b.wat === 'terug') { if (n_ === null) schetsblad.lijnen.pop(); else if (n_ < schetsblad.lijnen.length) schetsblad.lijnen.length = n_ }
   else {
-    const p = schets.punten(b.p), i = Number(b.i); if (!p || schetsblad.n + p.length > 60000 || !(i === schetsblad.lijnen.length || i === schetsblad.lijnen.length - 1)) return false
+    let p = schets.punten(b.p); const i = Number(b.i); if (!p || schetsblad.n + p.length > 60000 || !(i === schetsblad.lijnen.length || i === schetsblad.lijnen.length - 1)) return false
     if (i === schetsblad.lijnen.length) schetsblad.lijnen.push({ k: Math.min(Math.max(Number(b.k) || 0, 0), 7), d: Math.min(Math.max(Number(b.d) || 0, 0), 2), p: [] })
-    schetsblad.lijnen[i].p.push(...p); schetsblad.n += p.length; roep('schets', { nr: s.nr, i, k: schetsblad.lijnen[i].k, d: schetsblad.lijnen[i].d, p }); return true
+    // Een stukje kan door een haperende verbinding twee keer komen. Dan telt alleen wat nieuw is.
+    const l = schetsblad.lijnen[i], vanaf = Number.isInteger(b.vanaf) ? b.vanaf : l.p.length; if (vanaf > l.p.length) return false
+    p = p.slice(l.p.length - vanaf); if (!p.length) return true
+    roep('schets', { nr: s.nr, i, k: l.k, d: l.d, vanaf: l.p.length, p }); l.p.push(...p); schetsblad.n += p.length; return true
   }
-  roep('schets', { nr: s.nr, wat: b.wat }); return true
+  roep('schets', { nr: s.nr, wat: b.wat, n: schetsblad.lijnen.length }); return true
 }
 
 // Dertig seconden. Met zijn tweeën: wie raadt, krijgt de stappen. Met teams: het team dat aan de beurt is.
@@ -517,7 +522,10 @@ function zeeActie(b, w) {
 function woordActie(b, w) {
   if (!['m', 'a'].includes(w)) return false
   const s = stand.woord, oud = (stand.woordoud ||= [])
-  if (b.wat === 'nieuw') { if (s && !s.uit && (s.pog.m.length || s.pog.a.length) && b.toch !== true) return 'Er loopt nog een woord.'; stand.woord = woordduel.begin(oud, s?.nr || 0); stand.woordoud = [stand.woord.woord, ...oud].slice(0, 200); return }
+  if (b.wat === 'nieuw') { if (s && !s.uit && (s.pog.m.length || s.pog.a.length) && b.toch !== true) return 'Er loopt nog een woord.'
+    // Pas door als jullie allebei het vorige woord gezien hebben.
+    if (s?.uit) { s.verder = { ...s.verder, [w]: true }; if (!(s.verder.m && s.verder.a)) return }
+    stand.woord = woordduel.begin(oud, s?.nr || 0); stand.woordoud = [stand.woord.woord, ...oud].slice(0, 200); return }
   if (b.wat === 'stop') { stand.woord = null; return }
   const uit = woordduel.zet(s, b, w); if (s?.uit && !s.geteld) { s.geteld = true; telUit('woordstand', s.uit) } return uit
 }
@@ -982,7 +990,7 @@ function aanzet(w) {
   const quizt = soort => q?.soort === soort && ((q.fase === 'vraag' && q.mijn === null) || q.fase === 'uitslag')
   return Object.entries({
     yahtzee: y && !y.uit && y.beurt === w, schets: s && (s.fase === 'woord' ? s.tekenaar === w : s.fase === 'bezig'), dertig: t && (t.fase === 'tel' && t.duo ? t.uitlegger !== w : ['klaar', 'bezig', 'tel'].includes(t.fase) && t.uitlegger === w), galg: g && !g.uit && g.van && g.van !== w,
-    kent: k && (k.fase === 'uitslag' || (k.fase === 'kies' && k.mijn === null)), zee: z && !z.uit && (z.beurt === w || (z.fase === 'zetten' && !z.klaar[w])), woord: o && !o.uit && !o.klaar, film: quizt('film'), muziek: quizt('muziek'),
+    kent: k && (k.fase === 'uitslag' || (k.fase === 'kies' && k.mijn === null)), zee: z && !z.uit && (z.beurt === w || (z.fase === 'zetten' && !z.klaar[w])), woord: o && (o.uit ? !o.verder : !o.klaar), film: quizt('film'), muziek: quizt('muziek'),
   }).filter(([, v]) => v).map(([n]) => n)
 }
 function alles(w) {

@@ -591,7 +591,7 @@ private struct DoorPhones: View {
                     .swipeActions { Button("Haal weg", role: .destructive) { act(p, ["weg": .bool(true)]) } }
                     .contextMenu { Button("Haal weg", systemImage: "trash", role: .destructive) { act(p, ["weg": .bool(true)]) } }
                 }
-                if let last = state.deur?.geopend?.first { Text("Laatst geopend via de site: \(Date(timeIntervalSince1970: last.op / 1000).dayAndClock.lowercased()), door \(state.who(last.van ?? "a")).").font(.system(size: 14)).foregroundStyle(Theme.muted) }
+                if let last = state.deur?.geopend?.first { Text("Laatst geopend via de site: \(Date(timeIntervalSince1970: last.op / 1000).dayAndClock.lowercased()), door \(state.who(last.w ?? "a")).").font(.system(size: 14)).foregroundStyle(Theme.muted) }
             } header: { Text("Voordeur op de site") } footer: { Text("Vergelijk de code eerst met de code op die telefoon. Weghalen kan altijd: veeg naar links.") }
             .confirmationDialog("Staat code \(asked?.code ?? "") op de telefoon van \(state.who(asked?.van ?? "a"))?", isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }), titleVisibility: .visible) {
                 if let p = asked { Button("Ja, keur goed") { Task { if await lock.verify("Laat deze telefoon de voordeur openen") { act(p, ["goed": .bool(true)]) } } } }

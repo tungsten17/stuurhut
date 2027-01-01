@@ -22,5 +22,5 @@ export function zet(s, b, w) {
 export function voor(s, w) {
   if (!s) return null
   const o = w === 'm' ? 'a' : 'm', rij = (p, letters) => s.pog[p].map(t => ({ t: letters ? t : null, k: kleur(t, s.woord) }))
-  return { nr: s.nr, keren: KEREN, mijn: rij(w, true), hun: rij(o, !!s.uit), klaar: af(s, w), hunklaar: af(s, o), uit: s.uit, woord: af(s, w) ? s.woord : null }
+  return { nr: s.nr, keren: KEREN, mijn: rij(w, true), hun: rij(o, !!s.uit), klaar: af(s, w), hunklaar: af(s, o), uit: s.uit, verder: !!s.verder?.[w], hunverder: !!s.verder?.[o], woord: af(s, w) ? s.woord : null }
 }
