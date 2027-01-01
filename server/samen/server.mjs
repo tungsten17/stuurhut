@@ -11,6 +11,11 @@ import * as faceid from './sleutel.mjs'
 import * as yahtzee from './yahtzee.mjs'
 import * as schets from './schets.mjs'
 import * as dertig from './dertig.mjs'
+import * as kent from './kent.mjs'
+import * as zee from './zeeslag.mjs'
+import * as woordduel from './woordduel.mjs'
+import * as quiz from './quiz.mjs'
+import * as katten from './katten.mjs'
 import { ideeen } from './ideeen.mjs'
 
 const MAP = process.env.DATA || '/data', POORT = Number(process.env.POORT || 8377), HIER = import.meta.dirname
@@ -199,7 +204,7 @@ export async function tik() {
   const vandaag = dag(), m = minuut()
   // Na middernacht moet de tablet ook weten dat het morgen is geworden.
   if (laatsteDag !== vandaag) { laatsteDag = vandaag; for (const r of luisteraars) r.write('data: nieuw\n\n') }
-  schetsTijd(); dertigTijd()
+  schetsTijd(); dertigTijd(); quizTijd()
   for (const k of klusjes(vandaag)) {
     // Pas op de afgesproken tijd, één keer per dag, en nooit in de nacht.
     if (!k.nu || m < k.uur * 60 || m >= 23 * 60 || stand.gemeld[k.id] === vandaag) continue
@@ -490,6 +495,124 @@ function dertigActie(b, w) {
   }
   return false
 }
+
+// Wie kent wie, zeeslag en woordduel: wie wint, staat in stand.<spel>stand.
+const telUit = (naam_, uit) => { const x = stand[naam_] ||= { m: 0, a: 0, gelijk: 0 }; x[uit] = (x[uit] || 0) + 1 }
+function kentActie(b, w) {
+  if (!['m', 'a'].includes(w)) return false
+  const s = stand.kent, oud = (stand.kentoud ||= [])
+  if (b.wat === 'nieuw') { if (s && s.fase !== 'einde' && b.toch !== true) return 'Er loopt nog een spel.'; stand.kent = kent.begin(w, oud, s?.nr || 0); return }
+  if (b.wat === 'stop') { stand.kent = null; return }
+  const uit = kent.zet(s, b, w, oud); if (s?.uit && !s.geteld) { s.geteld = true; telUit('kentstand', s.uit) } return uit
+}
+function zeeActie(b, w) {
+  if (!['m', 'a'].includes(w)) return false
+  const s = stand.zee
+  if (b.wat === 'nieuw') { if (s && s.fase !== 'einde' && b.toch !== true) return 'Er loopt nog een spel.'; stand.zee = zee.begin(s ? (s.eerst === 'm' ? 'a' : 'm') : w); return }
+  if (b.wat === 'stop') { stand.zee = null; return }
+  const uit = zee.zet(s, b, w); if (s?.uit && !s.geteld) { s.geteld = true; telUit('zeestand', s.uit) } return uit
+}
+function woordActie(b, w) {
+  if (!['m', 'a'].includes(w)) return false
+  const s = stand.woord, oud = (stand.woordoud ||= [])
+  if (b.wat === 'nieuw') { if (s && !s.uit && (s.pog.m.length || s.pog.a.length) && b.toch !== true) return 'Er loopt nog een woord.'; stand.woord = woordduel.begin(oud, s?.nr || 0); stand.woordoud = [stand.woord.woord, ...oud].slice(0, 200); return }
+  if (b.wat === 'stop') { stand.woord = null; return }
+  const uit = woordduel.zet(s, b, w); if (s?.uit && !s.geteld) { s.geteld = true; telUit('woordstand', s.uit) } return uit
+}
+
+// De quiz. Bij muziek kiest Spotify het nummer, zet Home Assistant het op de JBL Bar en vertelt het ons wat er speelt.
+let quizklok, quizfilmlijst = [], quizfilmsOp = 0
+async function laadQuizfilms() {
+  if (quizfilmlijst.length && nu() - quizfilmsOp < 6 * 36e5) return
+  try {
+    const r = await (await jelly('/Items?Recursive=true&IncludeItemTypes=Movie&Fields=Overview,People&Limit=1000')).json()
+    const l = (r.Items || []).map(f => ({ id: 'j' + f.Id, titel: f.Name, jaar: f.ProductionYear, tekst: (f.Overview || '').slice(0, 600), spelers: (f.People || []).filter(p => p.Type === 'Actor').slice(0, 4).map(p => p.Name) })); if (l.length) { quizfilmlijst = l; quizfilmsOp = nu() }
+  } catch (e) { console.log('Filmquiz:', e.message) }
+}
+/// Na deze tijd kijkt de server zelf of de vraag voorbij is, of dat Spotify niets liet horen.
+function quizTijd() {
+  const s = stand.quiz; if (!s) return
+  if (quiz.tijd(s, nu())) { clearTimeout(quizklok); bewaar() } else if (s.fase === 'wacht' && !s.mis && nu() > s.sinds + 55000) { s.mis = 'Spotify gaf geen antwoord.'; bewaar() }
+}
+const quizZet = ms => { clearTimeout(quizklok); quizklok = setTimeout(quizTijd, ms + 60); quizklok.unref?.() }
+const quizMuziek = (s, wat) => { s.sinds = nu(); s.mis = null; s.fase = 'wacht'; s.nummer = 'q' + id(); quizZet(55000); meld({ soort: 'quiz', wat, nummer: s.nummer, lijst: wat === 'start' ? s.uri : '' }) }
+const quizPauze = () => meld({ soort: 'quiz', wat: 'pauze' })
+const muzieklijsten = () => [...(stand.muzieklijsten || []), ...quiz.lijsten]
+function quizFilmvraag(s) { const l = quizfilmlijst.length ? quizfilmlijst : films, v = quiz.filmvraag(l, (stand.quizoud || []).slice(0, Math.floor(l.length / 2))); if (!v) return 'Ik kan nu geen films vinden. Probeer het zo nog eens.'; stand.quizoud = [v.film, ...(stand.quizoud || [])].slice(0, 300); quiz.stel(s, v, nu()); quizZet(quiz.TIJD.film) }
+function quizActie(b, w) {
+  if (!['m', 'a'].includes(w)) return false
+  quizTijd(); const s = stand.quiz
+  if (b.wat === 'nieuw') {
+    if (s && s.fase !== 'einde' && b.toch !== true) return 'Er loopt nog een quiz.'
+    if (b.soort === 'muziek') {
+      const l = muzieklijsten().find(x => x.id === b.lijst); if (!l) return 'Kies eerst een genre.'
+      stand.quiz = quiz.begin('muziek', w, { lijst: l.id, lijstnaam: l.naam, uri: l.uri, gehad: [] }, s?.nr || 0); quizMuziek(stand.quiz, 'start'); return
+    }
+    const nieuw = quiz.begin('film', w, {}, s?.nr || 0), fout_ = quizFilmvraag(nieuw); if (fout_) return fout_
+    if (s?.soort === 'muziek' && s.fase !== 'einde') quizPauze(); stand.quiz = nieuw; return
+  }
+  if (!s) return false
+  if (b.wat === 'stop') { clearTimeout(quizklok); if (s.soort === 'muziek' && s.fase !== 'einde') quizPauze(); stand.quiz = null; return }
+  if (b.wat === 'opnieuw') { if (s.fase === 'wacht' && s.mis) quizMuziek(s, 'start'); return }
+  if (b.nr !== s.nr) return
+  if (b.wat === 'kies') { quiz.antwoord(s, w, Number(b.i), nu()); if (s.fase === 'uitslag') clearTimeout(quizklok); return }
+  if (b.wat === 'volgende') {
+    if (s.fase !== 'uitslag') return
+    if (s.ronde >= quiz.RONDES) { quiz.klaar(s); telUit(s.soort + 'quizstand', s.uit); if (s.soort === 'muziek') quizPauze(); return }
+    if (s.soort === 'film') return quizFilmvraag(s)
+    quizMuziek(s, 'volgende'); return
+  }
+  return false
+}
+function liedBij(t) {
+  const s = stand.quiz, [nummer, ...rest] = t.split(' '); if (!s || s.fase !== 'wacht' || nummer !== s.nummer) return
+  let j; try { j = JSON.parse(rest.join(' ')) } catch { return }
+  const lied = { id: tekst(j.id, 100), titel: tekst(j.titel, 150), artiest: tekst(j.artiest, 150), album: tekst(j.album, 150) }
+  if (!j.speelt || !lied.titel || !lied.artiest) { s.mis = 'Spotify wil nu niet spelen. Staat er ergens anders muziek aan op jouw Spotify?'; return bewaar() }
+  // Hetzelfde nummer nog een keer? Dan stilletjes door naar het volgende.
+  if (s.gehad.includes(lied.id) && (s.dubbel = (s.dubbel || 0) + 1) <= 3) return quizMuziek(s, 'volgende')
+  const oud = (stand.gehoord ||= {})[s.lijst] ||= [], v = quiz.liedvraag(lied, s.lijst, oud); if (!v) { s.mis = 'Hier kan ik geen vraag van maken.'; return bewaar() }
+  s.dubbel = 0; s.gehad.push(lied.id); if (!oud.some(o => o.titel === lied.titel)) stand.gehoord[s.lijst] = [{ titel: lied.titel, artiest: lied.artiest }, ...oud].slice(0, 120)
+  quiz.stel(s, v, nu()); quizZet(quiz.TIJD.muziek); bewaar()
+}
+/// Tijdens de muziekquiz mag de site niet zelf verklappen wat er speelt.
+const geheimLied = () => stand.quiz?.soort === 'muziek' && ['wacht', 'vraag'].includes(stand.quiz.fase)
+function muzieklijst(b) {
+  const t = tekst(b.link, 300), m = t.match(/(?:open\.spotify\.com\/(?:intl-[a-z]+\/)?|spotify:)(playlist|album|artist)[/:]([A-Za-z0-9]{15,30})/); if (!m) return 'Plak de link van een afspeellijst uit Spotify. Delen, Link kopiëren.'
+  const naam_ = tekst(b.naam, 30); if (!naam_) return 'Geef de lijst een naam.'
+  const l = (stand.muzieklijsten ||= []), uri = `spotify:${m[1]}:${m[2]}`; if (l.some(x => x.uri === uri)) return 'Die lijst staat er al.'; if (l.length >= 20) return 'Twintig lijsten is genoeg.'
+  l.push({ id: 'e' + id(), icoon: '💛', naam: naam_, uri, eigen: true })
+}
+
+// Het rad: wat er vanzelf op staat, plus wat jullie erbij zetten, min wat jullie eraf halen.
+function radVan(r) {
+  const auto = r.soort === 'films' || (r.id === 'eten' && stand.maaltijden.length > 0), basis = r.soort === 'films' ? (stand.matches.length ? stand.matches.map(m => m.film.titel) : films.filter(f => f.thuis).map(f => f.titel)).slice(0, 12) : auto ? stand.maaltijden.slice(0, 14) : r.opties
+  const weg = r.zonder || [], erbij = r.extra || [], lijst = [...new Set([...erbij, ...basis])].filter(o => !weg.includes(o)).slice(0, 24)
+  return { id: r.id, naam: r.naam, soort: r.soort, auto, opties: lijst, erbij, weg: weg.filter(o => basis.includes(o)) }
+}
+function radOptie(b) {
+  const r = stand.raden.find(r => r.id === b.id), o = tekst(b.optie, 60); if (!r || !o) return 'Vul in wat erbij moet.'
+  if (b.weg === true) { if ((r.extra || []).includes(o)) r.extra = r.extra.filter(x => x !== o); else r.zonder = [...new Set([...(r.zonder || []), o])].slice(-100); return }
+  if ((r.zonder || []).includes(o)) { r.zonder = r.zonder.filter(x => x !== o); return }
+  const nu_ = radVan(r).opties; if (nu_.some(x => x.toLowerCase() === o.toLowerCase())) return 'Dat staat er al op.'; if (nu_.length >= 24) return 'Het rad is vol. Haal er eerst iets af.'
+  r.extra = [o, ...(r.extra || [])]
+}
+
+// Katten: paspoort, chip, gewicht, zorg en polis. Foto en pdf staan in een eigen map op de server.
+const KATMAP = path.join(MAP, 'katten'), katBestand = (k, soort) => path.join(KATMAP, `${k.id}.${soort}`)
+async function katPad(req, res, p, u, w) {
+  const k = (stand.katten || []).find(k => k.id === u.searchParams.get('id')), soort = p === '/api/kat/foto' ? 'jpg' : 'pdf'; if (!k) return stuur(res, 404, { fout: 'Deze kat ken ik niet.' })
+  const f = katBestand(k, soort), pdf = soort === 'pdf'
+  if (req.method === 'GET') { if (!fs.existsSync(f)) return stuur(res, 404, { fout: 'Dat is er nog niet.' }); const d = fs.readFileSync(f); res.writeHead(200, { 'Content-Type': pdf ? 'application/pdf' : 'image/jpeg', 'Content-Length': d.length, 'Cache-Control': pdf ? 'no-store' : 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff', ...(pdf ? { 'Content-Disposition': `inline; filename="Polis ${k.naam.normalize('NFD').replace(/[^A-Za-z0-9 _-]/g, '') || 'kat'}.pdf"` } : {}) }); return res.end(d) }
+  if (req.method !== 'POST') return stuur(res, 404, { fout: 'Onbekend.' })
+  const max = pdf ? 20e6 : 6e6, stukken = []; let n = 0; for await (const c of req) { n += c.length; if (n > max) { stuur(res, 413, { fout: pdf ? 'Deze pdf is te groot. Maximaal 20 MB.' : 'Deze foto is te groot.' }); req.destroy(); return } stukken.push(c) }
+  const d = Buffer.concat(stukken); if (pdf ? !d.subarray(0, 1024).includes('%PDF-') : d[0] !== 0xff || d[1] !== 0xd8) return stuur(res, 400, { fout: pdf ? 'Dit is geen pdf.' : 'Dit is geen foto die ik kan lezen.' })
+  if (!mag('kat' + w, 60, 36e5)) return stuur(res, 429, { fout: 'Dat zijn er veel in een uur. Wacht even.' })
+  fs.mkdirSync(KATMAP, { recursive: true, mode: 0o700 }); fs.writeFileSync(f + '.nieuw', d, { mode: 0o600 }); fs.renameSync(f + '.nieuw', f)
+  if (pdf) k.pdf = { naam: tekst(u.searchParams.get('naam'), 100) || 'Polis.pdf', op: nu() }; else k.foto = nu(); bewaar(); return stuur(res, 200, { ok: true })
+}
+const katActie = (b, w) => w === 'tablet' ? false : katten.zet((stand.katten ||= []), b, { id, tekst, isDag, dag: dag(), weg: (k, soort) => fs.rmSync(katBestand(k, soort), { force: true }) })
+function arts(b, w) { if (w === 'tablet') return false; const x = { naam: tekst(b.naam, 80), telefoon: tekst(b.telefoon, 30).replace(/[^\d+ ()-]/g, ''), spoed: tekst(b.spoed, 30).replace(/[^\d+ ()-]/g, ''), adres: tekst(b.adres, 200), site: link(b.site), tijden: tekst(b.tijden, 400) }; if (!x.naam) return 'Vul de naam in.'; stand.dierenarts = x }
 
 // Galgje
 function galgVoor(w) {
@@ -847,14 +970,18 @@ const zetKoek = (res, n, v, dagen) => res.appendHeader('Set-Cookie', `${n}=${v};
 /// Verandert als de site is bijgewerkt. De tablet laadt zichzelf dan opnieuw.
 const VERSIE = crypto.createHash('sha256').update(['app.js', 'stijl.css'].map(f => fs.readFileSync(path.join(HIER, 'web', f))).join('')).digest('hex').slice(0, 10)
 
+function samenSpel(w) {
+  quizTijd()
+  return { kent: kent.voor(stand.kent, w), kentstand: stand.kentstand, zee: zee.voor(stand.zee, w), zeestand: stand.zeestand, woord: woordduel.voor(stand.woord, w), woordstand: stand.woordstand, quiz: quiz.voor(stand.quiz, w, nu()), filmquizstand: stand.filmquizstand, muziekquizstand: stand.muziekquizstand, muzieklijsten: muzieklijsten().map(({ uri, ...l }) => l), katten: katten.voor(stand.katten || [], dag()), dierenarts: stand.dierenarts || null }
+}
 function alles(w) {
   const vandaag = dag(), swipes = stand.swipes
   return {
-    titel: inst.titel, wie: w, versie: VERSIE, huis, picnic: w === 'tablet' ? null : picnic, namen: inst.namen, vandaag, klusjes: klusjes(vandaag), gedaan: stand.gedaan.slice(-30).reverse(), wedstrijd: wedstrijd(),
+    titel: inst.titel, wie: w, versie: VERSIE, huis: huis?.muziek && geheimLied() ? { ...huis, muziek: { ...huis.muziek, titel: 'Muziekquiz', artiest: 'Luister goed' } } : huis, picnic: w === 'tablet' ? null : picnic, namen: inst.namen, vandaag, klusjes: klusjes(vandaag), gedaan: stand.gedaan.slice(-30).reverse(), wedstrijd: wedstrijd(),
     films: w === 'tablet' ? [] : volgende(w), matches: stand.matches.map(m => ({ ...m, film: films.find(f => f.id === m.id) || m.film })).slice(0, 40), geteld: Object.values(swipes).filter(s => s[w] !== undefined).length,
     uitjes: stand.uitjes, aftellen: stand.aftellen.filter(a => a.op >= plus(vandaag, -1)).map(a => ({ ...a, nog: verschil(vandaag, a.op) })).sort((a, b) => a.op.localeCompare(b.op)),
-    raden: stand.raden.map(r => r.soort === 'films' ? { ...r, opties: (stand.matches.length ? stand.matches.map(m => m.film.titel) : films.filter(f => f.thuis).map(f => f.titel)).slice(0, 12) } : r.id === 'eten' && stand.maaltijden.length ? { ...r, opties: stand.maaltijden.slice(0, 14) } : r),
-    gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, extra: w === 'tablet' ? undefined : !!inst.extra, deur: deurVoor(w), koelkast: w === 'tablet' ? null : stand.koelkast || null, galg: galgVoor(w), yahtzee: w === 'tablet' ? null : yahtzee.voor(stand.yahtzee, w), yahtzeestand: stand.yahtzeestand || {}, schets: w === 'tablet' ? null : schetsVoor(w), dertig: w === 'tablet' ? null : dertigVoor(w), reis: reis(w),
+    raden: stand.raden.map(radVan),
+    gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, extra: w === 'tablet' ? undefined : !!inst.extra, deur: deurVoor(w), koelkast: w === 'tablet' ? null : stand.koelkast || null, galg: galgVoor(w), yahtzee: w === 'tablet' ? null : yahtzee.voor(stand.yahtzee, w), yahtzeestand: stand.yahtzeestand || {}, schets: w === 'tablet' ? null : schetsVoor(w), dertig: w === 'tablet' ? null : dertigVoor(w), reis: reis(w), ...(w === 'tablet' ? {} : samenSpel(w)),
     voorraad: w === 'tablet' ? [] : [...stand.voorraad].sort((a, b) => (a.houdbaar || '9').localeCompare(b.houdbaar || '9') || a.naam.localeCompare(b.naam)), verslagtekst: verslag(vandaag), koken: stand.koken, uitslagen: stand.uitslagen.slice(0, 10),
   }
 }
@@ -907,7 +1034,11 @@ const acties = {
   uitjeweg: b => { stand.uitjes = stand.uitjes.filter(u => u.id !== b.id) },
   aftellen: b => { if (!tekst(b.titel) || !isDag(b.op)) return false; const a = { id: tekst(b.id, 40) || id(), titel: tekst(b.titel, 60), icoon: tekst(b.icoon, 8) || '🎉', op: b.op }, i = stand.aftellen.findIndex(x => x.id === a.id); if (i < 0) stand.aftellen.push(a); else stand.aftellen[i] = a },
   aftelweg: b => { stand.aftellen = stand.aftellen.filter(a => a.id !== b.id) },
-  rad: b => { const r = { id: tekst(b.id, 40) || id(), naam: tekst(b.naam, 60), opties: (Array.isArray(b.opties) ? b.opties : []).map(o => tekst(o, 60)).filter(Boolean).slice(0, 24) }; if (!r.naam || r.opties.length < 2) return false; const i = stand.raden.findIndex(x => x.id === r.id); if (i < 0) stand.raden.push(r); else stand.raden[i] = { ...stand.raden[i], ...r } },
+  radoptie: (b, w) => w === 'tablet' ? false : radOptie(b), radterug: b => { const r = stand.raden.find(r => r.id === b.id); if (!r) return false; r.zonder = [] },
+  kent: (b, w) => kentActie(b, w), zee: (b, w) => zeeActie(b, w), woordduel: (b, w) => woordActie(b, w), quiz: (b, w) => quizActie(b, w),
+  muzieklijst: (b, w) => w === 'tablet' ? false : muzieklijst(b), muzieklijstweg: b => { stand.muzieklijsten = (stand.muzieklijsten || []).filter(l => l.id !== b.id) },
+  kat: (b, w) => katActie(b, w), dierenarts: (b, w) => arts(b, w),
+  rad: b => { const r = { id: tekst(b.id, 40) || id(), naam: tekst(b.naam, 60), opties: (Array.isArray(b.opties) ? b.opties : []).map(o => tekst(o, 60)).filter(Boolean).slice(0, 24) }; if (!r.naam || r.opties.length < 2) return false; const i = stand.raden.findIndex(x => x.id === r.id); if (i < 0) stand.raden.push(r); else stand.raden[i] = { ...stand.raden[i], ...r, extra: [], zonder: [] } },
   radweg: b => { stand.raden = stand.raden.filter(r => r.id !== b.id) },
   draai: (b, w) => { const r = alles(w).raden.find(r => r.id === b.id); if (!r?.opties.length) return false; const i = crypto.randomInt(r.opties.length); stand.gedraaid[r.id] = { uit: r.opties[i], op: nu(), wie: w }; return { index: i, uit: r.opties[i] } },
   stappen: (b, w) => {
@@ -1022,10 +1153,11 @@ const afhandelen = buiten => async (req, res) => {
       if (p.startsWith('/api/deur/')) return w === 'm' || w === 'a' ? await deur(req, res, p, w, ip, buiten) : stuur(res, 404, { fout: 'Onbekend.' })
       if (p === '/api/extra' && req.method === 'POST') return await extraWachtwoord(req, res, w, ip, buiten)
       if (p === '/api/schets') return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : req.method === 'POST' ? stuur(res, schetsLijn(await lees(req), w) ? 200 : 400, {}) : stuur(res, 200, { nr: stand.schets?.nr || 0, lijnen: schetsblad.nr === stand.schets?.nr ? schetsblad.lijnen : [] })
+      if (p === '/api/kat/foto' || p === '/api/kat/polis') return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : await katPad(req, res, p, u, w)
       if (p === '/api/koelkast' && req.method === 'POST') return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : await koelkast(req, res, w)
       if ((p === '/api/label/voorbeeld' || p === '/api/label/print') && req.method === 'POST') return await label(req, res, p, u, w)
       if (['/api/recepten', '/api/recept', '/api/recept/foto', '/api/recept/nieuwefoto', '/api/recept/bewaar', '/api/koppel'].includes(p)) return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : await recepten(req, res, p, u, w, buiten)
-      if (p === '/api/alles') { if (u.searchParams.has('vers') || !huis) vraagHuis(); await laadFilms(); return stuur(res, 200, alles(w)) }
+      if (p === '/api/alles') { if (u.searchParams.has('vers') || !huis) vraagHuis(); await laadFilms(); if (stand.quiz?.soort !== 'muziek' && !quizfilmlijst.length && inst.jellyfin) laadQuizfilms(); return stuur(res, 200, alles(w)) }
       if (p === '/api/live') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write('retry: 4000\n\n'); luisteraars.add(res); const slag = setInterval(() => res.write(': \n\n'), 25000); req.on('close', () => { luisteraars.delete(res); clearInterval(slag) }); return }
       if (p === '/api/product') { const c = u.searchParams.get('code') || ''; return /^\d{6,14}$/.test(c) ? stuur(res, 200, await product(c)) : stuur(res, 400, { fout: 'Dit is geen streepjescode van een product.' }) }
       if (p === '/api/kopie' && req.method === 'POST') {
@@ -1046,11 +1178,12 @@ const afhandelen = buiten => async (req, res) => {
       }
       if (p === '/api/verras') return stuur(res, 200, verras(dag(), await laadWeer(), stand))
       if (p === '/api/poster') {
-        const f = [...films, ...stand.matches.map(m => m.film)].find(f => f.id === u.searchParams.get('id'))
+        // Bij de filmquiz vraagt de site om 'de poster van deze vraag', zodat de naam niet te zien is.
+        const q = u.searchParams.has('quiz') && stand.quiz?.vraag?.beeld, f = q ? [...quizfilmlijst.map(x => ({ ...x, thuis: true })), ...films].find(f => f.id === q) : [...films, ...stand.matches.map(m => m.film)].find(f => f.id === u.searchParams.get('id'))
         if (!f) return stuur(res, 404, {})
         const r = f.thuis ? await jelly(`/Items/${f.id.slice(1)}/Images/Primary?maxWidth=600&quality=85`) : await fetch(`https://image.tmdb.org/t/p/w500${f.poster}`, { signal: AbortSignal.timeout(12000) })
         if (!r.ok) return stuur(res, 404, {})
-        res.writeHead(200, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': 'private, max-age=604800' }); return res.end(Buffer.from(await r.arrayBuffer()))
+        res.writeHead(200, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': q ? 'no-store' : 'private, max-age=604800' }); return res.end(Buffer.from(await r.arrayBuffer()))
       }
       if (p === '/api/doe' && req.method === 'POST') {
         const b = await lees(req), a = Object.hasOwn(acties, b.actie) ? acties[b.actie] : null
@@ -1091,6 +1224,7 @@ export function bericht(t) {
   if (wat === 'huis') huisBij(over)
   else if (wat === 'picnic') picnicBij(over)
   else if (wat === 'deur') deurBij(over)
+  else if (wat === 'lied') liedBij(over)
   else if (wat === 'vertaald') vertaaldBij(over)
   else if (wat === 'klaar') klaar(over.trim(), 'm')
   else if (wat === 'morgen' && stand.klusjes.some(k => k.id === over.trim())) { stand.uitstel[over.trim()] = plus(dag(), 1); bewaar() }

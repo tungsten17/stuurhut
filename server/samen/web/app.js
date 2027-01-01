@@ -134,7 +134,7 @@ function schuif(tekst, knop, nu, vast, max = 100) {
 }
 function huis() {
   const x = d.huis
-  if (!x) return [kaart('Even kijken', h('p.stil', {}, 'Ik vraag het huis hoe het erbij staat. Duurt dit lang, trek de pagina dan omlaag.')), labelkaart(), deurkaart(), extraKaart()]
+  if (!x) return [kaart('Even kijken', h('p.stil', {}, 'Ik vraag het huis hoe het erbij staat. Duurt dit lang, trek de pagina dan omlaag.')), labelkaart(), deurkaart(), kattenkaart(), extraKaart()]
   const lamp = (k, icoon, naam) => { const l = x[k]; return h('div.lamp', { class: `lamp${l.aan ? ' brandt' : ''}` }, h('button.schakel', { 'aria-pressed': String(l.aan), disabled: l.er ? null : '', onclick: () => knopje(k, !l.aan, y => { y[k].aan = !l.aan }) }, h('span.icoon', { 'aria-hidden': 'true' }, icoon), h('b', {}, naam), h('span', {}, !l.er ? 'Niet bereikbaar' : l.aan ? l.fel ? `Aan, ${l.fel}%` : 'Aan' : 'Uit')), l.aan && l.er && schuif('Felheid', k + '_fel', l.fel || 50, (y, v) => { y[k].fel = v })) }
   const scherm = (k, icoon, naam, extra) => h('div.lamp', { class: `lamp${x[k].aan ? ' brandt' : ''}` }, h('button.schakel', { 'aria-pressed': String(x[k].aan), onclick: () => knopje(k, !x[k].aan, y => { y[k].aan = !x[k].aan }) }, h('span.icoon', { 'aria-hidden': 'true' }, icoon), h('b', {}, naam), h('span', {}, x[k].aan ? 'Aan' : 'Uit')), x[k].aan && extra)
   const m = x.muziek
@@ -146,7 +146,7 @@ function huis() {
       h('div.speler', {}, h('button', { 'aria-label': 'Vorige', onclick: () => knopje('muziek_vorige') }, '⏮'), h('button.groot', { 'aria-label': m.speelt ? 'Pauze' : 'Speel', onclick: () => knopje('muziek_speel', undefined, y => { y.muziek.speelt = !m.speelt }) }, m.speelt ? '⏸' : '▶'), h('button', { 'aria-label': 'Volgende', onclick: () => knopje('muziek_volgende') }, '⏭')), schuif('Volume', 'muziek_volume', m.volume, (y, v) => { y.muziek.volume = v }, 70)),
     kaart('Tv', h('div.lampen', {}, scherm('tv', '📺', 'Tv', h('div.knoppen', {}, h('button.knop.klein.licht', { onclick: () => knopje('tv_zachter') }, 'Zachter'), h('button.knop.klein.licht', { onclick: () => knopje('tv_harder') }, 'Harder'))),
       scherm('apple', '🍏', 'Apple TV', h('div', {}, x.apple.titel && h('p.stil', { style: { marginTop: '8px', overflowWrap: 'anywhere' } }, x.apple.titel), h('div.knoppen', {}, h('button.knop.klein.licht', { onclick: () => knopje('apple_speel', undefined, y => { y.apple.speelt = !x.apple.speelt }) }, x.apple.speelt ? 'Pauze' : 'Speel')))))),
-    labelkaart(), extraKaart()]
+    labelkaart(), kattenkaart(), extraKaart()]
 }
 
 // Labels
@@ -306,6 +306,124 @@ function bewerkBlad(x, n, deel) {
   document.activeElement?.blur(); laag.firstChild.scrollTop = 0
 }
 
+// De spellen die jullie op twee telefoons spelen
+const ander_ = () => d.wie === 'm' ? 'a' : 'm', telling = x => x && (x.m || x.a) ? h('p.stil', { style: { marginTop: '12px' } }, `Gewonnen: ${naam('m')} ${x.m || 0}, ${naam('a')} ${x.a || 0}.`) : null
+const stopKnop = (actie, af) => h('button.knop.klein.licht', { onclick: () => (af || confirm('Dit spel stoppen?')) && doe(actie, { wat: 'stop' }) }, af ? 'Klaar' : 'Stop')
+const puntenrij = p => h('div.teams', {}, ['m', 'a'].map(w => h('span', {}, h('i', { style: { background: `var(--${w})` } }), `${naam(w)} ${p[w]}`)))
+const winst = (uit, gelijk = 'Gelijkspel.') => h('p.tekenwoord', {}, uit === 'gelijk' ? gelijk : `${naam(uit)} wint!`)
+
+function kentkaart() {
+  const s = d.kent, begin = () => doe('kent', { wat: 'nieuw', ...(s ? { toch: true } : {}) })
+  if (!s) return kaart('Wie kent wie', h('p', {}, 'Een vraag over een van jullie twee. De een kiest wat klopt, de ander raadt wat dat was. Tien rondes, om de beurt.'), h('div.knoppen', {}, h('button.knop', { onclick: begin }, 'Begin')), telling(d.kentstand))
+  const schil = (...k) => h('section.kaart', {}, h('h2', {}, 'Wie kent wie', stopKnop('kent', s.fase === 'einde')), ...k), ik = s.over === d.wie, rader = s.over === 'm' ? 'a' : 'm', open = s.fase === 'uitslag'
+  if (s.fase === 'einde') return schil(winst(s.uit, 'Gelijk. Jullie kennen elkaar even goed.'), puntenrij(s.punten), h('div.knoppen', {}, h('button.knop', { onclick: begin }, 'Nog een keer')), telling(d.kentstand))
+  return schil(h('p.stil', {}, `Ronde ${s.ronde} van ${s.rondes}. ${ik ? 'Deze gaat over jou.' : `Deze gaat over ${naam(s.over)}.`}`), h('p.vraagtekst', {}, s.vraag), h('p.stil', { style: { marginBottom: '12px' } }, open ? s.eigen === s.gok ? `Goed! Een punt voor ${naam(rader)}.` : 'Mis. Daar moeten jullie het over hebben.' : s.mijn !== null ? s.klaar ? '' : `Nu ${naam(ander_())} nog.` : ik ? 'Wat past het best bij jou? Eerlijk zijn.' : `Wat denk je dat ${naam(s.over)} kiest?`),
+    h('div.antwoorden', {}, s.opties.map((o, i) => h('button', { class: open ? i === s.eigen ? 'goed' : i === s.gok ? 'mis' : '' : i === s.mijn ? 'gekozen' : '', disabled: open || null, 'aria-pressed': String(i === s.mijn), onclick: () => doe('kent', { wat: 'kies', i, nr: s.nr }) }, h('b', {}, o), open && (i === s.eigen || i === s.gok) && h('small', {}, [i === s.eigen && `${naam(s.over)} koos dit`, i === s.gok && `${naam(rader)} gokte dit`].filter(Boolean).join(', '))))),
+    open && h('div.knoppen', {}, h('button.knop', { onclick: () => doe('kent', { wat: 'volgende', nr: s.nr }) }, s.ronde >= s.rondes ? 'Naar de uitslag' : 'Volgende vraag')), puntenrij(s.punten))
+}
+
+let boot = 0
+const zeevakken = b => Array.from({ length: b.n }, (_, i) => b.v ? (b.y + i) * 10 + b.x : b.y * 10 + b.x + i), zeevak = c => 'ABCDEFGHIJ'[c % 10] + (Math.floor(c / 10) + 1)
+function zeebord(boten, schoten, tik, eig = {}) {
+  const schip = new Map(boten.flatMap((b, i) => zeevakken(b).map(c => [c, i]))), sch = new Map(schoten.map(x => [x.c, x.raak]))
+  return h('div.zee', { class: `zee${eig.klein ? ' kleintje' : ''}`, role: 'group', 'aria-label': eig.naam }, Array.from({ length: 100 }, (_, c) => { const s = sch.get(c), b = schip.has(c), k = [b && 'schip', s === true && 'raak', s === false && 'plons', eig.kies !== undefined && schip.get(c) === eig.kies && 'keus', eig.net === c && 'net'].filter(Boolean).join(' '), t = s === true ? '✕' : s === false ? '•' : ''; return tik ? h('button', { class: k, 'aria-label': `${zeevak(c)}${s === true ? ', raak' : s === false ? ', mis' : b ? ', boot' : ''}`, disabled: (!eig.leg && s !== undefined) || null, onclick: () => tik(c, schip.get(c)) }, t) : h('span', { class: k }, t) }))
+}
+function zeekaart() {
+  const s = d.zee, o = ander_(), begin = () => doe('zee', { wat: 'nieuw', ...(s ? { toch: true } : {}) })
+  if (!s) return kaart('Zeeslag', h('p', {}, 'Verstop je vijf boten en schiet die van de ander uit het water. Raak? Dan mag je nog een keer.'), h('div.knoppen', {}, h('button.knop', { onclick: begin }, 'Begin')), telling(d.zeestand))
+  const schil = (...k) => h('section.kaart', {}, h('h2', {}, 'Zeeslag', stopKnop('zee', s.fase === 'einde')), ...k)
+  if (s.fase === 'zetten') {
+    if (s.klaar[d.wie]) return schil(h('p', { style: { fontWeight: 650 } }, `Jouw vloot ligt klaar. ${naam(o)} is nog aan het schuiven.`), zeebord(s.boten, [], null, { naam: 'Jouw boten' }))
+    const leg = (i, x, y, v) => doe('zee', { wat: 'leg', i, x, y, v })
+    return schil(h('p', {}, 'Waar verstop je ze? Tik op een boot en dan op een leeg vakje. Nog een tik op dezelfde boot draait hem.'), zeebord(s.boten, [], (c, i) => { if (i === undefined) leg(boot, c % 10, Math.floor(c / 10), s.boten[boot].v); else if (i === boot) leg(i, s.boten[i].x, s.boten[i].y, !s.boten[i].v); else { boot = i; teken() } }, { naam: 'Jouw boten', kies: boot, leg: true }),
+      h('div.knoppen', {}, h('button.knop.licht', { onclick: () => doe('zee', { wat: 'schud' }) }, 'Schud'), h('button.knop', { onclick: () => doe('zee', { wat: 'klaar' }) }, 'Zo liggen ze goed')), s.klaar[o] && h('p.stil', { style: { marginTop: '10px' } }, `${naam(o)} is al klaar.`))
+  }
+  const l = s.laatst, mijn = s.beurt === d.wie, bericht = l ? `${l.w === d.wie ? 'Jij schoot' : `${naam(l.w)} schoot`} op ${zeevak(l.vak)}: ${l.zonk ? `gezonken! Een boot van ${l.zonk}.` : l.raak ? 'raak!' : 'plons.'}` : 'De eerste kogel is altijd spannend.'
+  return schil(s.fase === 'einde' ? winst(s.uit) : h('p', { style: { fontWeight: 650 }, 'aria-live': 'polite' }, mijn ? 'Jij bent. Waar schiet je?' : `${naam(o)} zoekt jouw boten.`), h('p.stil', {}, bericht),
+    h('h3.plek', {}, `De zee van ${naam(o)}, nog ${s.over[o]} ${s.over[o] === 1 ? 'boot' : 'boten'}`), zeebord(s.weg, s.mijn, mijn ? c => doe('zee', { wat: 'schiet', vak: c }) : null, { naam: `De zee van ${naam(o)}`, net: l?.w === d.wie ? l.vak : undefined }),
+    h('h3.plek', {}, `Jouw zee, nog ${s.over[d.wie]} ${s.over[d.wie] === 1 ? 'boot' : 'boten'}`), zeebord(s.boten, s.hun, null, { klein: true, naam: 'Jouw zee', net: l && l.w !== d.wie ? l.vak : undefined }), s.fase === 'einde' && h('div.knoppen', {}, h('button.knop', { onclick: begin }, 'Nog een keer')), telling(d.zeestand))
+}
+
+let tikt = '', tiktnr = 0
+async function woordTik(k) {
+  const s = d?.woord; if (!s || s.klaar || s.uit) return
+  if (k === 'weg') tikt = tikt.slice(0, -1); else if (k === 'klaar') { if (tikt.length < 5) return meld('Vijf letters.'); if (await doe('woordduel', { wat: 'raad', woord: tikt, nr: s.nr })) tikt = ''; return teken() } else if (tikt.length < 5) tikt += k
+  teken()
+}
+addEventListener('keydown', e => { if (plek !== 'spelen' || spelkeus !== 'woord' || !laag.hidden || e.metaKey || e.ctrlKey || e.altKey || !d?.woord || d.woord.klaar) return; const k = e.key === 'Enter' ? 'klaar' : e.key === 'Backspace' ? 'weg' : /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : null; if (k) { e.preventDefault(); woordTik(k) } })
+function woordkaart() {
+  const s = d.woord, o = ander_(), begin = () => { tikt = ''; doe('woordduel', { wat: 'nieuw', ...(s ? { toch: true } : {}) }) }
+  if (!s) return kaart('Woordduel', h('p', {}, 'Jullie zoeken allebei hetzelfde woord van vijf letters, in zes keer. Groen staat goed, geel zit er wel in maar ergens anders. Van de ander zie je alleen de kleuren.'), h('div.knoppen', {}, h('button.knop', { onclick: begin }, 'Begin')), telling(d.woordstand))
+  if (tiktnr !== s.nr) { tiktnr = s.nr; tikt = '' }
+  const kleur = {}; for (const r of s.mijn) [...r.t].forEach((l, i) => { kleur[l] = Math.max(kleur[l] ?? 0, r.k[i]) })
+  const rij = (r, open) => h('div.woordrij', {}, Array.from({ length: 5 }, (_, i) => h('i', { class: r ? `k${r.k[i]}` : open?.[i] ? 'tik' : '' }, r ? r.t?.[i] || '' : open?.[i] || ''))), rijen = (l, open) => Array.from({ length: s.keren }, (_, i) => rij(l[i], i === l.length ? open : null))
+  const toets = k => h('button', { class: k === 'klaar' || k === 'weg' ? 'breed' : kleur[k] !== undefined ? `k${kleur[k]}` : '', 'aria-label': k === 'weg' ? 'Wis' : k === 'klaar' ? 'Klaar' : k, onclick: () => woordTik(k) }, k === 'klaar' ? '✓' : k === 'weg' ? '⌫' : k)
+  return h('section.kaart.woordduel', {}, h('h2', {}, 'Woordduel', s.uit ? stopKnop('woordduel', true) : stopKnop('woordduel')),
+    s.uit ? [winst(s.uit, 'Gelijk. Even slim.'), h('p', { style: { textAlign: 'center', marginBottom: '10px' } }, `Het woord was ${s.woord}.`)] : h('p.stil', { style: { marginBottom: '10px' } }, s.klaar ? `Het was ${s.woord}. ${naam(o)} is nog bezig, dus mond dicht.` : s.hunklaar ? `${naam(o)} is al klaar. Geen druk.` : 'Wie heeft de minste beurten nodig?'),
+    h('div.duel', {}, h('div', {}, rijen(s.mijn, s.klaar ? '' : tikt), h('small', {}, 'Jij')), h('div.tegen', {}, rijen(s.hun, ''), h('small', {}, naam(o)))),
+    !s.klaar && !s.uit && h('div.toetsen', {}, ['qwertyuiop', 'asdfghjkl'].map(r => h('div', {}, [...r].map(toets))), h('div', {}, toets('klaar'), [...'zxcvbnm'].map(toets), toets('weg'))), s.uit && h('div.knoppen', {}, h('button.knop', { onclick: begin }, 'Nog een woord')), telling(d.woordstand))
+}
+
+let quizTikker
+function quizkaart(soort) {
+  clearInterval(quizTikker)
+  const s = d.quiz?.soort === soort ? d.quiz : null, muziek = soort === 'muziek', titel = muziek ? 'Muziekquiz' : 'Filmquiz', stand_ = muziek ? d.muziekquizstand : d.filmquizstand, zet = (wat, eig = {}) => doe('quiz', { wat, nr: d.quiz?.nr, ...eig })
+  const begin = lijst => { if (d.quiz && d.quiz.fase !== 'einde' && !confirm(`Er loopt nog een ${d.quiz.soort}quiz. Die stoppen?`)) return; doe('quiz', { wat: 'nieuw', soort, toch: true, ...(lijst ? { lijst } : {}) }, muziek ? 'De JBL Bar gaat aan. Even geduld.' : undefined) }
+  const regels = h('p.stil', { style: { marginTop: '8px' } }, 'Tien vragen. Goed is twee punten, en wie het eerst goed antwoordt krijgt er een bij.')
+  if (!s || s.fase === 'einde') {
+    const uit = s && [winst(s.uit), puntenrij(s.punten)], eigen = (d.muzieklijsten || []).filter(l => l.eigen)
+    if (!muziek) return kaart(s ? ['Filmquiz', stopKnop('quiz', true)] : 'Filmquiz', uit || [h('p', {}, 'Over de films die jullie zelf in huis hebben. Herken de poster, het verhaal, de spelers of het jaar.'), regels], h('div.knoppen', {}, h('button.knop', { onclick: () => begin() }, s ? 'Nog een keer' : 'Begin')), telling(stand_))
+    return kaart(s ? ['Muziekquiz', stopKnop('quiz', true)] : 'Muziekquiz', uit || [h('p', {}, 'Echte nummers van Spotify op de JBL Bar. De bar gaat vanzelf aan.'), regels], h('h3.plek', { style: { marginBottom: '10px' } }, 'Kies wat je wilt horen'), h('div.genres', {}, (d.muzieklijsten || []).map(l => h('button', { onclick: () => begin(l.id) }, h('span', { 'aria-hidden': 'true' }, l.icoon), l.naam))),
+      h('div.knoppen', {}, h('button.knop.licht', { onclick: () => formulier('Eigen lijst van Spotify', [['naam', 'Hoe noemen jullie hem?'], ['link', 'Link van de afspeellijst']], 'muzieklijst', {}, 'Staat erbij.') }, 'Eigen lijst erbij'), eigen.length > 0 && h('button.knop.licht', { onclick: () => blad(h('h2', {}, 'Eigen lijsten'), eigen.map(l => h('div.rij', {}, h('div.tekst', {}, h('b', {}, l.naam)), h('button.knop.klein.licht', { onclick: () => { dicht(); doe('muzieklijstweg', { id: l.id }, 'Weggehaald.') } }, 'Haal weg')))) }, 'Lijsten beheren')), telling(stand_))
+  }
+  const schil = (...k) => h('section.kaart.quiz', {}, h('h2', {}, titel, stopKnop('quiz')), ...k, muziek && h('div.knoppen', {}, h('button.knop.klein.licht', { onclick: () => knopje('spel_zachter') }, 'Zachter'), h('button.knop.klein.licht', { onclick: () => knopje('spel_harder') }, 'Harder')))
+  if (s.fase === 'wacht') return schil(s.mis ? [h('p', {}, s.mis), h('div.knoppen', {}, h('button.knop', { onclick: () => zet('opnieuw') }, 'Probeer opnieuw'))] : h('p', { style: { textAlign: 'center', padding: '26px 0', fontWeight: 650 } }, s.ronde ? '🎵 Het volgende nummer komt eraan…' : '🎵 De JBL Bar wordt wakker…'))
+  const v = s.vraag, open = s.fase === 'uitslag', o = ander_(); let tijd = null
+  if (!open) { const eind = Date.now() + s.over, klok = h('span.klok', { role: 'timer' }), streep = h('i'), loop = () => { const r = Math.max(eind - Date.now(), 0); klok.textContent = Math.ceil(r / 1000); streep.style.width = `${r / s.tijd * 100}%`; klok.classList.toggle('haast', r < 10000); if (!r) { clearInterval(quizTikker); setTimeout(async () => { try { d = await vraag('/api/alles'); teken() } catch { /* zo weer */ } }, 400) } }; loop(); quizTikker = setInterval(loop, 250); tijd = h('div.tijd', {}, h('div.balkje', {}, streep), klok) }
+  return schil(h('p.stil', {}, `Vraag ${s.ronde} van ${s.rondes}${muziek ? `, ${s.lijstnaam}` : ''}`), tijd, h('p.vraagtekst', {}, v.v), v.beeld && h('div.raadfoto', { class: `raadfoto${v.scherp ? ' scherp' : ''}` }, h('img', { src: met(`/api/poster?quiz=${s.nr}`), alt: v.scherp ? v.meer : 'Een wazige filmposter' })), v.tekst && h('p.verhaaltje', {}, v.tekst),
+    h('div.antwoorden', {}, v.o.map((t, i) => h('button', { class: open ? i === v.goed ? 'goed' : i === s.mijn || i === s.hun ? 'mis' : '' : i === s.mijn ? 'gekozen' : '', disabled: open || s.mijn !== null || null, onclick: () => zet('kies', { i }) }, h('b', {}, t), open && (i === s.mijn || i === s.hun) && h('small', {}, [i === s.mijn && 'jij', i === s.hun && naam(o)].filter(Boolean).join(' en '))))),
+    open ? [h('p', { style: { fontWeight: 650, marginTop: '12px', overflowWrap: 'anywhere' } }, `${muziek ? '🎵 ' : ''}${v.meer}`), h('p.stil', {}, ['m', 'a'].map(w => `${naam(w)} ${s.erbij[w] ? `+${s.erbij[w]}` : 'niets'}`).join(', ')), h('div.knoppen', {}, h('button.knop', { onclick: () => zet('volgende') }, s.ronde >= s.rondes ? 'Naar de uitslag' : muziek ? 'Volgend nummer' : 'Volgende vraag'))] : s.mijn !== null ? h('p.stil', { style: { marginTop: '12px' } }, `Genoteerd. Nu ${naam(o)} nog.`) : s.klaar ? h('p.stil', { style: { marginTop: '12px' } }, `${naam(o)} heeft al gekozen.`) : null, puntenrij(s.punten))
+}
+
+// Katten
+const datum = t => nl({ day: 'numeric', month: 'long', year: 'numeric' }, t)
+function kattenkaart() {
+  if (!d.katten) return null
+  const zorg = k => { const z = k.zorg[0]; return k.alarm ? 'Let op het gewicht' : !z ? '' : z.nog < 0 ? `${z.naam} is te laat` : z.nog <= 21 ? `${z.naam} ${z.nog === 0 ? 'vandaag' : `over ${z.nog} ${z.nog === 1 ? 'dag' : 'dagen'}`}` : '' }
+  return kaart('De katten', !d.katten.length && h('p.stil', {}, 'Bewaar hier het paspoort, het chipnummer, de prikken, het gewicht en de verzekering. Jullie zien allebei hetzelfde.'), d.katten.map(k => h('button.rij', { onclick: () => katBlad(k.id) }, katfoto(k), h('div.tekst', {}, h('b', {}, k.naam), h('span.stil', {}, [k.leeftijd, k.gewichten.length ? `${getal(k.gewichten.at(-1).kilo)} kilo` : ''].filter(Boolean).join(', ') || 'Tik om aan te vullen'), zorg(k) && h('div.bijna', {}, zorg(k))), h('span', { 'aria-hidden': 'true' }, '›'))), h('div.knoppen', {}, h('button.knop.licht', { onclick: () => katForm({ verzekeraar: 'Ohra' }) }, 'Kat toevoegen')), artsDeel())
+}
+const katfoto = (k, groot) => k.foto ? h('img', { class: groot ? 'katfoto groot' : 'katfoto', src: met(`/api/kat/foto?id=${k.id}&v=${k.foto}`), alt: '' }) : h('span.icoon', { 'aria-hidden': 'true' }, '🐈')
+const katForm = k => formulier(k.id ? 'Gegevens aanpassen' : 'Kat toevoegen', [['naam', 'Naam'], ['geboren', 'Geboren op', 'date'], ['ras', 'Ras en kleur'], ['chip', 'Chipnummer'], ['paspoort', 'Paspoortnummer'], ['verzekeraar', 'Verzekerd bij'], ['polis', 'Polisnummer'], ['notitie', 'Goed om te weten', 'textarea']], 'kat', { ...k, wat: 'bewaar' }, 'Bewaard.', undefined, v => ({ wat: 'bewaar', id: k.id, naam: v.naam, geboren: v.geboren, ras: v.ras, chip: v.chip, paspoort: v.paspoort, verzekeraar: v.verzekeraar, polis: v.polis, notitie: v.notitie }))
+async function bestandNaar(pad, body, soort, zeg) { try { const r = await fetch(met(pad), { method: 'POST', headers: { 'Content-Type': soort }, body }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).fout || 'Er ging iets mis.'); d = await vraag('/api/alles'); meld(zeg); teken(); return true } catch (e) { meld(e.message); return false } }
+/** De pdf openen. Op de iPhone via het deelvenster, want een pdf midden in een webapp heeft daar geen terugknop. */
+async function polisOpen(k, e) {
+  const knop = e.currentTarget, t = knop.textContent; knop.textContent = 'Openen…'
+  try {
+    const r = await fetch(met(`/api/kat/polis?id=${k.id}`)); if (!r.ok) throw new Error('De polis is niet te openen.'); const b = await r.blob(), f = new File([b], `Polis ${k.naam}.pdf`, { type: 'application/pdf' })
+    if (navigator.standalone && navigator.canShare?.({ files: [f] })) { knop.textContent = 'Bekijk of bewaar'; knop.onclick = null; try { await navigator.share({ files: [f] }) } catch (x) { if (x.name === 'NotAllowedError') meld('Tik nog een keer.') } } else if (!window.open(met(`/api/kat/polis?id=${k.id}`), '_blank')) location.href = met(`/api/kat/polis?id=${k.id}`)
+  } catch (x) { meld(x.message) } knop.textContent = t
+}
+function katBlad(id) {
+  const k = d.katten.find(k => k.id === id); if (!k) return dicht()
+  const verder = async p => { if (await p) katBlad(id) }, kat = (eig, zeg) => verder(doe('kat', { id, ...eig }, zeg)), feit = (n, v, kopie) => v ? h('div.feit', {}, h('span.stil', {}, n), kopie ? h('button', { 'aria-label': `${n} ${v}, kopieer`, onclick: async () => { try { await navigator.clipboard.writeText(v); meld('Gekopieerd.') } catch { meld(v) } } }, v, ' ⧉') : h('b', {}, v)) : null
+  const kies = (tekst, accept, pak) => h('label.knop.licht.klein', {}, tekst, h('input.verstopt', { type: 'file', accept, onchange: async e => { const f = e.target.files[0]; e.target.value = ''; if (f) verder(pak(f)) } }))
+  const g = k.gewichten, lo = Math.min(...g.map(x => x.kilo)), hi = Math.max(...g.map(x => x.kilo)), zorgForm = z => { const f = h('form', { onsubmit: e => { e.preventDefault(); const v = Object.fromEntries(new FormData(f)); kat({ wat: 'zorg', zorg: z.id, ...v }, 'Genoteerd.') } }, h('h2', {}, z.id ? z.naam : 'Zorg toevoegen'), !z.id && h('div.chips', {}, [['Inenting', 12], ['Ontwormen', 3], ['Vlooienmiddel', 1], ['Controle dierenarts', 12]].map(([n, m]) => h('button', { type: 'button', onclick: () => { f.elements.naam.value = n; f.elements.maanden.value = m } }, n))), h('label', { for: 'zn' }, 'Wat'), h('input', { id: 'zn', name: 'naam', value: z.naam || '', maxlength: '60' }), h('label', { for: 'zl' }, 'Voor het laatst gedaan op'), h('input', { id: 'zl', name: 'laatst', type: 'date', value: z.laatst || d.vandaag, max: d.vandaag }), h('label', { for: 'zm' }, 'Opnieuw na hoeveel maanden'), h('input', { id: 'zm', name: 'maanden', inputmode: 'numeric', value: String(z.maanden || 12) }), h('div.knoppen', {}, h('button.knop', { type: 'submit' }, 'Bewaar'), z.id && h('button.knop.licht', { type: 'button', onclick: () => kat({ wat: 'zorgweg', zorg: z.id }, 'Weggehaald.') }, 'Haal weg'), h('button.knop.licht', { type: 'button', onclick: () => katBlad(id) }, 'Terug'))); blad(f) }
+  blad(k.foto ? katfoto(k, true) : null, h('h2', { style: { marginBottom: '2px' } }, k.naam), h('p.stil', {}, [k.ras, k.leeftijd, k.geboren && `geboren op ${datum(k.geboren)}`].filter(Boolean).join(', ')), k.alarm && h('p.laat', { style: { marginTop: '10px' } }, k.alarm),
+    h('h3', {}, 'Paspoort'), feit('Chipnummer', k.chip, true), feit('Paspoortnummer', k.paspoort, true), !k.chip && !k.paspoort && h('p.stil', {}, 'Nog niet ingevuld.'), k.notitie && h('p', { style: { marginTop: '8px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, k.notitie),
+    h('h3', {}, 'Verzekering'), feit('Verzekerd bij', k.verzekeraar), feit('Polisnummer', k.polis, true), !k.polis && h('p.stil', {}, 'Nog geen polisnummer.'),
+    h('div.knoppen', { style: { marginTop: '10px' } }, k.pdf && h('button.knop.klein', { onclick: e => polisOpen(k, e) }, '📄 Open de polis'), kies(k.pdf ? 'Andere pdf' : '📄 Polis als pdf erbij', 'application/pdf,.pdf', f => bestandNaar(`/api/kat/polis?id=${id}&naam=${encodeURIComponent(f.name)}`, f, 'application/pdf', 'De polis is bewaard.'))), k.pdf && h('p.stil', { style: { fontSize: '14px', marginTop: '6px', overflowWrap: 'anywhere' } }, `${k.pdf.naam}, toegevoegd op ${nl({ day: 'numeric', month: 'long' }, k.pdf.op)}. `, h('button', { style: { textDecoration: 'underline' }, onclick: () => confirm('De pdf weghalen?') && kat({ wat: 'pdfweg' }, 'Weggehaald.') }, 'Haal weg')),
+    h('h3', {}, 'Gewicht'), g.length > 1 && h('div.gewichten', { role: 'img', 'aria-label': `Van ${lo} tot ${hi} kilo` }, g.slice(-14).map(x => h('i', { style: { height: `${25 + (hi > lo ? (x.kilo - lo) / (hi - lo) : .5) * 75}%` } }))), g.slice(-4).reverse().map(x => h('div.feit', {}, h('span.stil', {}, datum(x.op)), h('span', {}, h('b', {}, `${getal(x.kilo)} kilo `), h('button', { 'aria-label': `Meting van ${datum(x.op)} weg`, style: { padding: '4px 8px' }, onclick: () => confirm('Deze meting weghalen?') && kat({ wat: 'gewichtweg', op: x.op }) }, '✕')))),
+    (() => { const i = h('input', { inputmode: 'decimal', placeholder: 'Kilo, zoals 4,3', 'aria-label': 'Nieuw gewicht in kilo' }); return h('form.erbij', { onsubmit: e => { e.preventDefault(); if (i.value.trim()) kat({ wat: 'gewicht', kilo: i.value }, 'Gewogen.') } }, i, h('button.knop', { type: 'submit', 'aria-label': 'Voeg gewicht toe' }, '+')) })(),
+    h('h3', {}, 'Zorg'), k.zorg.map(z => h('div.rij', {}, h('button.tekst', { style: { textAlign: 'left' }, onclick: () => zorgForm(z) }, h('b', {}, z.naam), h('span', { class: z.nog < 0 ? 'laat' : 'stil' }, z.nog < 0 ? `Had op ${datum(z.op)} gemoeten` : z.nog === 0 ? 'Vandaag' : `Weer op ${datum(z.op)}`)), h('button.knop.klein.licht', { onclick: () => kat({ wat: 'zorg', zorg: z.id, naam: z.naam, maanden: z.maanden, laatst: d.vandaag }, 'Gedaan. De kat is het er niet mee eens.') }, 'Gedaan'))), h('div.knoppen', {}, h('button.knop.klein.licht', { onclick: () => zorgForm({}) }, 'Prik of controle toevoegen')),
+    h('div.knoppen', { style: { marginTop: '22px' } }, h('button.knop', { onclick: () => katForm(k) }, 'Pas gegevens aan'), kies(k.foto ? '📷 Andere foto' : '📷 Foto erbij', 'image/*', async f => bestandNaar(`/api/kat/foto?id=${id}`, await kleiner(f).catch(() => new Blob()), 'image/jpeg', 'Wat een model.'))), h('div.knoppen', {}, h('button.knop.klein.licht.laat', { onclick: () => confirm(`Alles van ${k.naam} weghalen, ook de foto en de polis? Dit kan niet terug.`) && (dicht(), doe('kat', { id, wat: 'weg' }, 'Weggehaald.')) }, 'Verwijder deze kat')))
+}
+function artsDeel() {
+  const x = d.dierenarts, form = () => formulier('Dierenarts', [['naam', 'Naam'], ['telefoon', 'Telefoon', 'tel'], ['spoed', 'Spoednummer', 'tel'], ['adres', 'Adres'], ['tijden', 'Open', 'textarea'], ['site', 'Website', 'url']], 'dierenarts', x || {}, 'Bewaard.'), bel = t => 'tel:' + t.replace(/[^\d+]/g, '')
+  if (!x) return h('div.vraagje', {}, h('b', {}, 'Dierenarts'), h('div.knoppen', {}, h('button.knop.licht', { onclick: form }, 'Vul de dierenarts in')))
+  return h('div.vraagje', {}, h('div.regel', {}, h('b', {}, `🩺 ${x.naam}`), h('button', { class: 'stil', style: { textDecoration: 'underline', padding: '6px' }, onclick: form }, 'Wijzig')), x.adres && h('p.stil', {}, x.adres), x.tijden && h('p.stil', { style: { whiteSpace: 'pre-line', marginTop: '6px' } }, x.tijden),
+    h('div.knoppen', {}, x.telefoon && h('a.knop', { href: bel(x.telefoon) }, '📞 Bel'), x.spoed && h('a.knop', { href: bel(x.spoed) }, '🚑 Spoed'), x.adres && h('a.knop.licht', { href: 'https://maps.apple.com/?daddr=' + encodeURIComponent(x.adres), target: '_blank', rel: 'noopener' }, 'Route'), x.site && h('a.knop.licht', { href: x.site, target: '_blank', rel: 'noopener' }, 'Website')), x.telefoon && h('p.stil', { style: { marginTop: '8px' } }, x.telefoon))
+}
+
 // Uitjes
 function uitjes() {
   const open = d.uitjes.filter(u => !u.geweest), was = d.uitjes.filter(u => u.geweest)
@@ -324,13 +442,16 @@ const uitjeBlad = u => blad(h('h2', {}, u.naam), u.adres && h('p', {}, u.adres),
 // Rad
 let hoek = 0
 // Spelen: één spel tegelijk in beeld
-let spelkeus = lees('spelkeus') || 'yahtzee'
+let spelkeus = ''
+const spellen = [['muziek', '🎵', 'Muziekquiz', 'Spotify op de JBL Bar'], ['film', '🎬', 'Filmquiz', 'Over jullie eigen films'], ['kent', '💞', 'Wie kent wie', 'Raad wat de ander kiest'], ['zee', '🚢', 'Zeeslag', 'Zink de vloot'], ['woord', '🔤', 'Woordduel', 'Vijf letters, zes keer'], ['yahtzee', '🎲', 'Yahtzee', 'Drie keer gooien'], ['schets', '✏️', 'Teken en raad', 'Kunst, of zoiets'], ['dertig', '⏱️', '30 seconden', 'Ook met visite'], ['galg', '🐈', 'Galgje', 'Met een kat'], ['moord', '🔎', 'Moordspel', 'Met z’n allen'], ['rad', '🎡', 'Rad van fortuin', 'Laat het lot kiezen']]
 function spelen() {
   const loopt = spel && !spel.geen, y = d.yahtzee, s = d.schets, g = d.galg
   const beurt = { moord: loopt, yahtzee: y && y.beurt === d.wie, schets: s && (s.fase === 'woord' ? s.tekenaar === d.wie : s.fase === 'bezig'), dertig: d.dertig && ((d.dertig.fase === 'klaar' && d.dertig.uitlegger === d.wie) || (['bezig', 'tel'].includes(d.dertig.fase) && d.dertig.uitlegger === d.wie)), galg: g && !g.uit && g.van && g.van !== d.wie }
-  const keus = [['yahtzee', '🎲', 'Yahtzee'], ['schets', '✏️', 'Tekenen'], ['dertig', '⏱️', '30 seconden'], ['galg', '🐈', 'Galgje'], ['moord', '🔎', 'Moordspel'], ['rad', '🎡', 'Rad']]
-  return [h('nav.spelkeus', { 'aria-label': 'Kies een spel' }, keus.map(([k, i, n]) => h('button', { 'aria-pressed': String(spelkeus === k), onclick: () => { spelkeus = k; onthoud('spelkeus', k); teken(); if (k === 'moord') haalSpel() } }, h('span', { 'aria-hidden': 'true' }, i), n, beurt[k] && h('i', { title: 'Hier wordt op je gewacht', 'aria-label': 'Hier wordt op je gewacht' })))),
-    { yahtzee: yahtzeekaart, schets: schetskaart, dertig: dertigkaart, galg: galgkaart, moord: spelkaart, rad: radkaart }[spelkeus]?.() || yahtzeekaart()]
+  const k = d.kent, z = d.zee, o = d.woord, q = d.quiz, wacht = soort => q?.soort === soort && ((q.fase === 'vraag' && q.mijn === null) || q.fase === 'uitslag')
+  Object.assign(beurt, { kent: k && (k.fase === 'uitslag' || (k.fase === 'kies' && k.mijn === null)), zee: z && (z.beurt === d.wie || (z.fase === 'zetten' && !z.klaar[d.wie])), woord: o && !o.uit && !o.klaar, film: wacht('film'), muziek: wacht('muziek') || (q?.soort === 'muziek' && q.fase === 'wacht') })
+  if (!spellen.some(x => x[0] === spelkeus)) return [h('div.speltegels', {}, spellen.map(([id, i, n, t]) => h('button', { onclick: () => { spelkeus = id; teken(); scrollTo(0, 0); if (id === 'moord') haalSpel() } }, h('span', { 'aria-hidden': 'true' }, i), h('b', {}, n), h('small', { class: beurt[id] ? 'bijna' : '' }, beurt[id] ? 'Jij bent aan zet' : t))))]
+  return [h('button.terug', { onclick: () => { spelkeus = ''; teken(); scrollTo(0, 0) } }, '‹ Alle spellen', Object.entries(beurt).some(([id, x]) => x && id !== spelkeus) && h('i', { 'aria-label': 'Er wacht nog een spel op je' })),
+    { yahtzee: yahtzeekaart, schets: schetskaart, dertig: dertigkaart, galg: galgkaart, moord: spelkaart, rad: radkaart, kent: kentkaart, zee: zeekaart, woord: woordkaart, film: () => quizkaart('film'), muziek: () => quizkaart('muziek') }[spelkeus]()]
 }
 
 // Yahtzee
@@ -467,6 +588,12 @@ function woordBlad() {
   blad(h('form', { onsubmit: async e => { e.preventDefault(); if (await galg({ wat: 'nieuw', woord: w.value, hint: t.value, toch: true }, 'Het woord ligt klaar.')) dicht() } }, h('h2', {}, `Een woord voor ${naam(d.wie === 'm' ? 'a' : 'm')}`), h('label', { for: 'gw' }, 'Het woord'), w, h('label', { for: 'gt' }, 'Hint'), t, h('div.knoppen', {}, h('button.knop', { type: 'submit' }, 'Leg klaar'), h('button.knop.licht', { type: 'button', onclick: dicht }, 'Annuleer'))))
 }
 function gokBlad() { const w = h('input', { id: 'go', type: 'text', maxlength: '40', autocomplete: 'off', autocapitalize: 'none' }); blad(h('form', { onsubmit: e => { e.preventDefault(); const v = w.value; dicht(); galg({ wat: 'woord', woord: v }) } }, h('h2', {}, 'Wat is het woord?'), w, h('p.stil', { style: { margin: '10px 0' } }, 'Heb je het mis, dan komt de kat een stap dichterbij.'), h('div.knoppen', {}, h('button.knop', { type: 'submit' }, 'Dit is het'), h('button.knop.licht', { type: 'button', onclick: dicht }, 'Toch niet')))) }
+/** Alles wat op het rad staat: erbij zetten, eraf halen en weer terugzetten. */
+function radLijst(r) {
+  const i = h('input', { type: 'text', maxlength: '60', placeholder: 'Zet iets op het rad', 'aria-label': 'Zet iets op het rad', enterkeyhint: 'done', autocomplete: 'off' })
+  return h('div', { style: { marginTop: '16px' } }, h('form.erbij', { onsubmit: async e => { e.preventDefault(); const t = i.value.trim(); if (!t) return; i.blur(); await doe('radoptie', { id: r.id, optie: t }, `${t} staat erbij.`) } }, i, h('button.knop', { type: 'submit', 'aria-label': 'Zet erbij' }, '+')),
+    h('div.radopties', {}, r.opties.map(o => h('span', { class: r.erbij.includes(o) ? 'zelf' : '' }, o, h('button', { 'aria-label': `Haal ${o} eraf`, onclick: () => doe('radoptie', { id: r.id, optie: o, weg: true }) }, '✕')))), r.weg.length > 0 && h('div.knoppen', {}, h('button.knop.klein.licht', { onclick: () => doe('radterug', { id: r.id }, 'Alles staat er weer op.') }, `Zet alles terug (${r.weg.length})`)))
+}
 function radkaart() {
   const r = d.raden.find(r => r.id === rad) || d.raden[0]; if (!r) return kaart('Rad van fortuin', h('p.stil', {}, 'Nog geen rad.'))
   const n = Math.max(r.opties.length, 1), kleur = ['#2f6fed', '#d6457a', '#1d8a5f', '#c2541b', '#6a4fd0', '#0f7f93', '#a3741a'], ns = 'http://www.w3.org/2000/svg', s = (t, a, x) => { const e = document.createElementNS(ns, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (x) e.textContent = x; return e }
@@ -474,9 +601,9 @@ function radkaart() {
   if (n === 1) g.append(s('circle', { r: 100, fill: kleur[0] }))
   r.opties.forEach((o, i) => { const a = i / n * 2 * Math.PI - Math.PI / 2, b = (i + 1) / n * 2 * Math.PI - Math.PI / 2; if (n > 1) g.append(s('path', { d: `M0 0L${100 * Math.cos(a)} ${100 * Math.sin(a)}A100 100 0 ${n < 2 ? 1 : 0} 1 ${100 * Math.cos(b)} ${100 * Math.sin(b)}Z`, fill: kleur[(i + (i === n - 1 && n % kleur.length === 1 ? 1 : 0)) % kleur.length], stroke: '#fff', 'stroke-width': 1 })); g.append(s('text', { x: 87, y: 0, fill: '#fff', 'font-size': n > 12 ? 7 : n > 8 ? 8.5 : 10.5, 'font-weight': 700, 'text-anchor': 'end', 'dominant-baseline': 'central', transform: `rotate(${(i + .5) / n * 360 - 90})` }, o.length > 17 ? o.slice(0, 16) + '…' : o)) })
   svg.append(g, s('circle', { r: 13, fill: '#fff' }), s('path', { d: 'M-9 -111L9 -111L0 -90Z', fill: '#ffc861', stroke: '#1c2340', 'stroke-width': 1.5 }))
-  const laatst = d.gedraaid[r.id], uit = h('div.uitslag', { 'aria-live': 'polite' }, laatst ? laatst.uit : '')
-  return kaart('Rad van fortuin', h('div.chips', { style: { marginBottom: '12px' } }, d.raden.map(x => h('button', { 'aria-pressed': String(x.id === r.id), onclick: () => { rad = x.id; onthoud('rad', rad); hoek = 0; teken() } }, x.naam))), svg, uit,
-    h('div.knoppen', {}, h('button.knop', { disabled: !r.opties.length, onclick: async e => { const k = e.currentTarget; k.disabled = true; try { const x = await vraag('/api/doe', { actie: 'draai', id: r.id, stil: true }); d.gedraaid[r.id] = { uit: x.uit }; uit.textContent = ''; const doel = 360 - (x.index + .5) / n * 360; hoek += 1800 + ((doel - hoek % 360) + 360) % 360; g.style.transform = `rotate(${hoek}deg)`; setTimeout(() => { uit.textContent = x.uit; k.disabled = false }, 4100) } catch (f) { meld(f.message); k.disabled = false } } }, 'Draai'), !tablet && h('button.knop.licht', { onclick: () => radForm(r) }, 'Pas aan')), !tablet && h('div.knoppen', { style: { marginTop: '10px' } }, h('button.knop.licht', { onclick: () => radForm({ opties: [] }) }, 'Nieuw rad')))
+  const laatst = d.gedraaid[r.id], uit = h('div.uitslag', { 'aria-live': 'polite' }, laatst ? laatst.uit : ''), rest = h('div.radrest', {}), naar = x => { rest.replaceChildren(...(tablet || !x || !r.opties.includes(x) ? [] : [h('button.knop.klein.licht', { onclick: () => doe('radoptie', { id: r.id, optie: x, weg: true }, `${x} is van het rad af.`) }, `Haal ${x} eraf`)])) }; naar(laatst?.uit)
+  return kaart('Rad van fortuin', h('div.chips', { style: { marginBottom: '12px' } }, d.raden.map(x => h('button', { 'aria-pressed': String(x.id === r.id), onclick: () => { rad = x.id; onthoud('rad', rad); hoek = 0; teken() } }, x.naam))), svg, uit, rest,
+    h('div.knoppen', {}, h('button.knop', { disabled: !r.opties.length, onclick: async e => { const k = e.currentTarget; k.disabled = true; try { const x = await vraag('/api/doe', { actie: 'draai', id: r.id, stil: true }); d.gedraaid[r.id] = { uit: x.uit }; uit.textContent = ''; naar(); const doel = 360 - (x.index + .5) / n * 360; hoek += 1800 + ((doel - hoek % 360) + 360) % 360; g.style.transform = `rotate(${hoek}deg)`; setTimeout(() => { uit.textContent = x.uit; naar(x.uit); k.disabled = false }, 4100) } catch (f) { meld(f.message); k.disabled = false } } }, 'Draai'), !tablet && !r.auto && h('button.knop.licht', { onclick: () => radForm(r) }, 'Pas aan')), !tablet && radLijst(r), !tablet && h('div.knoppen', { style: { marginTop: '10px' } }, h('button.knop.licht', { onclick: () => radForm({ opties: [] }) }, 'Nieuw rad')))
 }
 const radForm = r => formulier(r.id ? 'Rad aanpassen' : 'Nieuw rad', [['naam', 'Wat moet het rad beslissen?'], ['opties', 'De keuzes, elk op een eigen regel', 'textarea']], 'rad', { ...r, opties: r.opties.join('\n') }, 'Het lot is er klaar voor.', r.id && !['afwas', 'eten', 'film'].includes(r.id) && (() => doe('radweg', { id: r.id })), v => ({ ...v, opties: v.opties.split('\n') }))
 
@@ -543,7 +670,6 @@ function teken() {
   const inhoud = tablet ? (d.koken ? [kookkaart()] : muur()) : { vandaag, huis, films, eten, uitjes, spelen: spelen }[plek]()
   app.replaceChildren(!tablet ? h('header.top', {}, h('div', { style: { maxWidth: '588px', margin: '0 auto' } }, h('h1', {}, d.titel), h('p', {}, groet()))) : '', h('main', {}, inhoud), tablet ? '' : h('nav.onder', { 'aria-label': 'Menu' }, tabs.map(([k, i, t]) => h('button', { 'aria-current': plek === k ? 'page' : null, onclick: () => { plek = k; onthoud('plek', k); teken(); scrollTo(0, 0); if (k === 'spelen') haalSpel(); if (k === 'eten') opEten() } }, h('span', { 'aria-hidden': 'true' }, i), t, k === 'vandaag' && n > 0 && h('i.stip', { style: { fontStyle: 'normal' }, 'aria-label': `${n} klusjes` }, n)))))
   passend()
-  const gekozen = document.querySelector('.spelkeus [aria-pressed=true]'); if (gekozen) gekozen.parentNode.scrollLeft = gekozen.offsetLeft - (gekozen.parentNode.clientWidth - gekozen.offsetWidth) / 2
   scrollTo(0, y)
 }
 let extraNodig = null
@@ -629,8 +755,8 @@ async function begin() {
     if (e.code === 401) return inloggen()
     app.replaceChildren(h('div.in', {}, h('h1', {}, 'Even geen verbinding'), h('p', {}, 'Ben je thuis op de wifi, of heb je internet?'), h('button.knop', { style: { background: '#ffc861', color: '#1c2340' }, onclick: begin }, 'Probeer opnieuw'))); return
   }
-  if (location.pathname === '/spel') plek = 'spelen'
-  const wil = new URLSearchParams(location.search).get('plek'); if (wil && ['vandaag', 'huis', 'films', 'eten', 'uitjes', 'spelen'].includes(wil)) { plek = wil; const sp = new URLSearchParams(location.search).get('spel'); if (['yahtzee', 'schets', 'dertig', 'galg', 'moord', 'rad'].includes(sp)) spelkeus = sp; history.replaceState(null, '', '/') }
+  if (location.pathname === '/spel') { plek = 'spelen'; spelkeus = 'moord' }
+  const wil = new URLSearchParams(location.search).get('plek'); if (wil && ['vandaag', 'huis', 'films', 'eten', 'uitjes', 'spelen'].includes(wil)) { plek = wil; const sp = new URLSearchParams(location.search).get('spel'); if (spellen.some(x => x[0] === sp)) spelkeus = sp; history.replaceState(null, '', '/') }
   if (plek === 'spelen') spel = await vraag('/api/spel').catch(() => null)
   teken(); live(); if (plek === 'eten') opEten()
 }
