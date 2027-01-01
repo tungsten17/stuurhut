@@ -415,7 +415,7 @@ function yahtzeeActie(b, w) {
   if (b.wat === 'nieuw') { if (y && !y.uit && y.laatst && b.toch !== true) return 'Er loopt nog een spel.'; stand.yahtzee = yahtzee.nieuw(y ? (y.begint === 'm' ? 'a' : 'm') : w); return }
   if (b.wat === 'stop') { stand.yahtzee = null; return }
   const uit = yahtzee.zet(y, b, w)
-  if (y?.uit && !y.geteld) { y.geteld = true; const s = stand.yahtzeestand ||= { m: 0, a: 0, gelijk: 0 }; s[y.uit]++; const hoog = Math.max(yahtzee.totaal(y.blad.m).alles, yahtzee.totaal(y.blad.a).alles); if (hoog > (s.record?.punten || 0)) s.record = { punten: hoog, wie: y.uit === 'gelijk' ? null : y.uit, op: nu() }; gewonnen('yahtzee', y.uit, { score: beide(p => yahtzee.totaal(y.blad[p]).alles), yahtzee: beide(p => y.blad[p].yahtzee > 0) }) }
+  if (y?.uit && !y.geteld) { y.geteld = true; const s = stand.yahtzeestand ||= { m: 0, a: 0, gelijk: 0 }; s[y.uit]++; const hoog = Math.max(yahtzee.totaal(y.blad.m).alles, yahtzee.totaal(y.blad.a).alles); if (hoog > (s.record?.punten || 0)) s.record = { punten: hoog, wie: y.uit === 'gelijk' ? null : y.uit, op: nu() }; gewonnen('yahtzee', y.uit, { score: beide(p => yahtzee.totaal(y.blad[p]).alles), yahtzee: beide(p => y.blad[p].yahtzee > 0), extra: beide(p => y.blad[p].extra || 0), bonus: beide(p => yahtzee.totaal(y.blad[p]).bonus > 0), blad: y.blad }) }
   return uit
 }
 
@@ -514,7 +514,7 @@ function dertigActie(b, w) {
 const maandnu = () => dag().slice(0, 7)
 function gewonnen(spel, uit, x = {}) {
   const d_ = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(nu())).split(':').map(Number)
-  prijzen.win(stand, spel, uit, x, { maand: maandnu(), uur: d_[0] + d_[1] / 60, op: nu() })
+  prijzen.win(stand, spel, uit, x, { maand: maandnu(), dag: dag(), uur: d_[0] + d_[1] / 60, op: nu() })
 }
 /// De andere vier spellen werken allemaal hetzelfde: beginnen, zetten en stoppen.
 function tweespel(soort, b, w, begin, zet, x) {
@@ -527,7 +527,7 @@ function tweespel(soort, b, w, begin, zet, x) {
 }
 const beide = f => ({ m: f('m'), a: f('a') }), wissel = (s, w) => s?.begint ? (s.begint === 'm' ? 'a' : 'm') : w
 const golfActie = (b, w) => tweespel('golf', b, w, s => golf.begin(w, stand.golfoud ||= [], s?.nr || 0), s => golf.zet(s, b, w, stand.golfoud ||= [], tekst), s => ({ roos: s.roos, score: s.punten }))
-const bkeActie = (b, w) => tweespel('bke', b, w, s => bke.begin(wissel(s, w), b.gemeen === true, s?.nr || 0), s => bke.zet(s, b, w), () => ({}))
+const bkeActie = (b, w) => tweespel('bke', b, w, s => bke.begin(wissel(s, w), b.gemeen === true, s?.nr || 0), s => bke.zet(s, b, w), s => ({ gemeen: s.gemeen }))
 const keerActie = (b, w) => tweespel('keer', b, w, s => keer.begin(w, s?.nr || 0), s => keer.zet(s, b, w), s => ({ score: beide(p => keer.punten(s, p).alles), kleuren: beide(p => Object.values(s.kleur).filter(e => e[p]).length) }))
 const gezichtActie = (b, w) => tweespel('gezicht', b, w, s => gezicht.begin(wissel(s, w), s?.nr || 0), s => gezicht.zet(s, b, w), s => ({ vragen: beide(p => s.vragen[p].length) }))
 const wiebenActie = (b, w) => tweespel('wieben', b, w, s => wieben.begin(wissel(s, w), stand.wiebenoud ||= [], s?.nr || 0), s => wieben.zet(s, b, w, stand.wiebenoud ||= [], tekst), s => ({ vragen: s.vragen }))
@@ -537,11 +537,11 @@ function golfWijzer(b, w) { const s = stand.golf; if (!s || b.nr !== s.nr || s.f
 function bonActie(b, w) {
   if (!['m', 'a'].includes(w)) return false
   const p = prijzen.kast(stand), x = p.bonnen.find(x => x.id === b.id)
-  if (b.wat === 'idee') { const t = tekst(b.tekst, 80); if (!t) return 'Schrijf op wat de winnaar krijgt.'; if (p.eigen.length >= 40) return 'Veertig ideeën is genoeg.'; if (![...prijzen.BONNEN, ...p.eigen].some(y => y.toLowerCase() === t.toLowerCase())) p.eigen.push(t); return }
+  if (b.wat === 'idee') { const t = tekst(b.tekst, 80); if (!t) return 'Schrijf op wat de winnaar krijgt.'; if (p.eigen.length >= 40) return 'Veertig ideeën is genoeg.'; if (![...prijzen.BONNEN, ...p.eigen].some(y => y.toLowerCase() === t.toLowerCase())) p.eigen.push(t); prijzen.uitreiken(p, {}, nu()); return }
   if (b.wat === 'ideeweg') { p.eigen = p.eigen.filter(t => t !== b.tekst); return }
   if (!x) return false
-  if (b.wat === 'wissel') { if (x.w !== w || x.gebruikt) return false; x.gebruikt = nu(); seintje(w, `${naam(w)} wisselt een waardebon in`, x.tekst); return }
-  if (b.wat === 'gedaan') { if (!x.gebruikt) return false; x.gedaan = nu(); return }
+  if (b.wat === 'wissel') { if (x.w !== w || x.gebruikt) return false; x.gebruikt = nu(); prijzen.uitreiken(p, {}, nu()); seintje(w, `${naam(w)} wisselt een waardebon in`, x.tekst); return }
+  if (b.wat === 'gedaan') { if (!x.gebruikt) return false; x.gedaan = nu(); prijzen.uitreiken(p, {}, nu()); return }
   return false
 }
 const telUit = (naam_, uit) => { const x = stand[naam_] ||= { m: 0, a: 0, gelijk: 0 }; x[uit] = (x[uit] || 0) + 1 }
@@ -1301,6 +1301,8 @@ export function bericht(t) {
 export const toets = { stand: () => stand, zet: s => { stand = { ...leeg(), ...s } }, klusjes, week, inst }
 
 if (!TEST) {
+  // Nieuw bedachte medailles die jullie al verdiend hadden, krijg je meteen.
+  if (stand.prijzen) { prijzen.uitreiken(stand.prijzen, {}, nu()); bewaar() }
   server.listen(POORT, () => console.log('Samen luistert op', POORT))
   // Alleen bereikbaar voor het verbindingsprogramma op de server zelf, zie samen-buiten.sh.
   buitenserver.listen(POORT + 1, () => console.log('Ingang van buiten luistert op', POORT + 1))
