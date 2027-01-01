@@ -14,7 +14,7 @@ export function zet(katten, b, { id, tekst, isDag, dag, weg }) {
   if (b.wat === 'bewaar') {
     const naam = tekst(b.naam, 40); if (!naam) return 'Hoe heet de kat?'
     if (!k && katten.length >= 20) return 'Twintig katten is het maximum. Ook in het echt.'
-    const v = { naam, chip: tekst(b.chip, 40), paspoort: tekst(b.paspoort, 40), geboren: isDag(b.geboren) && b.geboren <= dag ? b.geboren : '', ras: tekst(b.ras, 60), notitie: tekst(b.notitie, 1000), verzekeraar: tekst(b.verzekeraar, 40), polis: tekst(b.polis, 40) }
+    const v = { naam, chip: tekst(b.chip, 40), paspoort: tekst(b.paspoort, 40), geboren: isDag(b.geboren) && b.geboren <= dag ? b.geboren : '', ras: tekst(b.ras, 60), notitie: tekst(b.notitie, 1000), verzekeraar: tekst(b.verzekeraar, 40), polis: tekst(b.polis, 40), papieren: Array.isArray(b.papieren) ? b.papieren.filter(Number.isInteger).slice(0, 50) : k?.papieren || [] }
     if (v.chip && !/^[\d ]{9,24}$/.test(v.chip)) return 'Een chipnummer bestaat uit cijfers, meestal vijftien.'
     if (k) Object.assign(k, v); else katten.push({ id: id(), ...v, gewichten: [], zorg: [], foto: 0, pdf: null }); return
   }

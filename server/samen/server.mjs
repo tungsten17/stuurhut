@@ -490,7 +490,7 @@ function dertigActie(b, w) {
   }
   if (b.wat === 'goed') { const i = Number(b.i); if (!(i >= 0 && i < 5) || !['bezig', 'tel'].includes(s.fase) || s.uitlegger !== w) return false; s.goed[i] = b.goed === true; if (s.fase === 'bezig' && s.goed.every(Boolean)) { clearTimeout(dertigklok); s.fase = 'tel' } return }
   if (b.wat === 'loop') {
-    if (s.fase !== 'tel') return; if (s.uitlegger !== w) return `${naam(s.uitlegger)} telt de punten.`
+    if (s.fase !== 'tel') return; if (s.duo ? s.uitlegger === w : s.uitlegger !== w) return s.duo ? `${naam(w === 'm' ? 'a' : 'm')} mag eerst rustig kijken en drukt dan door.` : `${naam(s.uitlegger)} telt de punten.`
     const t = s.teams[s.beurt], goed = s.goed.filter(Boolean).length, min = s.steen ? crypto.randomInt(3) : 0, van = t.plek; t.plek = Math.min(van + Math.max(goed - min, 0), dertig.LENGTE); s.laatst = { team: s.beurt, goed, min, van, naar: t.plek }
     if (t.plek >= dertig.LENGTE) { s.fase = 'einde'; s.winnaar = s.beurt; if (s.duo) { const x = stand.dertigstand ||= { m: 0, a: 0 }; x[s.beurt ? 'a' : 'm']++ } return }
     s.beurt = (s.beurt + 1) % s.teams.length; dertigBeurt(s); return
@@ -981,7 +981,7 @@ function aanzet(w) {
   const y = stand.yahtzee, s = schetsVoor(w), g = galgVoor(w), t = stand.dertig, k = kent.voor(stand.kent, w), z = stand.zee, o = woordduel.voor(stand.woord, w), q = quiz.voor(stand.quiz, w, nu())
   const quizt = soort => q?.soort === soort && ((q.fase === 'vraag' && q.mijn === null) || q.fase === 'uitslag')
   return Object.entries({
-    yahtzee: y && !y.uit && y.beurt === w, schets: s && (s.fase === 'woord' ? s.tekenaar === w : s.fase === 'bezig'), dertig: t && ['klaar', 'bezig', 'tel'].includes(t.fase) && t.uitlegger === w, galg: g && !g.uit && g.van && g.van !== w,
+    yahtzee: y && !y.uit && y.beurt === w, schets: s && (s.fase === 'woord' ? s.tekenaar === w : s.fase === 'bezig'), dertig: t && (t.fase === 'tel' && t.duo ? t.uitlegger !== w : ['klaar', 'bezig', 'tel'].includes(t.fase) && t.uitlegger === w), galg: g && !g.uit && g.van && g.van !== w,
     kent: k && (k.fase === 'uitslag' || (k.fase === 'kies' && k.mijn === null)), zee: z && !z.uit && (z.beurt === w || (z.fase === 'zetten' && !z.klaar[w])), woord: o && !o.uit && !o.klaar, film: quizt('film'), muziek: quizt('muziek'),
   }).filter(([, v]) => v).map(([n]) => n)
 }
