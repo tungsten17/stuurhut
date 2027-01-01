@@ -83,6 +83,8 @@ struct Samen: Sendable {
         /// Nummers van documenten in Paperless.
         var papieren: [Int]?
     }
+    /// Een spel zoals de server het aanbiedt. Nieuwe spellen verschijnen zo zonder nieuwe versie van de app.
+    struct Play: Decodable, Equatable, Hashable, Identifiable, Sendable { let id, naam: String; let emoji, detail: String? }
     struct Pin: Decodable, Equatable, Sendable { let ingesteld: Bool }
     struct Outcome: Decodable, Equatable, Sendable { let goed: [String] }
     struct State: Decodable, Equatable, Sendable {
@@ -108,6 +110,7 @@ struct Samen: Sendable {
         var dierenarts: Vet?
         /// Spellen waar jij nu iets moet doen.
         var aanzet: [String]?
+        var spellen: [Play]?
         var adres: String?
         var picnicbesteld: Cart?
         var todo: [Task] { (taken ?? []).filter { !$0.isDone } }

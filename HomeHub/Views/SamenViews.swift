@@ -425,7 +425,8 @@ struct GamesView: View {
     @Environment(ServicesStore.self) private var services
     @Environment(ServerStore.self) private var store
     @Environment(Router.self) private var router
-    @State private var path: [Game] = []
+    @State private var path: [Samen.Play] = []
+    private var games: [Samen.Play] { let own = Together.shared.state?.spellen ?? []; return own.isEmpty ? Game.allCases.map { Samen.Play(id: $0.rawValue, naam: $0.title, emoji: $0.emoji, detail: $0.detail) } : own }
     private var turns: [String] { Together.shared.state?.aanzet ?? [] }
     var body: some View {
         NavigationStack(path: $path) {
@@ -434,13 +435,13 @@ struct GamesView: View {
             } content: {
                 if let error = Together.shared.error, Together.shared.state == nil { ContentUnavailableView("Laden lukt niet", systemImage: "wifi.exclamationmark", description: Text(error)) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                    ForEach(Game.allCases.sorted { turns.contains($0.rawValue) && !turns.contains($1.rawValue) }) { g in
-                        let isOn = turns.contains(g.rawValue)
+                    ForEach(games.filter { turns.contains($0.id) } + games.filter { !turns.contains($0.id) }) { g in
+                        let isOn = turns.contains(g.id)
                         Button { path = [g] } label: {
                             VStack(alignment: .leading, spacing: 5) {
-                                HStack(alignment: .top) { Text(g.emoji).font(.system(size: 36)).accessibilityHidden(true); Spacer(); if isOn { Circle().fill(Theme.warm).frame(width: 12, height: 12).accessibilityHidden(true) } }
-                                Text(g.title).font(.body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                                Text(isOn ? "Jij bent aan zet" : g.detail).font(.system(size: 14, weight: isOn ? .semibold : .regular)).foregroundStyle(isOn ? Theme.warm : Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+                                HStack(alignment: .top) { Text(g.emoji ?? "🎲").font(.system(size: 36)).accessibilityHidden(true); Spacer(); if isOn { Circle().fill(Theme.warm).frame(width: 12, height: 12).accessibilityHidden(true) } }
+                                Text(g.naam).font(.body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                                Text(isOn ? "Jij bent aan zet" : g.detail ?? "").font(.system(size: 14, weight: isOn ? .semibold : .regular)).foregroundStyle(isOn ? Theme.warm : Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading).padding(15).card()
                         }
@@ -449,10 +450,10 @@ struct GamesView: View {
                 }
                 CardSection("In je eentje") { ExtraRow(extra: .tycoon); ExtraRow(extra: .steam) }
             }
-            .navigationDestination(for: Game.self) { SamenWebView(place: "spelen", game: $0.rawValue, title: $0.title) }
+            .navigationDestination(for: Samen.Play.self) { SamenWebView(place: "spelen", game: $0.id, title: $0.naam) }
         }
         .task(id: store.address) { if store.extra?.samen == nil { await store.loadExtra() }; await poll(every: 20) { await Together.shared.load(services, store) } }
-        .onChange(of: router.game, initial: true) { _, g in if let g { router.game = nil; path = Game(rawValue: g).map { [$0] } ?? [] } }
+        .onChange(of: router.game, initial: true) { _, g in if let g { router.game = nil; path = games.first { $0.id == g }.map { [$0] } ?? [] } }
     }
 }
 
