@@ -664,7 +664,19 @@ function formulier(titel, velden, actie, begin, zeg, verwijder, om = v => v) {
 // Schermen
 const tabs = [['vandaag', '✅', 'Vandaag'], ['huis', '🏠', 'Huis'], ['films', '🎬', 'Films'], ['eten', '🍲', 'Eten'], ['uitjes', '📍', 'Uitjes'], ['spelen', '🎲', 'Spelen']]
 function groet() { const u = new Date().getHours(), t = u < 6 ? 'Nog wakker' : u < 12 ? 'Goedemorgen' : u < 18 ? 'Goedemiddag' : 'Goedenavond', n = d.klusjes.filter(k => k.nu).length; return `${t}${tablet ? '' : `, ${naam(d.wie)}`}. ${n ? n === 1 ? 'Er wacht 1 klusje.' : `Er wachten ${n} klusjes.` : 'Alles is gedaan.'}` }
+/// Tijdens een spel blijft het scherm aan. Ga je ergens anders heen, dan mag de telefoon weer slapen.
+let wakker = null, wektBezig = false
+async function houdAan() {
+  const moet = plek === 'spelen' && !!spelkeus && !document.hidden
+  if (!moet) { const w = wakker; wakker = null; w?.release().catch(() => {}); return }
+  if (wakker || wektBezig || !navigator.wakeLock) return
+  wektBezig = true
+  try { const w = await navigator.wakeLock.request('screen'); w.addEventListener('release', () => { if (wakker === w) wakker = null }); wakker = w } catch {} finally { wektBezig = false }
+  if (wakker && !(plek === 'spelen' && spelkeus)) houdAan()
+}
+document.addEventListener('visibilitychange', houdAan); addEventListener('pointerup', () => houdAan())
 function teken() {
+  houdAan()
   if (!d) return
   const y = scrollY, n = d.klusjes.filter(k => k.nu).length
   const inhoud = tablet ? (d.koken ? [kookkaart()] : muur()) : { vandaag, huis, films, eten, uitjes, spelen: spelen }[plek]()
