@@ -15,6 +15,12 @@ export function nieuw(b, vraag, host) {
   const n = g.readUInt16BE(53); if (g.subarray(55, 55 + n).toString('base64url') !== b.id) return null
   try { const k = crypto.createPublicKey({ key: b64(b.sleutel), format: 'der', type: 'spki' }); return k.asymmetricKeyDetails?.namedCurve === 'prime256v1' ? { id: b.id, sleutel: k.export({ format: 'der', type: 'spki' }).toString('base64url'), host } : null } catch { return null }
 }
+/// Een telefoon zonder Face ID: een sleutel die de browser van die telefoon niet uit handen geeft. Alleen als Martijn dat aanzet.
+const regel = (soort, vraag, host) => Buffer.from(`${soort}|${vraag}|${host}`)
+export function losNieuw(b, vraag, host) {
+  try { if (!vraag) return null; const ruw = b64(b.sleutel), k = crypto.createPublicKey({ key: ruw, format: 'der', type: 'spki' }); if (k.asymmetricKeyDetails?.namedCurve !== 'prime256v1' || !crypto.verify('sha256', regel('telefoon', vraag, host), { key: k, dsaEncoding: 'ieee-p1363' }, b64(b.hand))) return null; const spki = k.export({ format: 'der', type: 'spki' }); return { id: 'los-' + hash(spki).toString('base64url'), sleutel: spki.toString('base64url'), host, los: true } } catch { return null }
+}
+export function losKlopt(b, bekend, vraag) { try { return !!vraag && bekend.los === true && crypto.verify('sha256', regel('open', vraag, bekend.host), { key: crypto.createPublicKey({ key: b64(bekend.sleutel), format: 'der', type: 'spki' }), dsaEncoding: 'ieee-p1363' }, b64(b.hand)) } catch { return false } }
 export function klopt(b, bekend, vraag) {
   const g = papieren(b, 'webauthn.get', vraag, bekend.host); if (!g) return false
   try { return crypto.verify('sha256', Buffer.concat([g, hash(b64(b.client))]), crypto.createPublicKey({ key: b64(bekend.sleutel), format: 'der', type: 'spki' }), b64(b.hand)) } catch { return false }

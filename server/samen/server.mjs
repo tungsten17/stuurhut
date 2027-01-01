@@ -370,7 +370,7 @@ async function deurBeeld() {
 function deurVoor(w) {
   if (w !== 'm' && w !== 'a') return undefined
   const x = stand.deur || {}
-  return { telefoons: (x.telefoons || []).filter(t => w === 'm' || t.van === w).map(t => ({ code: t.code, nr: t.nr, van: t.van, goed: t.goed, op: t.op, sleutel: t.van === w ? t.id : undefined })), geopend: (x.geopend || []).slice(0, 5), gebeld: deurkijk?.gebeld || null }
+  return { zonder: zonderGezicht(w), telefoons: (x.telefoons || []).filter(t => w === 'm' || t.van === w).map(t => ({ code: t.code, nr: t.nr, van: t.van, goed: t.goed, op: t.op, sleutel: t.van === w ? t.id : undefined })), geopend: (x.geopend || []).slice(0, 5), gebeld: deurkijk?.gebeld || null }
 }
 function deurTelefoon(b, w) {
   const l = stand.deur?.telefoons || [], t = l.find(t => t.nr === b.nr); if (!t || (w !== 'm' && t.van !== w)) return false
@@ -378,6 +378,8 @@ function deurTelefoon(b, w) {
   if (b.goed !== true || w !== 'm') return 'Alleen in HomeHub kun je een telefoon goedkeuren.'
   t.goed = true
 }
+/// Openen zonder Face ID staat uit, tot Martijn het voor deze persoon aanzet in de instellingen op de server.
+const zonderGezicht = w => w !== 'm' && inst.deurzondergezicht?.[w] === true
 async function deur(req, res, p, w, ip, buiten) {
   if (p === '/api/deur/beeld' && req.method === 'GET') { const f = await deurBeeld(); if (!f) return stuur(res, 503, { fout: 'Geen beeld van de camera.' }); res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'Content-Length': f.length }); return res.end(f) }
   if (req.method !== 'POST') return stuur(res, 404, { fout: 'Onbekend.' })
@@ -389,14 +391,15 @@ async function deur(req, res, p, w, ip, buiten) {
   // Elke vraag geldt één keer, voor één persoon en hooguit vijf minuten.
   const v = deurvragen.get(b.vraag); deurvragen.delete(b.vraag); const vraag_ = v && v.w === w && v.tot > nu() ? b.vraag : null
   if (p === '/api/deur/telefoon') {
-    const t = faceid.nieuw(b, vraag_, host); if (!t) { fout(slot, 5); return stuur(res, 400, { fout: 'Dat lukte niet. Probeer het nog eens.' }) }
+    if (b.los === true && !zonderGezicht(w)) return stuur(res, 403, { fout: 'Zonder Face ID kan hier niet.' })
+    const t = b.los === true ? faceid.losNieuw(b, vraag_, host) : faceid.nieuw(b, vraag_, host); if (!t) { fout(slot, 5); return stuur(res, 400, { fout: 'Dat lukte niet. Probeer het nog eens.' }) }
     if (d.telefoons.filter(x => x.van === w).length >= 4) return stuur(res, 400, { fout: 'Er staan al vier telefoons. Haal er eerst een weg.' })
     if (!d.telefoons.some(x => x.id === t.id)) d.telefoons.push({ ...t, nr: id(), code: String(crypto.randomInt(1000, 10000)), van: w, goed: false, op: nu() }), seintje(w, `${naam(w)} wil de voordeur kunnen openen`, 'Keur de telefoon goed in HomeHub, bij Samen, Huis, Voordeur. Vergelijk eerst de code.')
     bewaar(); return stuur(res, 200, { ok: true })
   }
   if (p === '/api/deur/open') {
     const t = d.telefoons.find(x => x.id === b.id && x.van === w)
-    if (!t || !faceid.klopt(b, t, vraag_)) { fout(slot, 5); return stuur(res, 403, { fout: 'Face ID klopte niet. De deur blijft dicht.' }) }
+    if (!t || (t.los ? !zonderGezicht(w) || t.host !== host || !faceid.losKlopt(b, t, vraag_) : !faceid.klopt(b, t, vraag_))) { fout(slot, 5); return stuur(res, 403, { fout: 'De controle klopte niet. De deur blijft dicht.' }) }
     if (!t.goed) return stuur(res, 403, { fout: 'Deze telefoon is nog niet goedgekeurd.' })
     if (!mag('deuropen' + w, 6, 10 * 60e3)) return stuur(res, 429, { fout: 'De deur is net al een paar keer geopend. Wacht even.' })
     fouten.delete(slot); const nummer = 'd' + id()

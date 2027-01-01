@@ -1007,6 +1007,27 @@ function deurkaart() {
   return kaart('Voordeur', h('p.stil', {}, x.gebeld ? `Laatst aangebeld: ${wanneerom(x.gebeld)}` : 'Kijk wie er staat en doe open.'), h('div.knoppen', {}, h('button.knop', { onclick: deurBlad }, '🚪 Naar de voordeur')),
     nieuw.map(t => h('div.vraagje', {}, h('p', {}, `${naam(t.van)} wil met een telefoon de voordeur kunnen openen. Staat daar code ${t.code}?`), h('div.knoppen', {}, h('button.knop', { onclick: () => doe('deurtelefoon', { nr: t.nr, goed: true }, 'Goedgekeurd.') }, 'Ja, goedkeuren'), h('button.knop.licht', { onclick: () => doe('deurtelefoon', { nr: t.nr, weg: true }, 'Geweigerd.') }, 'Nee')))))
 }
+/// Een schuif die je helemaal naar rechts moet trekken. Per ongeluk lukt dat niet.
+function schuifknop(tekst, klaar) {
+  const greep = h('i', { 'aria-hidden': 'true' }, '🔑'), label = h('span', {}, tekst), baan = h('div.schuifknop', { role: 'button', tabindex: '0', 'aria-label': `${tekst}. Of houd Enter twee seconden ingedrukt.` }, label, greep); let start = null, x = 0, bezet = false, toets
+  const max = () => baan.clientWidth - greep.offsetWidth - 10, zet = v => { x = Math.min(Math.max(v, 0), max()); greep.style.transform = `translateX(${x}px)`; baan.style.setProperty('--ver', max() ? x / max() : 0) }
+  const gaat = async () => { bezet = true; baan.classList.add('klaar'); zet(max()); navigator.vibrate?.(30); try { await klaar(t => { label.textContent = t }) } finally { bezet = false; baan.classList.remove('klaar'); label.textContent = tekst; greep.style.transition = 'transform .25s'; zet(0) } }
+  baan.addEventListener('pointerdown', e => { if (bezet || !greep.contains(e.target)) return; e.preventDefault(); start = e.clientX - x; greep.style.transition = 'none'; try { baan.setPointerCapture(e.pointerId) } catch { /* muis */ } })
+  baan.addEventListener('pointermove', e => { if (start !== null) zet(e.clientX - start) })
+  const los = e => { if (start === null) return; start = null; if (e.type === 'pointerup' && x >= max() * .94) return gaat(); greep.style.transition = 'transform .25s'; zet(0) }
+  baan.addEventListener('pointerup', los); baan.addEventListener('pointercancel', los)
+  baan.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.repeat && !bezet) toets = setTimeout(gaat, 2000) }); baan.addEventListener('keyup', () => clearTimeout(toets))
+  return baan
+}
+/// De eigen sleutel van deze telefoon. De browser bewaart hem en geeft hem nooit uit handen.
+let losse = null
+const losbak = () => new Promise((ja, nee) => { const r = indexedDB.open('deur', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => ja(r.result); r.onerror = () => nee(r.error) })
+const losladen = async () => { const b = await losbak(); return new Promise((ja, nee) => { const r = b.transaction('s').objectStore('s').get(d.wie); r.onsuccess = () => ja(r.result || null); r.onerror = () => nee(r.error) }) }
+async function losmaken() {
+  const p = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']), ruw = await crypto.subtle.exportKey('spki', p.publicKey), l = { sleutel: p.privateKey, spki: b64(ruw), id: 'los-' + b64(await crypto.subtle.digest('SHA-256', ruw)) }, b = await losbak()
+  await new Promise((ja, nee) => { const t = b.transaction('s', 'readwrite'); t.objectStore('s').put(l, d.wie); t.oncomplete = ja; t.onerror = () => nee(t.error) }); navigator.storage?.persist?.(); return l
+}
+const losteken = async (l, soort, v) => b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, l.sleutel, new TextEncoder().encode(`${soort}|${v}|${location.host}`)))
 function deurBlad() {
   const beeld = h('img', { alt: 'De camera bij de voordeur' }), stip = h('span.live', {}, 'Even wachten…'), onder = h('div', {}), kan = window.isSecureContext && !!window.PublicKeyCredential
   let mis = 0, vraagje = null, druk = false
@@ -1023,24 +1044,30 @@ function deurBlad() {
   const toon = () => {
     const mijn = d.deur.telefoons.filter(t => t.van === d.wie), goed = mijn.filter(t => t.goed), wacht = mijn.filter(t => !t.goed)
     if (!kan) return onder.replaceChildren(h('p.stil', { style: { margin: '14px 0' } }, d.wie === 'm' ? 'Openen doe je in HomeHub zelf, bij Deurbel.' : 'Openen kan alleen op anne.martijnhol.nl, met Face ID.'), log())
-    const open_ = goed.length && h('button.knop.deur', { onclick: async e => {
-      if (druk) return; if (!vraagje) return klaarzetten(); druk = true; const k = e.currentTarget, v = vraagje; vraagje = null; k.textContent = 'Even kijken wie je bent…'
+    const los = d.deur.zonder, eigen = los && losse ? mijn.find(t => t.sleutel === losse.id) : null, magopen = los ? eigen?.goed : goed.length
+    const open_ = magopen && schuifknop('Schuif om te openen', async zeg => {
+      if (druk) return; if (!vraagje) return klaarzetten(); druk = true; const k = { set textContent(t) { zeg(t) } }, v = vraagje; vraagje = null; k.textContent = los ? 'De deur gaat open…' : 'Even kijken wie je bent…'
       try {
+        if (los) { await vraag('/api/deur/open', { vraag: v, id: losse.id, hand: await losteken(losse, 'open', v) }); k.textContent = 'De deur is open'; meld('De deur is open.'); await new Promise(r => setTimeout(r, 4000)); druk = false; await klaarzetten(); verder(); return }
         const c = await navigator.credentials.get({ publicKey: { challenge: uit64(v), rpId: location.hostname, userVerification: 'required', timeout: 60000, allowCredentials: goed.map(t => ({ type: 'public-key', id: uit64(t.sleutel) })) } }); k.textContent = 'De deur gaat open…'
         await vraag('/api/deur/open', { vraag: v, id: c.id, client: b64(c.response.clientDataJSON), gegevens: b64(c.response.authenticatorData), hand: b64(c.response.signature) }); k.textContent = 'De deur is open'; meld('De deur is open.'); await new Promise(r => setTimeout(r, 4000))
       } catch (y) { meld(y.name === 'NotAllowedError' ? 'Afgebroken. De deur blijft dicht.' : y.message) } druk = false; await klaarzetten(); verder()
-    } }, 'Open de voordeur')
-    const meedoen = !mijn.length && h('button.knop', { onclick: async () => {
+    })
+    const meelos = los && !eigen && h('button.knop', { onclick: async () => {
+      if (druk) return; if (!vraagje) return klaarzetten(); druk = true; const v = vraagje; vraagje = null
+      try { losse = await losmaken(); await vraag('/api/deur/telefoon', { vraag: v, los: true, sleutel: losse.spki, hand: await losteken(losse, 'telefoon', v) }); meld('Gelukt. Nu nog goedkeuren.') } catch (y) { meld(y.message) } druk = false; await klaarzetten(); verder()
+    } }, 'Meld deze telefoon aan voor de deur')
+    const meedoen = los ? meelos : !mijn.length && h('button.knop', { onclick: async () => {
       if (druk) return; if (!vraagje) return klaarzetten(); druk = true; const v = vraagje; vraagje = null
       try {
         const c = await navigator.credentials.create({ publicKey: { challenge: uit64(v), rp: { id: location.hostname, name: document.title }, user: { id: new TextEncoder().encode('samen-' + d.wie), name: naam(d.wie), displayName: naam(d.wie) }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' }, attestation: 'none', timeout: 60000 } })
         await vraag('/api/deur/telefoon', { vraag: v, id: c.id, client: b64(c.response.clientDataJSON), gegevens: b64(c.response.getAuthenticatorData()), sleutel: b64(c.response.getPublicKey()) }); meld('Gelukt. Nu nog goedkeuren.')
       } catch (y) { meld(y.name === 'NotAllowedError' ? 'Afgebroken.' : y.message) } druk = false; await klaarzetten(); verder()
     } }, 'Stel Face ID in voor de deur')
-    onder.replaceChildren(...[h('div.knoppen', {}, open_ || meedoen), !mijn.length && h('p.stil', {}, `Eenmalig. Daarna keurt ${naam('m')} je telefoon goed in HomeHub.`), !goed.length && wacht.map(t => h('p', { style: { margin: '14px 0' } }, `Nog even wachten: ${naam('m')} moet je telefoon goedkeuren in HomeHub, bij Samen, Huis. Jouw code is ${t.code}.`)), !goed.length && wacht.length ? h('div.knoppen', {}, h('button.knop', { onclick: verder }, 'Kijk of het al mag')) : null, log()].flat(3).filter(x => x))
+    onder.replaceChildren(...[open_ || h('div.knoppen', {}, meedoen), (los ? !eigen : !mijn.length) && h('p.stil', {}, `Eenmalig. Daarna keurt ${naam('m')} je telefoon goed in HomeHub.`), !goed.length && wacht.map(t => h('p', { style: { margin: '14px 0' } }, `Nog even wachten: ${naam('m')} moet je telefoon goedkeuren in HomeHub, bij Samen, Huis. Jouw code is ${t.code}.`)), !goed.length && wacht.length ? h('div.knoppen', {}, h('button.knop', { onclick: verder }, 'Kijk of het al mag')) : null, log()].flat(3).filter(x => x))
   }
   const log = () => h('div', {}, d.deur.geopend.length ? [h('h3.plek', {}, 'Geopend via deze site'), d.deur.geopend.map(g => h('p.stil', {}, `${naam(g.w)}, ${wanneerom(g.op)}`))] : null, d.deur.telefoons.filter(t => t.goed).map(t => h('button.tekst', { style: { marginTop: '14px', textDecoration: 'underline' }, onclick: async () => { if (confirm('Deze telefoon kan de deur dan niet meer openen. Doorgaan?')) { await doe('deurtelefoon', { nr: t.nr, weg: true }, 'Weggehaald.'); verder() } } }, `Haal de telefoon van ${naam(t.van)} weg`)))
-  toon(); if (kan) klaarzetten()
+  toon(); if (kan) { klaarzetten(); if (d.deur.zonder) losladen().then(l => { losse = l; toon() }).catch(() => null) }
 }
 /** Tweede wachtwoord instellen, wijzigen of weghalen. */
 function extraKaart() {
