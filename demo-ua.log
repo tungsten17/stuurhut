@@ -1,0 +1,32 @@
+== 00-opwarmen
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA /api/services/weather/get_forecasts {"type":"daily","entity_id":"weather.buienradar"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 01-drone
+== 02-games
+== 03-yahtzee
+== 04-samen
+== 05-katten
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA /api/services/todo/get_items {"status":["needs_action","completed"],"entity_id":"todo.homehub_herinneringen"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 06-kat
+== 07-lijstje
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 08-start
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
+== 09-menu
+HA /api/services/weather/get_forecasts {"entity_id":"weather.buienradar","type":"daily"}
+HA /api/services/todo/get_items {"entity_id":"todo.homehub_herinneringen","status":["needs_action","completed"]}
+HA ws media_source/browse_media
+HA ws media_source/resolve_media
