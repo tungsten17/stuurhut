@@ -154,6 +154,17 @@ private struct PreviewScreen: View {
     @Environment(AppLock.self) private var lock
 
     /// Doet alsof iOS een gedeelde pdf in de Inbox van de app heeft gezet.
+    /// Een kookboekje van drie pagina's, met een plaatje bij het eerste recept.
+    private static func cookbook() -> Data {
+        UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842)).pdfData { c in
+            for (n, name) in ["Tomatensoep", "Appeltaart", "Pannenkoeken"].enumerated() {
+                c.beginPage()
+                if n == 0, let image = UIImage(named: "AppIcon") ?? UIImage(systemName: "fork.knife") { image.draw(in: CGRect(x: 60, y: 500, width: 300, height: 300)) }
+                let text = name + "\n\n" + String(repeating: "Snijd de groente klein, doe alles in een grote pan en laat het rustig gaar worden. ", count: 8)
+                (text as NSString).draw(in: CGRect(x: 60, y: 60, width: 470, height: 420), withAttributes: [.font: UIFont.systemFont(ofSize: 16)])
+            }
+        }
+    }
     private static func sample() -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Inbox")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -262,6 +273,7 @@ private struct PreviewScreen: View {
         case "spelyahtzee": RootView().onAppear { router.game = "yahtzee"; router.tab = .games }
         case "receptenlijst": NavigationStack { ShareHelpView() }
         case "koken": CookView(recipe: RecipeDraft(name: "Pasta pesto", servings: "2", time: "25 minuten", ingredients: ["200 gram pasta", "Potje pesto"], steps: ["Breng een grote pan water met zout aan de kook.", "Kook de pasta 10 minuten."])).task { await store.loadExtra() }
+        case "receptenpdf": RootView().task { try? await Task.sleep(for: .seconds(3)); router.recipe = IncomingRecipe(pdf: Self.cookbook()) }
         case "receptlink": RootView().onAppear { router.handle(URL(string: "homehub://recept?url=https%3A%2F%2Fvoorbeeld.nl%2Fpasta")!) }
         default: RootView()
         }

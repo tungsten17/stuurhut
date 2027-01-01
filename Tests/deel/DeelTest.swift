@@ -5,6 +5,19 @@ final class DeelTest: XCTestCase {
     let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari"), app = XCUIApplication(bundleIdentifier: "nl.homehub.app")
     func testLink() { share("http://127.0.0.1:18081/recept.html") }
     func testPdf() { share("http://127.0.0.1:18081/label.pdf") }
+    /// Een pdf met drie recepten: bewaren, overslaan, bewaren.
+    func testBoek() {
+        let hub = XCUIApplication(bundleIdentifier: "nl.homehub.app"); hub.terminate()
+        hub.launchEnvironment = ["HOMEHUB_SCREEN": "receptenpdf", "HOMEHUB_DEMO": "http://127.0.0.1:18080", "HOMEHUB_HA": "http://127.0.0.1:8124", "HOMEHUB_HA_TOKEN": "x"]
+        hub.launch()
+        func wacht(_ t: String, _ s: TimeInterval = 90) { XCTAssert(hub.staticTexts[t].firstMatch.waitForExistence(timeout: s), "geen \(t): \(hub.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label))"); print("SCHERM", t) }
+        let bewaar = hub.buttons["Bewaar"].firstMatch
+        wacht("Recept 1 van 3"); XCTAssert(bewaar.waitForExistence(timeout: 60)); sleep(7); bewaar.tap()
+        wacht("Recept 2 van 3"); XCTAssert(bewaar.waitForExistence(timeout: 60)); sleep(7)
+        hub.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sla over'")).firstMatch.tap()
+        wacht("Recept 3 van 3"); XCTAssert(bewaar.waitForExistence(timeout: 60)); sleep(3); bewaar.tap(); sleep(5)
+        XCTAssertFalse(hub.staticTexts["Recept 3 van 3"].exists); print("SCHERM klaar", hub.staticTexts.matching(NSPredicate(format: "label CONTAINS 'bewaard'")).firstMatch.exists)
+    }
     private func share(_ address: String) {
         app.terminate()
         XCUIDevice.shared.system.open(URL(string: address)!)
