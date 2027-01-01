@@ -146,7 +146,7 @@ struct KitchenView: View {
     }
     private func row(_ r: Mealie.Recipe) -> some View {
         HStack(spacing: 13) {
-            RecipePicture(id: r.id, has: r.image != nil).frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            RecipePicture(id: r.id, has: Mealie.isPicture(r.image)).frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 2) { Text(r.name).font(.body.weight(.semibold)).lineLimit(2); if !r.detail.isEmpty { Text(r.detail).font(.system(size: 14)).foregroundStyle(Theme.muted) } }
         }
     }
@@ -157,6 +157,7 @@ struct KitchenView: View {
             async let all = client.recipes()
             (meals, recipes) = try await (plan, all)
             error = nil; hasLoaded = true
+            if await PictureFinder.repair(recipes, client), let new = try? await client.recipes() { recipes = new }
         } catch is CancellationError {} catch { self.error = error.localizedDescription }
     }
 }

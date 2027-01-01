@@ -41,6 +41,38 @@ enum RecipePage {
         }
         return nil
     }
+    /// Alle foto's die bij het recept kunnen horen, de beste eerst. Adressen zonder https ervoor worden aangevuld.
+    static func pictures(_ html: String, link: String) -> [String] {
+        let base = URL(string: link); var found: [String] = []
+        func add(_ raw: String) {
+            var t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            for (a, b) in [("&amp;", "&"), ("&#x2F;", "/"), ("&#47;", "/"), ("\\/", "/"), (" ", "%20")] { t = t.replacingOccurrences(of: a, with: b) }
+            guard !t.isEmpty, !t.hasPrefix("data:"), let url = URL(string: t, relativeTo: base)?.absoluteURL, ["http", "https"].contains(url.scheme ?? ""), url.host != nil, !found.contains(url.absoluteString) else { return }
+            found.append(url.absoluteString)
+        }
+        func all(_ v: JSONValue?) { switch v { case .string(let s)?: add(s); case .array(let l)?: l.forEach { all($0) }; case .object?: all(v?["url"]); all(v?["contentUrl"]); default: break } }
+        for block in scripts(html) { if let json = try? JSONDecoder().decode(JSONValue.self, from: Data(block.utf8)), let r = recipe(json) { all(r["image"]); all(r["thumbnailUrl"]) } }
+        for tag in tags("meta", html) { if let name = attribute("property", tag) ?? attribute("name", tag), ["og:image", "og:image:url", "og:image:secure_url", "twitter:image", "twitter:image:src"].contains(name.lowercased()), let c = attribute("content", tag) { add(c) } }
+        for tag in tags("link", html) { if attribute("rel", tag)?.lowercased() == "image_src", let c = attribute("href", tag) { add(c) } }
+        let skip = ["logo", "icon", "sprite", "avatar", "pixel", "banner", ".svg", ".gif"]
+        for tag in tags("img", html).prefix(60) where found.count < 12 {
+            let set = (attribute("srcset", tag) ?? attribute("data-srcset", tag))?.components(separatedBy: ", ").last?.trimmingCharacters(in: .whitespaces).components(separatedBy: " ").first
+            guard let s = set ?? attribute("data-src", tag) ?? attribute("data-lazy-src", tag) ?? attribute("src", tag), !skip.contains(where: { s.lowercased().contains($0) }) else { continue }
+            add(s)
+        }
+        return found
+    }
+    private static func tags(_ name: String, _ html: String) -> [String] {
+        guard let re = try? NSRegularExpression(pattern: "<\(name)\\b[^>]*>", options: .caseInsensitive) else { return [] }
+        return re.matches(in: html, range: NSRange(html.startIndex..., in: html)).compactMap { Range($0.range, in: html).map { String(html[$0]) } }
+    }
+    private static func attribute(_ name: String, _ tag: String) -> String? {
+        for quote in ["\"", "'"] {
+            guard let re = try? NSRegularExpression(pattern: "\\s\(name)\\s*=\\s*\(quote)([^\(quote)]*)\(quote)", options: .caseInsensitive), let m = re.firstMatch(in: tag, range: NSRange(tag.startIndex..., in: tag)), let r = Range(m.range(at: 1), in: tag) else { continue }
+            return String(tag[r])
+        }
+        return nil
+    }
     private static func scripts(_ html: String) -> [String] {
         html.components(separatedBy: "application/ld+json").dropFirst().compactMap { part in
             guard let a = part.firstIndex(of: ">"), let b = part.range(of: "</script", options: .caseInsensitive), a < b.lowerBound else { return nil }

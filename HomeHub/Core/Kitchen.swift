@@ -31,7 +31,8 @@ struct Mealie: Sendable {
         let recipeIngredient: [Ingredient]?
         let recipeInstructions: [Step]?
         var image: JSONValue? = nil
-        var hasPicture: Bool { image?.label.map { !$0.isEmpty } ?? false }
+        /// Mealie zet "no image" neer als het ophalen van de foto mislukte.
+        var hasPicture: Bool { Mealie.isPicture(image?.label) }
     }
     struct Meal: Decodable, Identifiable, Equatable, Sendable {
         let id: Int
@@ -74,7 +75,7 @@ struct Mealie: Sendable {
         do {
             var start = RecipeDraft(); start.name = draft.name
             let slug = try await save(made, draft, before: start)
-            if let picture { try? await setPicture(slug, picture) }
+            if let picture { _ = await addPicture(slug, picture) }
             return slug
         } catch { try? await remove(made); throw error }
     }
@@ -102,6 +103,12 @@ struct Mealie: Sendable {
         _ = try await call("/households/mealplans", method: "POST", body: body)
     }
     func unplan(_ id: Int) async throws { _ = try await call("/households/mealplans/\(id)", method: "DELETE") }
+    static func isPicture(_ t: String?) -> Bool { guard let t = t?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }; return !t.isEmpty && t != "no image" && t != "none" }
+    /// Zet de foto erbij en probeert het nog eens als het misgaat.
+    func addPicture(_ slug: String, _ jpeg: Data) async -> Bool {
+        for wait in [0, 1, 3] { if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000) }; if (try? await setPicture(slug, jpeg)) != nil { return true } }
+        return false
+    }
     func picture(_ id: String) -> URL? { HTTP.url(base, "/api/media/recipes/\(id)/images/min-original.webp") }
     static func day(_ date: Date, calendar: Calendar = .current) -> String { let c = calendar.dateComponents([.year, .month, .day], from: date); return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0) }
 

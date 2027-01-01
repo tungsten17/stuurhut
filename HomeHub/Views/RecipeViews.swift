@@ -46,6 +46,50 @@ enum RecipeLink {
 /// Een recept dat binnenkomt: een link, of een foto of pdf.
 struct IncomingRecipe: Identifiable, Equatable { let id = UUID(); var link: String?; var pdf: Data?; var text: String? }
 
+extension Mealie {
+    /// Kijkt of de foto er echt is. Wat Mealie zegt, klopt niet altijd.
+    func showsPicture(_ id: String) async -> Bool { guard let url = picture(id) else { return false }; var r = URLRequest(url: url); r.timeoutInterval = 15; r.cachePolicy = .reloadIgnoringLocalCacheData; guard let (data, answer) = try? await Net.session.data(for: r) else { return false }; return (answer as? HTTPURLResponse)?.statusCode == 200 && data.count > 500 }
+}
+/// Zoekt de foto bij een recept. Dat doet de iPhone zelf, want Mealie geeft het op bij trage websites.
+enum PictureFinder {
+    static func page(_ link: String) async -> String? {
+        guard let url = URL(string: link) else { return nil }
+        for _ in 0..<2 {
+            var r = URLRequest(url: url); r.timeoutInterval = 25; r.setValue("nl-NL,nl;q=0.9", forHTTPHeaderField: "Accept-Language"); r.setValue("text/html", forHTTPHeaderField: "Accept")
+            guard let (data, response) = try? await Net.direct.data(for: r) else { continue }
+            return (response as? HTTPURLResponse)?.statusCode ?? 200 < 400 ? String(decoding: data, as: UTF8.self) : nil
+        }
+        return nil
+    }
+    /// Probeert de foto's van de pagina een voor een en neemt de eerste die groot genoeg is.
+    static func find(_ link: String, html: String? = nil) async -> Data? {
+        var source = html
+        if source == nil { source = await page(link) }
+        guard let source else { return nil }
+        var spare: UIImage?
+        for address in RecipePage.pictures(source, link: link).prefix(8) {
+            guard let url = URL(string: address) else { continue }
+            var r = URLRequest(url: url); r.timeoutInterval = 30; r.setValue("image/*", forHTTPHeaderField: "Accept"); r.setValue(link, forHTTPHeaderField: "Referer")
+            guard let (data, _) = try? await Net.direct.data(for: r), let image = UIImage(data: data) else { continue }
+            let short = min(image.size.width, image.size.height) * image.scale
+            if short >= 280 { return image.fitted(1400).jpegData(compressionQuality: 0.85) }
+            if short >= 120, spare == nil { spare = image }
+        }
+        return spare?.fitted(1400).jpegData(compressionQuality: 0.85)
+    }
+    /// Recepten van eerder zonder foto krijgen er alsnog een. Elk recept één keer, en een paar per keer.
+    @MainActor static func repair(_ list: [Mealie.Recipe], _ client: Mealie) async -> Bool {
+        let key = "recept-foto-geprobeerd"; var tried = Set(UserDefaults.standard.stringArray(forKey: key) ?? []), isNew = false
+        for r in list.filter({ !Mealie.isPicture($0.image) && !tried.contains($0.slug) }).prefix(4) {
+            guard !Task.isCancelled else { break }
+            tried.insert(r.slug); UserDefaults.standard.set(Array(tried), forKey: key)
+            guard let link = r.orgURL, !link.isEmpty, let data = await find(link) else { continue }
+            if await client.addPicture(r.slug, data) { isNew = true }
+        }
+        return isNew
+    }
+}
+
 /// Haalt het recept op, laat je het nakijken en bewaart het in Mealie.
 struct RecipeImportView: View {
     let incoming: IncomingRecipe
@@ -102,38 +146,27 @@ struct RecipeImportView: View {
             let made = try await mealie.add(link), full = try await mealie.recipe(made)
             slug = full.slug; recipeID = full.id
             let d = RecipeDraft(full); before = d
-            if !full.hasPicture { step = "Foto zoeken…"; if let html = await Self.page(link) { picture = await Self.load(RecipePage.picture(html)) } }
+            if await !mealie.showsPicture(full.id) { step = "Foto zoeken…"; recipeID = nil; picture = await PictureFinder.find(link) }
             draft = await dutch(d)
         } catch is CancellationError {} catch {
             // Soms klaagt Mealie over een trage foto, terwijl het recept er al staat. Dan gebruiken we dat, anders krijg je het dubbel.
             if let hit = await mealie.known(link), let full = try? await mealie.recipe(hit.slug), !(full.recipeIngredient ?? []).isEmpty {
                 slug = full.slug; recipeID = full.id
                 let d = RecipeDraft(full); before = d
-                if !full.hasPicture { step = "Foto zoeken…"; if let html = await Self.page(link) { picture = await Self.load(RecipePage.picture(html)) } }
+                if await !mealie.showsPicture(full.id) { step = "Foto zoeken…"; recipeID = nil; picture = await PictureFinder.find(link) }
                 draft = await dutch(d); return
             }
             // Mealie kan de pagina niet lezen. Dan proberen we het met de tekst van de pagina.
             step = "Mealie kan het niet lezen, ik probeer het zelf…"
-            if let page = await Self.page(link) {
-                if let hit = RecipePage.read(page, link: link) { picture = await Self.load(hit.picture); draft = await dutch(hit.draft); return }
-                picture = await Self.load(RecipePage.picture(page))
+            if let page = await PictureFinder.page(link) {
+                if let hit = RecipePage.read(page, link: link) { picture = await PictureFinder.find(link, html: page); draft = await dutch(hit.draft); return }
+                picture = await PictureFinder.find(link, html: page)
                 let html = page.replacingOccurrences(of: "(?is)<(script|style|noscript|svg)[^>]*>.*?</\\1>", with: " ", options: .regularExpression)
                 let text = Feed.plain(html.replacingOccurrences(of: "<(br|/p|/li|/div|/h[1-6])[^>]*>", with: "\n", options: [.regularExpression, .caseInsensitive])).replacingOccurrences(of: "[ \\t]*\\n\\s*", with: "\n", options: .regularExpression)
                 if text.count > 200 { await read(text, link: link); return }
             }
             self.error = "Op deze pagina staat geen recept dat ik kan lezen."
         }
-    }
-    /// De iPhone haalt de pagina zelf op, want sommige winkels laten servers niet toe.
-    private static func page(_ link: String) async -> String? {
-        guard let url = URL(string: link) else { return nil }
-        var r = URLRequest(url: url); r.timeoutInterval = 25; r.setValue("nl-NL,nl;q=0.9", forHTTPHeaderField: "Accept-Language"); r.setValue("text/html", forHTTPHeaderField: "Accept")
-        guard let (data, response) = try? await Net.direct.data(for: r), (response as? HTTPURLResponse)?.statusCode ?? 200 < 400 else { return nil }
-        return String(decoding: data, as: UTF8.self)
-    }
-    private static func load(_ link: String?) async -> Data? {
-        guard let url = link.flatMap(URL.init(string:)), let (data, _) = try? await Net.direct.data(from: url), let image = UIImage(data: data) else { return nil }
-        return image.fitted(1400).jpegData(compressionQuality: 0.85)
     }
     /// Een buitenlands recept wordt meteen Nederlands. Lukt dat niet, dan krijg je het zoals het is.
     private func dutch(_ d: RecipeDraft) async -> RecipeDraft {
@@ -158,10 +191,14 @@ struct RecipeImportView: View {
             defer { isSaving = false }
             do {
                 let clean = RecipeDraft(name: draft.name, servings: draft.servings, time: draft.time, link: draft.link, ingredients: draft.ingredients.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }, steps: draft.steps.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
-                if let slug { if clean != before { let new = try await mealie.save(slug, clean, before: before); if let picture { try? await mealie.setPicture(new, picture) } } else if let picture { try? await mealie.setPicture(slug, picture) } }
-                else if !clean.link.isEmpty, let hit = await mealie.known(clean.link) { let new = try await mealie.save(hit.slug, clean); if let picture { try? await mealie.setPicture(new, picture) } }
-                else { _ = try await mealie.create(clean, picture: picture) }
+                let new: String
+                if let slug { new = clean != before ? try await mealie.save(slug, clean, before: before) : slug }
+                else if !clean.link.isEmpty, let hit = await mealie.known(clean.link) { new = try await mealie.save(hit.slug, clean) }
+                else { new = try await mealie.create(clean) }
+                let isComplete: Bool
+                if let picture { isComplete = await mealie.addPicture(new, picture) } else { isComplete = true }
                 Together.shared.pushSoon(); dismiss()
+                if !isComplete { store.alert = AppAlert(title: "Foto niet bewaard", message: "Het recept staat erin, maar de foto wilde niet mee. Open het recept en tik op de camera om het nog eens te proberen.") }
             } catch { store.show("Recept", error) }
         }
     }
@@ -182,7 +219,7 @@ struct RecipeForm: View {
             Section {
                 Group { if let picture, let image = UIImage(data: picture) { Image(uiImage: image).resizable().scaledToFill() } else if let recipeID { RecipePicture(id: recipeID) } else { ZStack { Theme.accent.opacity(0.16); Image(systemName: "fork.knife").font(.title).foregroundStyle(Theme.muted) } } }
                     .frame(height: 180).frame(maxWidth: .infinity).clipped().listRowInsets(EdgeInsets())
-                PhotosPicker(selection: $item, matching: .images) { Label("Andere foto", systemImage: "photo") }
+                PhotosPicker(selection: $item, matching: .images) { Label(picture == nil && recipeID == nil ? "Geen foto gevonden. Kies er een" : "Andere foto", systemImage: "photo") }
                 TextField("Naam", text: $draft.name, axis: .vertical).font(.headline)
                 HStack { Text("Personen"); Spacer(); TextField("4", text: $draft.servings).keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 80) }
                 HStack { Text("Tijd"); Spacer(); TextField("30 minuten", text: $draft.time).multilineTextAlignment(.trailing) }
