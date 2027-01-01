@@ -26,8 +26,9 @@ export const nieuw = begint => ({ begint, beurt: begint, worp: 0, stenen: [0, 0,
 const ander = w => w === 'm' ? 'a' : 'm'
 function vul(y, w, vak) {
   const blad = y.blad[w], p = punten(vak, y.stenen, blad)
-  if (joker(y.stenen, blad) && blad.yahtzee === 50) blad.extra = (blad.extra || 0) + 100
-  blad[vak] = p; y.laatst = { w, vak, punten: p, stenen: [...y.stenen] }
+  // Elke volgende Yahtzee geeft 100 extra, maar alleen als de eerste voor 50 is ingevuld en dus niet is doorgestreept.
+  const extra = joker(y.stenen, blad) && blad.yahtzee === 50 ? 100 : 0; if (extra) blad.extra = (blad.extra || 0) + extra
+  blad[vak] = p; y.laatst = { w, vak, punten: p, extra, stenen: [...y.stenen] }
   Object.assign(y, { beurt: ander(w), worp: 0, stenen: [0, 0, 0, 0, 0], vast: [false, false, false, false, false] })
   if (VAKKEN.every(v => y.blad.m[v] !== undefined && y.blad.a[v] !== undefined)) { const m = totaal(y.blad.m).alles, a = totaal(y.blad.a).alles; y.uit = m === a ? 'gelijk' : m > a ? 'm' : 'a'; y.beurt = null }
 }

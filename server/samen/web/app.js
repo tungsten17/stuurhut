@@ -556,10 +556,26 @@ function golfmeter(s, mag) {
 /// Is deze uitslag nieuw voor deze telefoon? Alleen dan schuift de klep open en klinkt er iets.
 const golfnr_ = s => golfGehoord !== null && golfGehoord !== s.nr
 function golfBij(e) { if (meter_?.nr === e.nr && d?.golf?.nr === e.nr) { d.golf.wijzer = e.v; if (!sleept) meter_.naar(e.v) } }
-function confetti() {
-  if (rustig) return
-  const doos = h('div.confetti', { 'aria-hidden': 'true' }); document.body.append(doos); setTimeout(() => doos.remove(), 2600)
-  for (let i = 0; i < 46; i++) { const p = h('i', { style: { left: '50%', top: '34%', background: ['#ffc861', '#2fd39a', '#ff6b9d', '#35c9d6', '#9b7bff'][i % 5] } }); doos.append(p); const g = Math.random() * Math.PI * 2, r = 90 + Math.random() * 190; p.animate([{ transform: 'translate(0,0) rotate(0)', opacity: 1 }, { transform: `translate(${Math.cos(g) * r}px,${Math.sin(g) * r - 60}px) rotate(${Math.random() * 500}deg)`, opacity: 1, offset: .45 }, { transform: `translate(${Math.cos(g) * r * 1.15}px,${Math.sin(g) * r + 330}px) rotate(${Math.random() * 1200}deg)`, opacity: 0 }], { duration: 1500 + Math.random() * 900, easing: 'cubic-bezier(.15,.7,.5,1)', fill: 'forwards' }) }
+function confetti(veel) {
+  const doos = h('div.confetti', { 'aria-hidden': 'true' }); document.body.append(doos); setTimeout(() => doos.remove(), veel ? 4600 : 2600)
+  const stuk = (x, y, i) => { const p = h('i', { style: { left: `${x}%`, top: `${y}%`, background: ['#ffc861', '#2fd39a', '#ff6b9d', '#35c9d6', '#9b7bff'][i % 5] } }); doos.append(p); return p }
+  // Staat Verminder beweging aan op de telefoon, dan verschijnt het alleen en vliegt er niets rond.
+  if (rustig) { for (let i = 0; i < (veel ? 70 : 35); i++) stuk(Math.random() * 97, Math.random() * 92, i).animate([{ opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 1, offset: .7 }, { opacity: 0 }], { duration: 2300, fill: 'forwards' }); return }
+  const knal = (x, y, n) => { for (let i = 0; i < n; i++) { const g = Math.random() * Math.PI * 2, r = 90 + Math.random() * 190; stuk(x, y, i).animate([{ transform: 'translate(0,0) rotate(0)', opacity: 1 }, { transform: `translate(${Math.cos(g) * r}px,${Math.sin(g) * r - 60}px) rotate(${Math.random() * 500}deg)`, opacity: 1, offset: .45 }, { transform: `translate(${Math.cos(g) * r * 1.15}px,${Math.sin(g) * r + 330}px) rotate(${Math.random() * 1200}deg)`, opacity: 0 }], { duration: 1500 + Math.random() * 900, easing: 'cubic-bezier(.15,.7,.5,1)', fill: 'forwards' }) } }
+  knal(50, 34, 46); if (!veel) return
+  setTimeout(() => knal(18, 26, 36), 350); setTimeout(() => knal(82, 30, 36), 650)
+  for (let i = 0; i < 60; i++) stuk(Math.random() * 100, -4, i).animate([{ transform: 'translateY(0) rotate(0)' }, { transform: `translate(${Math.random() * 80 - 40}px,108vh) rotate(${400 + Math.random() * 900}deg)` }], { duration: 1900 + Math.random() * 1300, delay: 500 + Math.random() * 1000, easing: 'linear', fill: 'both' })
+}
+/// Confetti voor wie wint, bij elk spel, en voor wie Yahtzee gooit. Alleen op het eigen scherm en maar één keer.
+let gevierd = null
+function feestje() {
+  const l = d.prijzen?.laatst, t = d.dertig, g = d.galg, y = d.yahtzee, ik = d.wie, nu = {
+    win: l && l.uit === ik ? `${l.nr}` : '', team: t && !t.duo && t.fase === 'einde' ? 'x' : '', samen: g && !g.van && g.uit === 'gewonnen' ? 'x' : '',
+    yahtzee: !y || y.uit ? '' : y.beurt === ik && y.worp && y.stenen.every(s => s && s === y.stenen[0]) ? `${y.op}-${Object.keys(y.blad[ik]).length}-${y.blad[ik].extra || 0}` : y.laatst?.w === ik && y.laatst.vak === 'yahtzee' && y.laatst.punten ? `${y.op}-eerste` : '',
+  }
+  const nieuw = gevierd && Object.keys(nu).filter(k => nu[k] && nu[k] !== gevierd[k]); gevierd = { ...gevierd, ...Object.fromEntries(Object.entries(nu).filter(([k, v]) => v || k === 'team' || k === 'samen')) }
+  if (!nieuw?.length) return
+  const groot = nieuw.some(k => k !== 'yahtzee'); setTimeout(() => { confetti(true); wijsje(groot ? [[523, 0], [659, 120], [784, 240], [1047, 380, .3], [784, 560], [1047, 690, .8]] : [[659, 0], [784, 90], [1047, 180], [1319, 290, .6]]) }, nieuw.includes('yahtzee') ? 750 : spelkeus === 'zee' ? 1300 : 150)
 }
 const wijsje = (l, soort = 'triangle', hard = .2) => l.forEach(([t, na, lang]) => setTimeout(() => toon(t, lang || .22, soort, hard), na))
 function golfuitslag(p) {
@@ -689,7 +705,7 @@ function gezichtkaart() {
   // Is de ander aan zet, dan is jouw bord klaar. Wat de server heeft, klopt dan altijd.
   if (!mijn) { wih.om = [...s.om[ik]]; wih.gok = false }
   const om = new Set(wih.om), klap = mijn && s.fase === 'klap', stuur = () => doe('gezicht', { wat: 'om', nr: s.nr, om: wih.om })
-  const nieuws = `${s.nr}-${s.vragen.m.length}-${s.vragen.a.length}-${s.beurt}`; if (wihgehoord !== nieuws) { if (wihgehoord && l) { if (l.vraag) wijsje(l.ja ? [[660, 0, .12], [880, 120, .25]] : [[330, 0, .15], [247, 150, .3]]); else if (l.goed) { wijsje([[523, 0], [659, 110], [784, 220], [1047, 330, .6]]); if (l.w === ik) confetti() } else wijsje([[294, 0, .3], [262, 260, .5]], 'sawtooth', .07) } wihgehoord = nieuws }
+  const nieuws = `${s.nr}-${s.vragen.m.length}-${s.vragen.a.length}-${s.beurt}`; if (wihgehoord !== nieuws) { if (wihgehoord && l) { if (l.vraag) wijsje(l.ja ? [[660, 0, .12], [880, 120, .25]] : [[330, 0, .15], [247, 150, .3]]); else if (!l.goed) wijsje([[294, 0, .3], [262, 260, .5]], 'sawtooth', .07) } wihgehoord = nieuws }
   const tik = g => { if (wih.gok) { if (confirm(`Is het ${g.naam}? Zit je fout, dan is ${naam(o)}.`)) { wih.gok = false; doe('gezicht', { wat: 'gok', nr: s.nr, gezicht: g.id }) } return } wih.om = om.has(g.id) ? wih.om.filter(x => x !== g.id) : [...wih.om, g.id]; klapgeluid(); teken(); stuur() }
   const veld = h('div.wihbord', { class: `wihbord${wih.gok ? ' gok' : ''}`, role: 'group', 'aria-label': 'De gezichten' }, G.map(g => h('button', { class: om.has(g.id) ? 'om' : '', disabled: !mijn || (wih.gok && om.has(g.id)) || null, 'aria-pressed': String(om.has(g.id)), 'aria-label': `${g.naam}${om.has(g.id) ? ', weggeklapt' : ''}`, onclick: () => tik(g) }, h('span', {}, gezicht(g)), h('small', {}, g.naam))))
   const jij = h('div.wihgeheim', {}, h('span', {}, gezicht(G[s.geheim[ik]])), h('p', {}, `Jij bent ${G[s.geheim[ik]].naam}. `, h('span.stil', {}, `${naam(o)} heeft er nog ${24 - s.om[o].length} over.`)))
@@ -708,7 +724,7 @@ function wiebenkaart() {
   const s = d.wieben, o = ander_(), ik = d.wie, begin = () => doe('wieben', { wat: 'nieuw', ...(s ? { toch: true } : {}) })
   const schil = (...k) => h('section.kaart.wb', {}, h('h2', {}, 'Wie ben ik?', s && stopKnop('wieben', !!s.uit)), ...k), strook = (kop, wie, klas = '') => h('div.hoofdband', { class: `hoofdband ${klas}` }, h('small', {}, kop), h('b', {}, wie))
   if (!s) return schil(strook('Jij bent', '?'), h('p', {}, 'Jullie zijn allebei iemand of iets, maar alleen de ander weet wat. Stel hardop vragen waar je ja of nee op kunt zeggen.'), h('p.stil', { style: { marginTop: '8px' } }, 'De ander tikt het antwoord aan. Bij ja mag je door, bij nee is de beurt voorbij. Naast elkaar of via de telefoon werkt allebei.'), h('div.knoppen', {}, h('button.knop', { onclick: begin }, 'Begin')), telling(d.wiebenstand))
-  const l = s.laatst, sl = `${s.nr}-${s.zet}-${s.fase}-${s.beurt}`; if (wbgehoord !== sl) { if (wbgehoord && l) { if (l.goed) { wijsje([[523, 0], [659, 110], [784, 220], [1047, 330, .6]]); confetti() } else if (l.antwoord === 'ja') wijsje([[660, 0, .12], [880, 120, .25]]); else if (l.antwoord === 'beetje') wijsje([[520, 0, .2]]); else wijsje([[330, 0, .15], [247, 150, .3]]) } wbgehoord = sl }
+  const l = s.laatst, sl = `${s.nr}-${s.zet}-${s.fase}-${s.beurt}`; if (wbgehoord !== sl) { if (wbgehoord && l) { if (l.goed) { /* het feestje klinkt al */ } else if (l.antwoord === 'ja') wijsje([[660, 0, .12], [880, 120, .25]]); else if (l.antwoord === 'beetje') wijsje([[520, 0, .2]]); else wijsje([[330, 0, .15], [247, 150, .3]]) } wbgehoord = sl }
   if (s.uit) return schil(winst(s.uit), ['m', 'a'].map(w => strook(`${naam(w)} was`, s.wie[w], w === s.uit ? 'goud' : '')), h('p.zegt', {}, `${naam(s.uit)} had ${s.vragen[s.uit]} ${s.vragen[s.uit] === 1 ? 'vraag' : 'vragen'} nodig.`), prijsregel('wieben'), h('div.knoppen', {}, h('button.knop', { onclick: begin }, 'Nog een keer')), telling(d.wiebenstand))
   const zin = l && h('p', { class: `wihzin ${l.antwoord === 'ja' ? 'ja' : 'nee'}`, 'aria-live': 'polite' }, h('b', {}, l.antwoord ? { ja: 'Ja', nee: 'Nee', beetje: 'Een beetje' }[l.antwoord] : 'Mis'), l.antwoord ? ` voor ${naam(l.w)}.` : ` ${naam(l.w)} is niet ${l.gok}.`), stand_ = h('p.stil', { style: { textAlign: 'center' } }, `Vragen: ${naam('m')} ${s.vragen.m}, ${naam('a')} ${s.vragen.a}.`)
   const ander = strook(`${naam(o)} is`, s.wie[o])
@@ -743,8 +759,8 @@ function yahtzeekaart() {
   const mijn = y.beurt === ik, t = y.totaal, laatst = y.laatst
   const vakrij = ([k, n, teken_]) => { const kan = mijn && y.kan[k] !== undefined; return h('tr', {}, h('th', { scope: 'row' }, teken_ && h('span', { 'aria-hidden': 'true' }, teken_ + ' '), n), ['m', 'a'].map(w => { const v = y.blad[w][k], net = laatst?.w === w && laatst.vak === k; return h('td', { class: net ? 'net' : '' }, v !== undefined ? String(v) : w === ik && kan ? h('button', { 'aria-label': `${n}: ${y.kan[k]} punten`, class: y.kan[k] ? '' : 'nul', onclick: () => (y.kan[k] > 0 || confirm(`Nul punten bij ${n}. Zeker weten?`)) && doe('yahtzee', { wat: 'kies', vak: k }) }, y.kan[k]) : '') })) }
   const som = (n, f, klas) => h('tr', { class: klas }, h('th', { scope: 'row' }, n), ['m', 'a'].map(w => h('td', {}, String(f(t[w])))))
-  const kop = y.uit ? y.uit === 'gelijk' ? 'Gelijkspel. Allebei gewonnen, of allebei verloren.' : `${naam(y.uit)} wint met ${t[y.uit].alles} tegen ${t[y.uit === 'm' ? 'a' : 'm'].alles}.` : mijn ? y.worp === 0 ? 'Jij bent. Gooi maar.' : y.klaarMetGooien ? 'Kies een vak.' : 'Tik op de stenen die je houdt, of kies een vak.' : `${naam(ander)} is aan de beurt${y.worp ? `, worp ${y.worp} van 3` : ''}.`
-  const melding = laatst && !y.worp && !y.uit ? h('p.stil', {}, laatst.vak === 'yahtzee' && laatst.punten ? `${naam(laatst.w)} gooide Yahtzee! 50 punten.` : `${naam(laatst.w)}: ${VAK.find(v => v[0] === laatst.vak)[1].toLowerCase()}, ${laatst.punten} punten.`) : null
+  const kop = y.uit ? y.uit === 'gelijk' ? 'Gelijkspel. Allebei gewonnen, of allebei verloren.' : `${naam(y.uit)} wint met ${t[y.uit].alles} tegen ${t[y.uit === 'm' ? 'a' : 'm'].alles}.` : mijn ? y.worp === 0 ? 'Jij bent. Gooi maar.' : y.klaarMetGooien ? y.worp && y.stenen.every(x => x === y.stenen[0]) ? y.blad[ik].yahtzee === 50 ? 'Weer Yahtzee! 100 extra. Kies nog een vak.' : 'Yahtzee! Kies een vak.' : 'Kies een vak.' : 'Tik op de stenen die je houdt, of kies een vak.' : `${naam(ander)} is aan de beurt${y.worp ? `, worp ${y.worp} van 3` : ''}.`
+  const melding = laatst && !y.worp && !y.uit ? h('p.stil', {}, laatst.vak === 'yahtzee' && laatst.punten ? `${naam(laatst.w)} gooide Yahtzee! 50 punten.` : `${naam(laatst.w)}: ${VAK.find(v => v[0] === laatst.vak)[1].toLowerCase()}, ${laatst.punten} punten${laatst.extra ? `, plus ${laatst.extra} voor weer een Yahtzee` : ''}.`) : null
   const tel_ = y.stenen[0] > 0
   // Welke stenen blijven liggen, weet je eigen telefoon het eerst. Een antwoord van de server dat nog onderweg was, mag dat niet terugdraaien.
   const beurtnu = `${y.op}-${y.beurt}-${Object.keys(y.blad.m).length + Object.keys(y.blad.a).length}`
@@ -992,6 +1008,7 @@ function teken() {
   app.replaceChildren(!tablet && !inspel ? h('header.top', {}, h('div', { style: { maxWidth: '588px', margin: '0 auto' } }, h('h1', {}, d.titel), h('p', {}, groet()))) : '', h('main', {}, inhoud), tablet || (inspel && spelkeus) ? '' : h('nav.onder', { 'aria-label': 'Menu' }, tabs.map(([k, i, t]) => h('button', { 'aria-current': plek === k ? 'page' : null, onclick: () => { plek = k; onthoud('plek', k); teken(); scrollTo(0, 0); if (k === 'spelen') haalSpel(); if (k === 'eten') opEten() } }, h('span', { 'aria-hidden': 'true' }, i), t, k === 'vandaag' && n > 0 && h('i.stip', { style: { fontStyle: 'normal' }, 'aria-label': `${n} klusjes` }, n)))))
   passend()
   scrollTo(0, y)
+  if (!tablet) feestje()
 }
 let extraNodig = null
 async function inloggen(fout, oud = {}) {
