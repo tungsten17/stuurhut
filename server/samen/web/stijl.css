@@ -75,19 +75,16 @@ body.tablet{padding:0;background:transparent}
 .briefje button{position:absolute;right:0;top:0;width:44px;height:44px;font-size:16px;opacity:.6}
 .nogeven{display:flex;align-items:center;gap:14px;padding:7px 0}.nogeven strong{font:700 28px/1 Roboto,system-ui;min-width:54px;text-align:center;color:var(--zon)}.nogeven b{display:block;font-weight:500}.nogeven .stil{font-size:14px}
 .tweekolom{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 20px}.tweekolom label{display:flex;gap:12px;align-items:center;min-height:46px;border:0;padding:0}.tweekolom input{width:24px;height:24px;flex:none}
-.filmrij{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}.filmrij img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:12px;display:block;background:#ffffff14}
-@media(max-width:560px){.tablet main{grid-template-columns:minmax(0,1fr)}.prikbord{grid-template-columns:repeat(2,minmax(0,1fr))}.filmrij{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:560px){.tablet main{grid-template-columns:minmax(0,1fr)}.prikbord{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .tablet .koken{grid-column:1/-1}
-.muur main{height:100vh;gap:8px;grid-auto-rows:auto;align-content:stretch}
-.muur main:has(.films){grid-template-rows:auto auto minmax(150px,1fr) auto}.muur main:has(.films):not(:has(.prikbord)){grid-template-rows:auto minmax(150px,1fr) auto}
+.muur main{height:100vh;grid-template-rows:auto 1fr auto;gap:8px;grid-auto-rows:auto;align-content:stretch}
 .muur .kaart{padding:13px 16px;border-radius:22px;min-width:0}.muur .kaart>h2,.muur .regel h2{font:400 20px/1.2 Roboto,system-ui,sans-serif;margin:0 0 6px}
 .muur .prikbord{padding:3px 2px 5px}.muur .briefje{min-height:92px;padding:11px 36px 10px 14px;gap:6px}.muur .briefje p{font-size:17px;line-height:1.28;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .muur .rij{min-height:50px;padding:5px 0}.muur .rij .tekst .stil,.muur .rij .tekst .laat{font-size:14px}.muur .stand .n{font-size:40px}.muur .balk{margin:10px 0 2px}.muur .nogeven{padding:4px 0}
 .muur .taak{display:flex;align-items:center;gap:12px;min-height:44px;padding:0;border:0}.muur .taak input{width:24px;height:24px;flex:none}.muur .taak span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.films{min-height:0}.muur .films .kaart{height:100%;display:flex;flex-direction:column}.muur .filmrij{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}.muur .filmrij img{height:100%;aspect-ratio:auto;min-height:0}
 .regel{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.muur .japan .weg{margin:16px 0 4px}
-.krap1 .japan,.krap2 .films,.krap3 .briefje:nth-child(n+4),.krap4 .prikbord small{display:none}
-.krap2 main:has(.films){grid-template-rows:none}
+.muur main:not(:has(.prikbord)){grid-template-rows:1fr auto}
+.krap1 .japan,.krap2 .briefje:nth-child(n+4),.krap3 .prikbord small{display:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 .koken .stap { font-size: 22px; line-height: 1.45; margin: 14px 0; white-space: pre-wrap }
@@ -143,3 +140,4 @@ h3.plek { margin: 16px 0 2px; font-size: 15px; color: var(--stil) } .bijna { col
 .letters { display: grid; grid-template-columns: repeat(7, 1fr); gap: 7px } .letters button { height: 44px; border-radius: 11px; font-weight: 700; font-size: 18px; text-transform: uppercase; background: color-mix(in srgb, var(--tekst) 9%, transparent) } .letters .raak { background: #2c8a57; color: #fff } .letters .mis { opacity: .28; text-decoration: line-through }
 .camera { position: relative; background: #000; border-radius: 18px; overflow: hidden; aspect-ratio: 16/10; margin: 14px 0 } .camera img { width: 100%; height: 100%; object-fit: cover; display: block } .camera img:not([src]) { visibility: hidden } .camera .live { position: absolute; left: 10px; top: 10px; background: #050a1ccc; color: #fff; font-size: 13px; padding: 5px 11px; border-radius: 20px } .knop.deur { background: #2c8a57; color: #fff; min-height: 60px; font-size: 18px } .vraagje { margin-top: 16px; padding-top: 14px; border-top: 1px solid color-mix(in srgb, var(--tekst) 15%, transparent) }
 .muur .stapeltje:has(> :only-child) { grid-template-rows: 1fr } .muur .taak span { padding: 0; line-height: 1.2 } .muur .taak { min-height: 40px }
+.muur .kaart label.taak { min-height: 38px; margin: 0; padding: 0; display: flex } .muur .kaart label.taak input { margin: 0 } .muur .kaart label.taak + label.taak { margin-top: 2px }

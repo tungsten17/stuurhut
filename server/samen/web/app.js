@@ -70,15 +70,14 @@ function muur() {
     h('div.stapeltje', {},
       kaart('Deze week', h('div.stand', {}, h('div', {}, h('div.n.m', {}, tm), naam('m')), h('span.stil', {}, 'tegen'), h('div', {}, h('div.n.a', {}, ta), naam('a'))), h('div.balk', { role: 'img', 'aria-label': `${tm} tegen ${ta}` }, h('i.bm', { style: { width: `${tm / som * 100}%` } }), h('i.ba', { style: { width: `${ta / som * 100}%` } }))),
       d.aftellen.length > 0 && kaart('Nog even', d.aftellen.slice(0, 3).map(a => h('div.nogeven', {}, h('strong', {}, a.nog <= 0 ? '🎉' : a.nog), h('div', {}, h('b', {}, `${a.icoon} ${a.titel}`), h('span.stil', {}, a.nog < 0 ? 'Geweest' : a.nog === 0 ? 'Vandaag!' : `${a.nog === 1 ? 'nachtje' : 'nachtjes'} slapen`)))))),
-    d.matches.length > 0 && h('div.heel.films', {}, kaart('Deze films willen jullie allebei zien', h('div.filmrij', {}, d.matches.slice(0, 6).map(m => h('img', { src: poster(m.film), alt: m.film.titel }))))),
     h('div.heel.japan', {}, h('section.kaart', {}, h('div.regel', {}, h('h2', {}, 'Samen naar Japan'), h('span.stil', {}, `${getal(d.reis.km)} van ${getal(d.reis.totaal)} km${d.reis.volgende ? `, nog ${getal(d.reis.volgende.km)} tot ${d.reis.volgende.naam}` : '. Jullie zijn er!'}`)), h('div.weg', {}, h('i', { style: { width: `${Math.max(ver, .6)}%` } }), h('b', { style: { left: `${Math.min(Math.max(ver, 3), 97)}%` }, 'aria-hidden': 'true' }, '🚶')))),
   ].filter(Boolean)
 }
 /** Alles moet op de tablet passen zonder scrollen. Lukt dat niet, dan valt eerst het minst belangrijke weg. */
 function passend() {
   const b = document.body, m = document.querySelector('main'); if (!tablet || !m) return
-  b.classList.remove('krap1', 'krap2', 'krap3', 'krap4'); b.classList.toggle('muur', !d.koken); if (d.koken) return
-  for (let i = 1; i <= 4 && m.scrollHeight > innerHeight + 1; i++) b.classList.add(`krap${i}`)
+  b.classList.remove('krap1', 'krap2', 'krap3'); b.classList.toggle('muur', !d.koken); if (d.koken) return
+  for (let i = 1; i <= 3 && m.scrollHeight > innerHeight + 1; i++) b.classList.add(`krap${i}`)
 }
 if (tablet) addEventListener('resize', () => d && passend())
 const dankjes = ['Genoteerd. Applaus volgt per post.', 'Kijk eens aan. Dat ging bijna vanzelf.', 'Gedaan. De katten doen alsof ze niets zagen.', 'Punten binnen.']; const dank = () => dankjes[Math.floor(Math.random() * dankjes.length)]
