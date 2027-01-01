@@ -16,6 +16,11 @@ import * as zee from './zeeslag.mjs'
 import * as woordduel from './woordduel.mjs'
 import * as quiz from './quiz.mjs'
 import * as katten from './katten.mjs'
+import * as golf from './golf.mjs'
+import * as bke from './bke.mjs'
+import * as keer from './keer.mjs'
+import * as eiland from './eiland.mjs'
+import * as prijzen from './prijzen.mjs'
 import { ideeen } from './ideeen.mjs'
 
 const MAP = process.env.DATA || '/data', POORT = Number(process.env.POORT || 8377), HIER = import.meta.dirname
@@ -56,7 +61,7 @@ export function laad(map = MAP) {
   }
   return leeg()
 }
-stand = laad()
+stand = laad(); prijzen.kast(stand)
 let wacht
 function bewaar() {
   clearTimeout(wacht)
@@ -409,7 +414,7 @@ function yahtzeeActie(b, w) {
   if (b.wat === 'nieuw') { if (y && !y.uit && y.laatst && b.toch !== true) return 'Er loopt nog een spel.'; stand.yahtzee = yahtzee.nieuw(y ? (y.begint === 'm' ? 'a' : 'm') : w); return }
   if (b.wat === 'stop') { stand.yahtzee = null; return }
   const uit = yahtzee.zet(y, b, w)
-  if (y?.uit && !y.geteld) { y.geteld = true; const s = stand.yahtzeestand ||= { m: 0, a: 0, gelijk: 0 }; s[y.uit]++; const hoog = Math.max(yahtzee.totaal(y.blad.m).alles, yahtzee.totaal(y.blad.a).alles); if (hoog > (s.record?.punten || 0)) s.record = { punten: hoog, wie: y.uit === 'gelijk' ? null : y.uit, op: nu() } }
+  if (y?.uit && !y.geteld) { y.geteld = true; const s = stand.yahtzeestand ||= { m: 0, a: 0, gelijk: 0 }; s[y.uit]++; const hoog = Math.max(yahtzee.totaal(y.blad.m).alles, yahtzee.totaal(y.blad.a).alles); if (hoog > (s.record?.punten || 0)) s.record = { punten: hoog, wie: y.uit === 'gelijk' ? null : y.uit, op: nu() }; gewonnen('yahtzee', y.uit, { score: beide(p => yahtzee.totaal(y.blad[p]).alles), yahtzee: beide(p => y.blad[p].yahtzee > 0) }) }
   return uit
 }
 
@@ -419,7 +424,7 @@ const roep = (soort, j) => { const t = `event: ${soort}\ndata: ${JSON.stringify(
 function schetsKlaar(s, geraden) {
   clearTimeout(schetsklok); s.fase = 'klaar'; s.geraden = geraden
   if (geraden) { const rest = s.tot - nu(); s.erbij = { [s.rader]: rest > 60e3 ? 3 : rest > 30e3 ? 2 : 1, [s.tekenaar]: 2 }; for (const w of ['m', 'a']) s.punten[w] += s.erbij[w] } else s.erbij = { m: 0, a: 0 }
-  if (s.ronde >= schets.RONDES) { s.fase = 'einde'; s.winnaar = s.punten.m === s.punten.a ? 'gelijk' : s.punten.m > s.punten.a ? 'm' : 'a'; const t = stand.schetsstand ||= { m: 0, a: 0, gelijk: 0 }; t[s.winnaar]++ }
+  if (s.ronde >= schets.RONDES) { s.fase = 'einde'; s.winnaar = s.punten.m === s.punten.a ? 'gelijk' : s.punten.m > s.punten.a ? 'm' : 'a'; const t = stand.schetsstand ||= { m: 0, a: 0, gelijk: 0 }; t[s.winnaar]++; gewonnen('schets', s.winnaar, { score: s.punten }) }
 }
 /// Is de tijd om, dan is de ronde voorbij. Ook als de server intussen opnieuw is gestart.
 function schetsTijd() { const s = stand.schets; if (s?.fase === 'bezig' && nu() >= s.tot) { schetsKlaar(s, false); bewaar() } }
@@ -497,27 +502,58 @@ function dertigActie(b, w) {
   if (b.wat === 'loop') {
     if (s.fase !== 'tel') return; if (s.duo ? s.uitlegger === w : s.uitlegger !== w) return s.duo ? `${naam(w === 'm' ? 'a' : 'm')} mag eerst rustig kijken en drukt dan door.` : `${naam(s.uitlegger)} telt de punten.`
     const t = s.teams[s.beurt], goed = s.goed.filter(Boolean).length, min = s.steen ? crypto.randomInt(3) : 0, van = t.plek; t.plek = Math.min(van + Math.max(goed - min, 0), dertig.LENGTE); s.laatst = { team: s.beurt, goed, min, van, naar: t.plek }
-    if (t.plek >= dertig.LENGTE) { s.fase = 'einde'; s.winnaar = s.beurt; if (s.duo) { const x = stand.dertigstand ||= { m: 0, a: 0 }; x[s.beurt ? 'a' : 'm']++ } return }
+    if (t.plek >= dertig.LENGTE) { s.fase = 'einde'; s.winnaar = s.beurt; if (s.duo) { const x = stand.dertigstand ||= { m: 0, a: 0 }; x[s.beurt ? 'a' : 'm']++; gewonnen('dertig', s.beurt ? 'a' : 'm') } return }
     s.beurt = (s.beurt + 1) % s.teams.length; dertigBeurt(s); return
   }
   return false
 }
 
 // Wie kent wie, zeeslag en woordduel: wie wint, staat in stand.<spel>stand.
+/// Elk spel meldt hier wie won. De prijzenkast deelt punten, medailles en bonnen uit.
+const maandnu = () => dag().slice(0, 7)
+function gewonnen(spel, uit, x = {}) {
+  const d_ = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(nu())).split(':').map(Number)
+  prijzen.win(stand, spel, uit, x, { maand: maandnu(), uur: d_[0] + d_[1] / 60, op: nu() })
+}
+/// De andere vier spellen werken allemaal hetzelfde: beginnen, zetten en stoppen.
+function tweespel(soort, b, w, begin, zet, x) {
+  if (!['m', 'a'].includes(w)) return false
+  const s = stand[soort]
+  if (b.wat === 'nieuw') { if (s && !s.uit && b.toch !== true) return 'Er loopt nog een spel.'; stand[soort] = begin(s); return }
+  if (!s) return false
+  if (b.wat === 'stop') { stand[soort] = null; return }
+  const uit = zet(s); if (s.uit && !s.geteld) { s.geteld = true; telUit(soort + 'stand', s.uit); gewonnen(soort, s.uit, x(s)) } return uit
+}
+const beide = f => ({ m: f('m'), a: f('a') }), wissel = (s, w) => s?.begint ? (s.begint === 'm' ? 'a' : 'm') : w
+const golfActie = (b, w) => tweespel('golf', b, w, s => golf.begin(w, stand.golfoud ||= [], s?.nr || 0), s => golf.zet(s, b, w, stand.golfoud ||= [], tekst), s => ({ roos: s.roos, score: s.punten }))
+const bkeActie = (b, w) => tweespel('bke', b, w, s => bke.begin(wissel(s, w), b.gemeen === true, s?.nr || 0), s => bke.zet(s, b, w), () => ({}))
+const keerActie = (b, w) => tweespel('keer', b, w, s => keer.begin(w, s?.nr || 0), s => keer.zet(s, b, w), s => ({ score: beide(p => keer.punten(s, p).alles), kleuren: beide(p => Object.values(s.kleur).filter(e => e[p]).length) }))
+const eilandActie = (b, w) => tweespel('eiland', b, w, s => eiland.begin(wissel(s, w), s?.nr || 0), s => eiland.zet(s, b, w), s => ({ score: beide(p => eiland.punten(s.per[p])), steden: beide(p => s.per[p].stad) }))
+/// Een waardebon inwisselen, afvinken of zelf een idee toevoegen.
+function bonActie(b, w) {
+  if (!['m', 'a'].includes(w)) return false
+  const p = prijzen.kast(stand), x = p.bonnen.find(x => x.id === b.id)
+  if (b.wat === 'idee') { const t = tekst(b.tekst, 80); if (!t) return 'Schrijf op wat de winnaar krijgt.'; if (p.eigen.length >= 40) return 'Veertig ideeën is genoeg.'; if (![...prijzen.BONNEN, ...p.eigen].some(y => y.toLowerCase() === t.toLowerCase())) p.eigen.push(t); return }
+  if (b.wat === 'ideeweg') { p.eigen = p.eigen.filter(t => t !== b.tekst); return }
+  if (!x) return false
+  if (b.wat === 'wissel') { if (x.w !== w || x.gebruikt) return false; x.gebruikt = nu(); seintje(w, `${naam(w)} wisselt een waardebon in`, x.tekst); return }
+  if (b.wat === 'gedaan') { if (!x.gebruikt) return false; x.gedaan = nu(); return }
+  return false
+}
 const telUit = (naam_, uit) => { const x = stand[naam_] ||= { m: 0, a: 0, gelijk: 0 }; x[uit] = (x[uit] || 0) + 1 }
 function kentActie(b, w) {
   if (!['m', 'a'].includes(w)) return false
   const s = stand.kent, oud = (stand.kentoud ||= [])
   if (b.wat === 'nieuw') { if (s && s.fase !== 'einde' && b.toch !== true) return 'Er loopt nog een spel.'; stand.kent = kent.begin(w, oud, s?.nr || 0); return }
   if (b.wat === 'stop') { stand.kent = null; return }
-  const uit = kent.zet(s, b, w, oud); if (s?.uit && !s.geteld) { s.geteld = true; telUit('kentstand', s.uit) } return uit
+  const uit = kent.zet(s, b, w, oud); if (s?.uit && !s.geteld) { s.geteld = true; telUit('kentstand', s.uit); gewonnen('kent', s.uit, { score: s.punten }) } return uit
 }
 function zeeActie(b, w) {
   if (!['m', 'a'].includes(w)) return false
   const s = stand.zee
   if (b.wat === 'nieuw') { if (s && s.fase !== 'einde' && b.toch !== true) return 'Er loopt nog een spel.'; stand.zee = zee.begin(s ? (s.eerst === 'm' ? 'a' : 'm') : w); return }
   if (b.wat === 'stop') { stand.zee = null; return }
-  const uit = zee.zet(s, b, w); if (s?.uit && !s.geteld) { s.geteld = true; telUit('zeestand', s.uit) } return uit
+  const uit = zee.zet(s, b, w); if (s?.uit && !s.geteld) { s.geteld = true; telUit('zeestand', s.uit); const z = zee.voor(s, 'm'); gewonnen('zee', s.uit, { schoten: beide(p => s.schoten[p].length), over: z.over }) } return uit
 }
 function woordActie(b, w) {
   if (!['m', 'a'].includes(w)) return false
@@ -527,7 +563,7 @@ function woordActie(b, w) {
     if (s?.uit) { s.verder = { ...s.verder, [w]: true }; if (!(s.verder.m && s.verder.a)) return }
     stand.woord = woordduel.begin(oud, s?.nr || 0); stand.woordoud = [stand.woord.woord, ...oud].slice(0, 200); return }
   if (b.wat === 'stop') { stand.woord = null; return }
-  const uit = woordduel.zet(s, b, w); if (s?.uit && !s.geteld) { s.geteld = true; telUit('woordstand', s.uit) } return uit
+  const uit = woordduel.zet(s, b, w); if (s?.uit && !s.geteld) { s.geteld = true; telUit('woordstand', s.uit); gewonnen('woord', s.uit, { keer: beide(p => s.pog[p].includes(s.woord) ? s.pog[p].length : 99) }) } return uit
 }
 
 // De quiz. Bij muziek kiest Spotify het nummer, zet Home Assistant het op de JBL Bar en vertelt het ons wat er speelt.
@@ -568,7 +604,7 @@ function quizActie(b, w) {
   if (b.wat === 'kies') { quiz.antwoord(s, w, Number(b.i), nu()); if (s.fase === 'uitslag') clearTimeout(quizklok); return }
   if (b.wat === 'volgende') {
     if (s.fase !== 'uitslag') return
-    if (s.ronde >= quiz.RONDES) { quiz.klaar(s); telUit(s.soort + 'quizstand', s.uit); if (s.soort === 'muziek') quizPauze(); return }
+    if (s.ronde >= quiz.RONDES) { quiz.klaar(s); telUit(s.soort + 'quizstand', s.uit); gewonnen(s.soort, s.uit, { score: s.punten }); if (s.soort === 'muziek') quizPauze(); return }
     if (s.soort === 'film') return quizFilmvraag(s)
     quizMuziek(s, 'volgende'); return
   }
@@ -645,7 +681,7 @@ function galgActie(b, w) {
   if (b.wat === 'letter') { const l = galg.plat(b.letter || ''); if (!/^[a-z]$/.test(l)) return false; if (g.letters.some(x => x.l === l)) return; g.letters.push({ l, w }) }
   else if (b.wat === 'woord') { const t = galg.plat(tekst(b.woord, 40)).replace(/\s+/g, ' '); if (!t) return 'Vul het hele woord in.'; if (t !== galg.plat(g.woord)) { const over = 'abcdefghijklmnopqrstuvwxyz'.split('').find(l => !g.letters.some(x => x.l === l) && !galg.plat(g.woord).includes(l)); if (over) g.letters.push({ l: over, w, gok: true }); if (!galg.af(g)) { bewaar(); return 'Helaas, dat is het niet. De kat komt dichterbij.' } } else for (const l of new Set(t.replace(/[^a-z]/g, ''))) if (!g.letters.some(x => x.l === l)) g.letters.push({ l, w }) }
   else return false
-  const uit = galg.af(g); if (uit) { const s = stand.galgstand ||= { m: 0, a: 0, kat: 0 }; if (uit === 'gewonnen') { if (g.van) s[w]++; else { s.samen = (s.samen || 0) + 1 } } else if (g.van) s[g.van]++; else s.kat++ ; g.wie = uit === 'gewonnen' ? w : g.van || 'kat' }
+  const uit = galg.af(g); if (uit) { const s = stand.galgstand ||= { m: 0, a: 0, kat: 0 }; if (uit === 'gewonnen') { if (g.van) s[w]++; else { s.samen = (s.samen || 0) + 1 } } else if (g.van) s[g.van]++; else s.kat++ ; g.wie = uit === 'gewonnen' ? w : g.van || 'kat'; if (g.van) gewonnen('galg', g.wie); else if (uit === 'gewonnen') gewonnen('galg', 'gelijk') }
 }
 
 /// Telt woorden die vrijwel alleen in het Nederlands voorkomen.
@@ -918,6 +954,7 @@ function spelActie(b, speler) {
   else if (fase === 'stemmen') vertel(s, [{ effect: 'stil', muziek: 'klok-hart', na: 9000, tekst: `Het is tijd. Er is genoeg gepraat. ${en(z.verdachten.map(v => v.naam))}. Wijs in stilte de dader aan op je telefoon. En vertel eerlijk of je geheime opdracht is gelukt.` }])
   else if (fase === 'einde') {
     stand.uitslagen.unshift({ zaak: z.id, op: nu(), goed: s.spelers.filter(p => s.stemmen[p.id] === z.dader).map(p => p.naam), punten: Object.fromEntries(s.spelers.map(p => [p.naam, punten(s, z, p)])) }); stand.uitslagen = stand.uitslagen.slice(0, 200)
+    { const u = stand.uitslagen[0].punten, pm = u[naam('m')], pa = u[naam('a')]; if (pm !== undefined && pa !== undefined) gewonnen('moord', pm === pa ? 'gelijk' : pm > pa ? 'm' : 'a') }
     vertel(s, [{ effect: 'stil', muziek: 'feest-trom', na: 5000, tekst: `De dader is... ${z.verdachten.find(v => v.id === z.dader).naam}!` }, { tekst: z.oplossing }, { effect: 'feest', tekst: slotwoord(s, z), na: 500 }, { wacht: 75e3, effect: 'einde' }])
   }
 }
@@ -982,8 +1019,11 @@ const VERSIE = crypto.createHash('sha256').update(['app.js', 'stijl.css'].map(f 
 
 function samenSpel(w) {
   quizTijd()
-  return { kent: kent.voor(stand.kent, w), kentstand: stand.kentstand, zee: zee.voor(stand.zee, w), zeestand: stand.zeestand, woord: woordduel.voor(stand.woord, w), woordstand: stand.woordstand, quiz: quiz.voor(stand.quiz, w, nu()), filmquizstand: stand.filmquizstand, muziekquizstand: stand.muziekquizstand, muzieklijsten: muzieklijsten().map(({ uri, ...l }) => l), katten: katten.voor(stand.katten || [], dag()), dierenarts: stand.dierenarts || null }
+  return { kent: kent.voor(stand.kent, w), kentstand: stand.kentstand, zee: zee.voor(stand.zee, w), zeestand: stand.zeestand, woord: woordduel.voor(stand.woord, w), woordstand: stand.woordstand, quiz: quiz.voor(stand.quiz, w, nu()), filmquizstand: stand.filmquizstand, muziekquizstand: stand.muziekquizstand, muzieklijsten: muzieklijsten().map(({ uri, ...l }) => l), katten: katten.voor(stand.katten || [], dag()), dierenarts: stand.dierenarts || null,
+    golf: golf.voor(stand.golf, w), golfstand: stand.golfstand, bke: bke.voor(stand.bke), bkestand: stand.bkestand, keer: keer.voor(stand.keer), keerbord: keer.vast, keerstand: stand.keerstand, eiland: eiland.voor(stand.eiland), eilandstand: stand.eilandstand, prijzen: (prijzen.bekers(prijzen.kast(stand), maandnu(), nu()), prijzen.voor(stand.prijzen, maandnu())) }
 }
+/// Alle spellen, in de volgorde van de tegels. HomeHub toont deze lijst ook, dus een nieuw spel verschijnt daar vanzelf.
+const SPELLEN = [['prijzen', '🏆', 'Prijzenkast', 'Punten, medailles en bonnen'], ['golf', '📡', 'Golflengte', 'Zit je op één lijn?'], ['keer', '🖍️', 'Kruis en kleur', 'Gooi, kies en kruis aan'], ['eiland', '🏝️', 'Eilandbouwers', 'Bouw dorpen en steden'], ['bke', '⭕', 'Boter, kaas en eieren', 'Ook met een gemene variant'], ['muziek', '🎵', 'Muziekquiz', 'Spotify op de JBL Bar'], ['film', '🎬', 'Filmquiz', 'Over jullie eigen films'], ['kent', '💞', 'Wie kent wie', 'Raad wat de ander kiest'], ['zee', '🚢', 'Zeeslag', 'Zink de vloot'], ['woord', '🔤', 'Woordduel', 'Vijf letters, zes keer'], ['yahtzee', '🎲', 'Yahtzee', 'Drie keer gooien'], ['schets', '✏️', 'Teken en raad', 'Kunst, of zoiets'], ['dertig', '⏱️', '30 seconden', 'Ook met visite'], ['galg', '🐈', 'Galgje', 'Met een kat'], ['moord', '🔎', 'Moordspel', 'Met z’n allen'], ['rad', '🎡', 'Rad van fortuin', 'Laat het lot kiezen']].map(([id, emoji, naam, detail]) => ({ id, emoji, naam, detail }))
 /// De spellen waar deze persoon nu iets moet doen. HomeHub zet er een stipje bij.
 function aanzet(w) {
   const y = stand.yahtzee, s = schetsVoor(w), g = galgVoor(w), t = stand.dertig, k = kent.voor(stand.kent, w), z = stand.zee, o = woordduel.voor(stand.woord, w), q = quiz.voor(stand.quiz, w, nu())
@@ -991,6 +1031,7 @@ function aanzet(w) {
   return Object.entries({
     yahtzee: y && !y.uit && y.beurt === w, schets: s && (s.fase === 'woord' ? s.tekenaar === w : s.fase === 'bezig'), dertig: t && (t.fase === 'tel' && t.duo ? t.uitlegger !== w : ['klaar', 'bezig', 'tel'].includes(t.fase) && t.uitlegger === w), galg: g && !g.uit && g.van && g.van !== w,
     kent: k && (k.fase === 'uitslag' || (k.fase === 'kies' && k.mijn === null)), zee: z && !z.uit && (z.beurt === w || (z.fase === 'zetten' && !z.klaar[w])), woord: o && (o.uit ? !o.verder : !o.klaar), film: quizt('film'), muziek: quizt('muziek'),
+    golf: stand.golf && (stand.golf.fase === 'hint' ? stand.golf.gever === w : stand.golf.fase === 'draai' ? stand.golf.gever !== w : stand.golf.fase === 'uitslag'), bke: stand.bke?.beurt === w, keer: stand.keer && !stand.keer.uit && keer.aan(stand.keer) === w, eiland: stand.eiland?.beurt === w,
   }).filter(([, v]) => v).map(([n]) => n)
 }
 function alles(w) {
@@ -1000,7 +1041,7 @@ function alles(w) {
     films: w === 'tablet' ? [] : volgende(w), matches: stand.matches.map(m => ({ ...m, film: films.find(f => f.id === m.id) || m.film })).slice(0, 40), geteld: Object.values(swipes).filter(s => s[w] !== undefined).length,
     uitjes: stand.uitjes, aftellen: stand.aftellen.filter(a => a.op >= plus(vandaag, -1)).map(a => ({ ...a, nog: verschil(vandaag, a.op) })).sort((a, b) => a.op.localeCompare(b.op)),
     raden: stand.raden.map(radVan),
-    gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, extra: w === 'tablet' ? undefined : !!inst.extra, deur: deurVoor(w), koelkast: w === 'tablet' ? null : stand.koelkast || null, galg: galgVoor(w), yahtzee: w === 'tablet' ? null : yahtzee.voor(stand.yahtzee, w), yahtzeestand: stand.yahtzeestand || {}, schets: w === 'tablet' ? null : schetsVoor(w), dertig: w === 'tablet' ? null : dertigVoor(w), reis: reis(w), ...(w === 'tablet' ? {} : { ...samenSpel(w), aanzet: aanzet(w) }), ...(w === 'm' ? { adres: inst.buitenadres || null, picnicbesteld: stand.picnicbesteld || null } : {}),
+    gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, extra: w === 'tablet' ? undefined : !!inst.extra, deur: deurVoor(w), koelkast: w === 'tablet' ? null : stand.koelkast || null, galg: galgVoor(w), yahtzee: w === 'tablet' ? null : yahtzee.voor(stand.yahtzee, w), yahtzeestand: stand.yahtzeestand || {}, schets: w === 'tablet' ? null : schetsVoor(w), dertig: w === 'tablet' ? null : dertigVoor(w), reis: reis(w), ...(w === 'tablet' ? {} : { ...samenSpel(w), aanzet: aanzet(w), spellen: SPELLEN }), ...(w === 'm' ? { adres: inst.buitenadres || null, picnicbesteld: stand.picnicbesteld || null } : {}),
     voorraad: w === 'tablet' ? [] : [...stand.voorraad].sort((a, b) => (a.houdbaar || '9').localeCompare(b.houdbaar || '9') || a.naam.localeCompare(b.naam)), verslagtekst: verslag(vandaag), koken: stand.koken, uitslagen: stand.uitslagen.slice(0, 10),
   }
 }
@@ -1056,6 +1097,7 @@ const acties = {
   radoptie: (b, w) => w === 'tablet' ? false : radOptie(b), radterug: b => { const r = stand.raden.find(r => r.id === b.id); if (!r) return false; r.zonder = [] },
   kent: (b, w) => kentActie(b, w), zee: (b, w) => zeeActie(b, w), woordduel: (b, w) => woordActie(b, w), quiz: (b, w) => quizActie(b, w),
   muzieklijst: (b, w) => w === 'tablet' ? false : muzieklijst(b), muzieklijstweg: b => { stand.muzieklijsten = (stand.muzieklijsten || []).filter(l => l.id !== b.id) },
+  golf: (b, w) => golfActie(b, w), bke: (b, w) => bkeActie(b, w), keer: (b, w) => keerActie(b, w), eiland: (b, w) => eilandActie(b, w), bon: (b, w) => bonActie(b, w),
   kat: (b, w) => katActie(b, w), dierenarts: (b, w) => arts(b, w),
   rad: b => { const r = { id: tekst(b.id, 40) || id(), naam: tekst(b.naam, 60), opties: (Array.isArray(b.opties) ? b.opties : []).map(o => tekst(o, 60)).filter(Boolean).slice(0, 24) }; if (!r.naam || r.opties.length < 2) return false; const i = stand.raden.findIndex(x => x.id === r.id); if (i < 0) stand.raden.push(r); else stand.raden[i] = { ...stand.raden[i], ...r, extra: [], zonder: [] } },
   radweg: b => { stand.raden = stand.raden.filter(r => r.id !== b.id) },
