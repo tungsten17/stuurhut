@@ -1044,13 +1044,13 @@ function deurBlad() {
   const toon = () => {
     const mijn = d.deur.telefoons.filter(t => t.van === d.wie), goed = mijn.filter(t => t.goed), wacht = mijn.filter(t => !t.goed)
     if (!kan) return onder.replaceChildren(h('p.stil', { style: { margin: '14px 0' } }, d.wie === 'm' ? 'Openen doe je in HomeHub zelf, bij Deurbel.' : 'Openen kan alleen op anne.martijnhol.nl, met Face ID.'), log())
-    const los = d.deur.zonder, eigen = los && losse ? mijn.find(t => t.sleutel === losse.id) : null, magopen = los ? eigen?.goed : goed.length
+    const losse_ = d.deur.zonder, eigen = losse_ && losse ? mijn.find(t => t.sleutel === losse.id) : null, oude = goed.filter(t => !t.sleutel.startsWith('los-')), los = losse_ && !(!eigen?.goed && oude.length), magopen = los ? eigen?.goed : oude.length
     const open_ = magopen && schuifknop('Schuif om te openen', async zeg => {
       if (druk) return; if (!vraagje) return klaarzetten(); druk = true; const k = { set textContent(t) { zeg(t) } }, v = vraagje; vraagje = null; k.textContent = los ? 'De deur gaat open…' : 'Even kijken wie je bent…'
       try {
         if (los) { await vraag('/api/deur/open', { vraag: v, id: losse.id, hand: await losteken(losse, 'open', v) }); k.textContent = 'De deur is open'; meld('De deur is open.'); await new Promise(r => setTimeout(r, 4000)); druk = false; await klaarzetten(); verder(); return }
-        const c = await navigator.credentials.get({ publicKey: { challenge: uit64(v), rpId: location.hostname, userVerification: 'required', timeout: 60000, allowCredentials: goed.map(t => ({ type: 'public-key', id: uit64(t.sleutel) })) } }); k.textContent = 'De deur gaat open…'
-        await vraag('/api/deur/open', { vraag: v, id: c.id, client: b64(c.response.clientDataJSON), gegevens: b64(c.response.authenticatorData), hand: b64(c.response.signature) }); k.textContent = 'De deur is open'; meld('De deur is open.'); await new Promise(r => setTimeout(r, 4000))
+        const c = await navigator.credentials.get({ publicKey: { challenge: uit64(v), rpId: location.hostname, userVerification: 'required', timeout: 60000, allowCredentials: oude.map(t => ({ type: 'public-key', id: uit64(t.sleutel) })) } }); k.textContent = 'De deur gaat open…'
+        await vraag('/api/deur/open', { vraag: v, id: c.id, client: b64(c.response.clientDataJSON), gegevens: b64(c.response.authenticatorData), hand: b64(c.response.signature), ...(losse_ ? { stap: await (async () => { losse ||= await losmaken(); return { sleutel: losse.spki, hand: await losteken(losse, 'telefoon', v) } })() } : {}) }); k.textContent = 'De deur is open'; meld('De deur is open.'); await new Promise(r => setTimeout(r, 4000))
       } catch (y) { meld(y.name === 'NotAllowedError' ? 'Afgebroken. De deur blijft dicht.' : y.message) } druk = false; await klaarzetten(); verder()
     })
     const meelos = los && !eigen && h('button.knop', { onclick: async () => {

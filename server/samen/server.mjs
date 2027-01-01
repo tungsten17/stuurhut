@@ -402,6 +402,8 @@ async function deur(req, res, p, w, ip, buiten) {
     if (!t || (t.los ? !zonderGezicht(w) || t.host !== host || !faceid.losKlopt(b, t, vraag_) : !faceid.klopt(b, t, vraag_))) { fout(slot, 5); return stuur(res, 403, { fout: 'De controle klopte niet. De deur blijft dicht.' }) }
     if (!t.goed) return stuur(res, 403, { fout: 'Deze telefoon is nog niet goedgekeurd.' })
     if (!mag('deuropen' + w, 6, 10 * 60e3)) return stuur(res, 429, { fout: 'De deur is net al een paar keer geopend. Wacht even.' })
+    // Een goedgekeurde telefoon die nog één keer Face ID gebruikt, stapt daarna vanzelf over op zijn eigen sleutel.
+    if (!t.los && b.stap && zonderGezicht(w)) { const n = faceid.losNieuw(b.stap, vraag_, host); if (n) { d.telefoons = d.telefoons.filter(x => x !== t && x.id !== n.id); d.telefoons.push({ ...n, nr: id(), code: t.code, van: w, goed: true, op: nu() }); bewaar() } }
     fouten.delete(slot); const nummer = 'd' + id()
     const goed = await new Promise(ja => { const slot_ = setTimeout(() => ja(null), TEST ? 300 : 12000); deurwacht.set(nummer, x => { clearTimeout(slot_); ja(x) }); meld({ soort: 'deur', wat: 'open', nummer }) }); deurwacht.delete(nummer)
     if (!goed) return stuur(res, 503, { fout: goed === null ? 'Ik kreeg geen antwoord. Kijk zelf even of de deur open is.' : 'De deur ging niet open.' })
@@ -748,7 +750,7 @@ async function recepten(req, res, p, u, w, buiten) {
       if (!GOED(b.slug)) return stuur(res, 404, { fout: 'Dit recept is er niet meer.' })
       const o = await mealie('/recipes/' + encodeURIComponent(b.slug)); if (!o.ok) return stuur(res, 404, { fout: 'Dit recept is er niet meer.' })
       const oud = await o.json(), pak = (lijst, van) => { const over = [...(lijst || [])]; return t => { const i = over.findIndex(x => van(x) === t); return i < 0 ? null : over.splice(i, 1)[0] } }
-      const g = pak(oud.recipeIngredient, regelVan), st = pak(oud.recipeInstructions, x => tekst(x.text, 4000)), body = { name: naam_ }
+      const g = pak(oud.recipeIngredient, regelVan), st = pak(oud.recipeInstructions, x => tekst(x.text, 4000)), body = nieuw ? {} : { name: naam_ }
       if (b.nodig) body.recipeIngredient = regels(b.nodig, 300).map(t => g(t) || { note: t, quantity: 0 })
       if (b.stappen) body.recipeInstructions = regels(b.stappen, 4000).map(t => st(t) || { text: t })
       if (b.personen !== undefined) body.recipeServings = Math.min(Math.max(Math.round(Number(b.personen)) || 0, 0), 50)
@@ -775,7 +777,9 @@ async function recepten(req, res, p, u, w, buiten) {
       if (!/\.[a-z]{2,}$/i.test(host) || /\.(local|lan|home|internal|localhost|arpa)$/i.test(host)) return stuur(res, 400, { fout: 'Dit is geen adres van een website.' })
       if (!mag('recept' + w, 20, 36e5)) return stuur(res, 429, { fout: 'Dat zijn er veel in een uur. Eerst maar eens koken.' })
       const al = (await lijst()).find(x => kaal(x.orgURL) === kaal(url)); if (al) return stuur(res, 200, { slug: al.slug, al: true })
-      const r = await mealie('/recipes/create/url', { method: 'POST', body: JSON.stringify({ url }) })
+      const r = await mealie('/recipes/create/url', { method: 'POST', body: JSON.stringify({ url }) }).catch(() => ({ ok: false }))
+      // Soms klaagt Mealie over de foto, terwijl het recept er gewoon staat.
+      if (!r.ok) { const toch = (await lijst(true)).find(x => kaal(x.orgURL) === kaal(url)); if (toch) return stuur(res, 200, { slug: toch.slug }) }
       if (!r.ok) return stuur(res, 400, { plakken: true, link: url, fout: /(^|\.)ah\.nl$/.test(host) ? 'Albert Heijn laat onze server niet binnen. Plak de tekst van de pagina.' : 'Hier kan ik geen recept uit halen. Plak de tekst van de pagina.' })
       const slug = await vertaal(await r.json()); stand.daden.push({ op: nu(), tekst: `een recept erbij gezet door ${naam(w)}` }); bewaar(); return stuur(res, 200, { slug })
     }
