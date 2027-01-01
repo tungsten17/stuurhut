@@ -278,6 +278,8 @@ function vraagPicnic() { if (nu() - picnicGevraagd < 10000) return; picnicGevraa
 function picnicBij(t) {
   let j; try { j = JSON.parse(t) } catch { return }
   picnic = { er: j.er !== false, n: Math.max(Number(j.n) || 0, 0), totaal: Math.max(Number(j.totaal) || 0, 0), items: (Array.isArray(j.items) ? j.items : []).slice(0, 60).map(x => tekst(x, 80)).filter(Boolean), op: nu() }
+  // Een volle wagen die ineens leeg is, is meestal een bestelling. HomeHub vraagt dan of het in de voorraad mag.
+  if (picnic.items.length) { stand.picnicwagen = { items: picnic.items, op: nu() }; bewaar() } else if (picnic.er && stand.picnicwagen?.items.length >= 3) { stand.picnicbesteld = stand.picnicwagen; stand.picnicwagen = null; bewaar() }
   for (const r of luisteraars) r.write('data: nieuw\n\n')
 }
 function naarPicnic(b, w) {
@@ -974,6 +976,15 @@ function samenSpel(w) {
   quizTijd()
   return { kent: kent.voor(stand.kent, w), kentstand: stand.kentstand, zee: zee.voor(stand.zee, w), zeestand: stand.zeestand, woord: woordduel.voor(stand.woord, w), woordstand: stand.woordstand, quiz: quiz.voor(stand.quiz, w, nu()), filmquizstand: stand.filmquizstand, muziekquizstand: stand.muziekquizstand, muzieklijsten: muzieklijsten().map(({ uri, ...l }) => l), katten: katten.voor(stand.katten || [], dag()), dierenarts: stand.dierenarts || null }
 }
+/// De spellen waar deze persoon nu iets moet doen. HomeHub zet er een stipje bij.
+function aanzet(w) {
+  const y = stand.yahtzee, s = schetsVoor(w), g = galgVoor(w), t = stand.dertig, k = kent.voor(stand.kent, w), z = stand.zee, o = woordduel.voor(stand.woord, w), q = quiz.voor(stand.quiz, w, nu())
+  const quizt = soort => q?.soort === soort && ((q.fase === 'vraag' && q.mijn === null) || q.fase === 'uitslag')
+  return Object.entries({
+    yahtzee: y && !y.uit && y.beurt === w, schets: s && (s.fase === 'woord' ? s.tekenaar === w : s.fase === 'bezig'), dertig: t && ['klaar', 'bezig', 'tel'].includes(t.fase) && t.uitlegger === w, galg: g && !g.uit && g.van && g.van !== w,
+    kent: k && (k.fase === 'uitslag' || (k.fase === 'kies' && k.mijn === null)), zee: z && !z.uit && (z.beurt === w || (z.fase === 'zetten' && !z.klaar[w])), woord: o && !o.uit && !o.klaar, film: quizt('film'), muziek: quizt('muziek'),
+  }).filter(([, v]) => v).map(([n]) => n)
+}
 function alles(w) {
   const vandaag = dag(), swipes = stand.swipes
   return {
@@ -981,7 +992,7 @@ function alles(w) {
     films: w === 'tablet' ? [] : volgende(w), matches: stand.matches.map(m => ({ ...m, film: films.find(f => f.id === m.id) || m.film })).slice(0, 40), geteld: Object.values(swipes).filter(s => s[w] !== undefined).length,
     uitjes: stand.uitjes, aftellen: stand.aftellen.filter(a => a.op >= plus(vandaag, -1)).map(a => ({ ...a, nog: verschil(vandaag, a.op) })).sort((a, b) => a.op.localeCompare(b.op)),
     raden: stand.raden.map(radVan),
-    gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, extra: w === 'tablet' ? undefined : !!inst.extra, deur: deurVoor(w), koelkast: w === 'tablet' ? null : stand.koelkast || null, galg: galgVoor(w), yahtzee: w === 'tablet' ? null : yahtzee.voor(stand.yahtzee, w), yahtzeestand: stand.yahtzeestand || {}, schets: w === 'tablet' ? null : schetsVoor(w), dertig: w === 'tablet' ? null : dertigVoor(w), reis: reis(w), ...(w === 'tablet' ? {} : samenSpel(w)),
+    gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, extra: w === 'tablet' ? undefined : !!inst.extra, deur: deurVoor(w), koelkast: w === 'tablet' ? null : stand.koelkast || null, galg: galgVoor(w), yahtzee: w === 'tablet' ? null : yahtzee.voor(stand.yahtzee, w), yahtzeestand: stand.yahtzeestand || {}, schets: w === 'tablet' ? null : schetsVoor(w), dertig: w === 'tablet' ? null : dertigVoor(w), reis: reis(w), ...(w === 'tablet' ? {} : { ...samenSpel(w), aanzet: aanzet(w) }), ...(w === 'm' ? { adres: inst.buitenadres || null, picnicbesteld: stand.picnicbesteld || null } : {}),
     voorraad: w === 'tablet' ? [] : [...stand.voorraad].sort((a, b) => (a.houdbaar || '9').localeCompare(b.houdbaar || '9') || a.naam.localeCompare(b.naam)), verslagtekst: verslag(vandaag), koken: stand.koken, uitslagen: stand.uitslagen.slice(0, 10),
   }
 }
@@ -1063,6 +1074,8 @@ const acties = {
   kookstap: b => { if (!stand.koken) return false; stand.koken.stap = Math.min(Math.max(Math.round(Number(b.stap)) || 0, 0), stand.koken.stappen.length - 1); stand.koken.op = nu() },
   kookklaar: () => { stand.koken = null },
   deurtelefoon: (b, w) => deurTelefoon(b, w), galg: (b, w) => galgActie(b, w), yahtzee: (b, w) => yahtzeeActie(b, w), schets: (b, w) => schetsActie(b, w), dertig: (b, w) => dertigActie(b, w), koelkastweg: () => { stand.koelkast = null },
+  koelkastuit: (b, w) => { if (w !== 'm') return false; const r = koelLees(b); if (!r.zie.length && !r.gerechten.length) return false; stand.koelkast = { ...r, op: nu(), van: w } },
+  picnicklaar: (b, w) => { if (w !== 'm') return false; stand.picnicbesteld = null },
   bedien: (b, w) => bedien(b, w), picnic: (b, w) => w === 'tablet' ? false : b.kijk ? void vraagPicnic() : naarPicnic(b, w),
   taak: (b, w) => {
     const t = tekst(b.tekst, 200); if (!t) return 'Schrijf op wat er moet gebeuren.'
