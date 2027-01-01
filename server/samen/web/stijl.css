@@ -59,12 +59,28 @@ input,textarea,select{width:100%;padding:12px 14px;border-radius:13px;border:1.5
 .fout{color:#ffb199;font-weight:600;min-height:1.4em}
 .feest{text-align:center}.feest img{width:170px;border-radius:16px;margin:0 auto 14px;display:block}
 /* Op de tablet aan de muur: alles in één oogopslag, grote knoppen. */
-body.tablet{padding-bottom:16px}.tablet nav.onder{display:none}.tablet header.top{padding:16px 24px 50px}.tablet main{max-width:none;display:block;columns:2;column-gap:16px;padding:0 20px}.tablet .kaart{break-inside:avoid;margin-bottom:16px}.tablet .kaart{padding:19px}.tablet .rij{min-height:66px}
-@media(max-width:760px){.tablet main{columns:1}}
+html:has(body.tablet){color-scheme:dark;background:transparent;font-family:Roboto,system-ui,sans-serif;--achter:transparent;--kaart:#1d1f3f;--tekst:#fff;--stil:#b9bdd6;--lijn:#ffffff1f;--m:#7ba6ff;--a:#ff86b0;--goed:#58cf9e;--laat:#ffb067}
+body.tablet{padding:0;background:transparent}
+.tablet main{max-width:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
+.tablet .kaart{background:rgba(12,12,30,.5);box-shadow:none;border-radius:24px;padding:18px 16px}
+.tablet .kaart>h2{font:400 22px/1.2 Roboto,system-ui,sans-serif;margin-bottom:10px}
+.tablet .blad .knop,.tablet .knop{background:#2f6fed;color:#fff}.tablet .knop.licht{background:#ffffff1f}
+.tablet .rij{min-height:58px;padding:8px 0}.tablet .rij .knop{min-height:44px}
+.heel,.prikbord{grid-column:1/-1}.stapeltje{display:grid;gap:8px;grid-template-rows:auto 1fr}
+.tablet .stand .n{font:700 48px/1 Roboto,system-ui}
+.prikbord{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:4px 2px 8px}
+.briefje{position:relative;background:#ffe08a;color:#3a2c06;border-radius:4px 4px 18px 4px;padding:16px 38px 14px 16px;min-height:118px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;box-shadow:0 8px 18px #0006;transform:rotate(-.8deg)}
+.briefje:nth-child(even){transform:rotate(.9deg)}.briefje.van-a{background:#ffc4d8;color:#45122a}.briefje.van-m{background:#bfe0ff;color:#0c2b4c}
+.briefje p{font-size:18px;font-weight:500;line-height:1.35;overflow-wrap:anywhere}.briefje small{font-size:13px;opacity:.75}
+.briefje button{position:absolute;right:0;top:0;width:44px;height:44px;font-size:16px;opacity:.6}
+.nogeven{display:flex;align-items:center;gap:14px;padding:7px 0}.nogeven strong{font:700 28px/1 Roboto,system-ui;min-width:54px;text-align:center;color:var(--zon)}.nogeven b{display:block;font-weight:500}.nogeven .stil{font-size:14px}
+.tweekolom{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 20px}.tweekolom label{display:flex;gap:12px;align-items:center;min-height:46px;border:0;padding:0}.tweekolom input{width:24px;height:24px;flex:none}
+.filmrij{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}.filmrij img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:12px;display:block;background:#ffffff14}
+@media(max-width:560px){.tablet main{grid-template-columns:minmax(0,1fr)}.prikbord{grid-template-columns:repeat(2,minmax(0,1fr))}.filmrij{grid-template-columns:repeat(3,1fr)}}
+.tablet .koken{grid-column:1/-1}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 .koken .stap { font-size: 22px; line-height: 1.45; margin: 14px 0; white-space: pre-wrap }
-.tablet .koken { column-span: all }
 .tablet .koken .knop:not(.klein) { min-height: 72px; font-size: 22px }
 .tablet .koken .stap { font-size: 34px; min-height: 5em }
 .koken summary { font-weight: 600; margin-top: 14px; cursor: pointer }
