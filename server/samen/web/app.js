@@ -19,10 +19,14 @@ async function vraag(pad, body) {
   if (!r.ok) { const e = new Error(j.fout || 'Er ging iets mis.'); e.code = r.status; e.info = j; throw e }
   return j
 }
-async function doe(actie, eig = {}, zeg) {
-  if (bezig) return null
-  bezig = true
-  try { const r = await vraag('/api/doe', { actie, ...eig }); if (r.alles) d = r.alles; if (zeg) meld(zeg); teken(); return r } catch (e) { meld(e.message); return null } finally { bezig = false }
+// Snel achter elkaar tikken mag: alles gaat op volgorde. Twee keer precies hetzelfde telt één keer.
+let rij = Promise.resolve(); const onderweg = new Map()
+function doe(actie, eig = {}, zeg) {
+  const wat = JSON.stringify([actie, eig]); if (onderweg.has(wat)) return Promise.resolve(null)
+  const klus = rij.then(async () => {
+    try { const r = await vraag('/api/doe', { actie, ...eig }); if (r.alles) d = r.alles; if (zeg) meld(zeg); return r } catch (e) { meld(e.message); return null } finally { onderweg.delete(wat); bezig = onderweg.size > 0; teken() }
+  })
+  onderweg.set(wat, klus); bezig = true; rij = klus.catch(() => null); return klus
 }
 let weg; function meld(t) { const m = $('#melding'); m.textContent = t; m.classList.add('aan'); clearTimeout(weg); weg = setTimeout(() => m.classList.remove('aan'), 3200) }
 const nl = (o, t) => new Intl.DateTimeFormat('nl-NL', o).format(new Date(typeof t === 'string' ? t + 'T12:00:00' : t))
@@ -319,6 +323,129 @@ const uitjeBlad = u => blad(h('h2', {}, u.naam), u.adres && h('p', {}, u.adres),
 
 // Rad
 let hoek = 0
+// Spelen: één spel tegelijk in beeld
+let spelkeus = lees('spelkeus') || 'yahtzee'
+function spelen() {
+  const loopt = spel && !spel.geen, y = d.yahtzee, s = d.schets, g = d.galg
+  const beurt = { moord: loopt, yahtzee: y && y.beurt === d.wie, schets: s && (s.fase === 'woord' ? s.tekenaar === d.wie : s.fase === 'bezig'), dertig: d.dertig && ((d.dertig.fase === 'klaar' && d.dertig.uitlegger === d.wie) || (['bezig', 'tel'].includes(d.dertig.fase) && d.dertig.uitlegger === d.wie)), galg: g && !g.uit && g.van && g.van !== d.wie }
+  const keus = [['yahtzee', '🎲', 'Yahtzee'], ['schets', '✏️', 'Tekenen'], ['dertig', '⏱️', '30 seconden'], ['galg', '🐈', 'Galgje'], ['moord', '🔎', 'Moordspel'], ['rad', '🎡', 'Rad']]
+  return [h('nav.spelkeus', { 'aria-label': 'Kies een spel' }, keus.map(([k, i, n]) => h('button', { 'aria-pressed': String(spelkeus === k), onclick: () => { spelkeus = k; onthoud('spelkeus', k); teken(); if (k === 'moord') haalSpel() } }, h('span', { 'aria-hidden': 'true' }, i), n, beurt[k] && h('i', { title: 'Hier wordt op je gewacht', 'aria-label': 'Hier wordt op je gewacht' })))),
+    { yahtzee: yahtzeekaart, schets: schetskaart, dertig: dertigkaart, galg: galgkaart, moord: spelkaart, rad: radkaart }[spelkeus]?.() || yahtzeekaart()]
+}
+
+// Yahtzee
+const VAK = [['een', 'Enen', '⚀'], ['twee', 'Tweeën', '⚁'], ['drie', 'Drieën', '⚂'], ['vier', 'Vieren', '⚃'], ['vijf', 'Vijven', '⚄'], ['zes', 'Zessen', '⚅'], ['drieg', 'Drie gelijk'], ['vierg', 'Vier gelijk'], ['full', 'Full house'], ['klein', 'Kleine straat'], ['groot', 'Grote straat'], ['yahtzee', 'Yahtzee'], ['kans', 'Kans']]
+const OOG = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]]
+let rolt = false
+const steen = (n, eig = {}) => h('button.steen', eig, Array.from({ length: 9 }, (_, i) => h('i', { class: OOG[n].includes(i) ? 'oog' : '' })))
+function yahtzeekaart() {
+  const y = d.yahtzee, ik = d.wie, ander = ik === 'm' ? 'a' : 'm', s = d.yahtzeestand || {}, begin = toch => doe('yahtzee', { wat: 'nieuw', ...(toch ? { toch } : {}) })
+  const tussen = s.m || s.a ? h('p.stil', { style: { marginTop: '10px' } }, `Gewonnen: ${naam('m')} ${s.m || 0}, ${naam('a')} ${s.a || 0}${s.record ? `. Hoogste score: ${s.record.punten}${s.record.wie ? ` van ${naam(s.record.wie)}` : ''}` : ''}.`) : null
+  if (!y) return kaart('Yahtzee', h('p', {}, 'Om de beurt drie keer gooien en een vak kiezen. Je ziet live wat de ander doet.'), h('div.knoppen', {}, h('button.knop', { onclick: () => begin() }, 'Begin een spel')), tussen)
+  const mijn = y.beurt === ik, t = y.totaal, laatst = y.laatst
+  const vakrij = ([k, n, teken_]) => { const kan = mijn && y.kan[k] !== undefined; return h('tr', {}, h('th', { scope: 'row' }, teken_ && h('span', { 'aria-hidden': 'true' }, teken_ + ' '), n), ['m', 'a'].map(w => { const v = y.blad[w][k], net = laatst?.w === w && laatst.vak === k; return h('td', { class: net ? 'net' : '' }, v !== undefined ? String(v) : w === ik && kan ? h('button', { 'aria-label': `${n}: ${y.kan[k]} punten`, class: y.kan[k] ? '' : 'nul', onclick: () => (y.kan[k] > 0 || confirm(`Nul punten bij ${n}. Zeker weten?`)) && doe('yahtzee', { wat: 'kies', vak: k }) }, y.kan[k]) : '') })) }
+  const som = (n, f, klas) => h('tr', { class: klas }, h('th', { scope: 'row' }, n), ['m', 'a'].map(w => h('td', {}, String(f(t[w])))))
+  const kop = y.uit ? y.uit === 'gelijk' ? 'Gelijkspel. Allebei gewonnen, of allebei verloren.' : `${naam(y.uit)} wint met ${t[y.uit].alles} tegen ${t[y.uit === 'm' ? 'a' : 'm'].alles}.` : mijn ? y.worp === 0 ? 'Jij bent. Gooi maar.' : y.klaarMetGooien ? 'Kies een vak.' : 'Tik op de stenen die je houdt, of kies een vak.' : `${naam(ander)} is aan de beurt${y.worp ? `, worp ${y.worp} van 3` : ''}.`
+  const melding = laatst && !y.worp && !y.uit ? h('p.stil', {}, laatst.vak === 'yahtzee' && laatst.punten ? `${naam(laatst.w)} gooide Yahtzee! 50 punten.` : `${naam(laatst.w)}: ${VAK.find(v => v[0] === laatst.vak)[1].toLowerCase()}, ${laatst.punten} punten.`) : null
+  const tel_ = y.stenen[0] > 0
+  return h('section.kaart.yahtzee', {}, h('h2', {}, 'Yahtzee', h('button.knop.klein.licht', { onclick: () => (y.uit || !laatst || confirm('Dit spel stoppen en opnieuw beginnen?')) && begin(true) }, 'Nieuw')),
+    h('p', { style: { fontWeight: 650 }, 'aria-live': 'polite' }, kop), melding,
+    h('table', {}, h('thead', {}, h('tr', {}, h('td'), ['m', 'a'].map(w => h('th', { scope: 'col', class: y.beurt === w ? 'beurt' : '' }, naam(w))))), h('tbody', {}, VAK.slice(0, 6).map(vakrij), som('Bonus vanaf 63', x => x.bonus ? '35' : `${x.boven}/63`, 'sub'), VAK.slice(6).map(vakrij), t.m.extra || t.a.extra ? som('Extra yahtzees', x => x.extra, 'sub') : null, som('Totaal', x => x.alles, 'som'))), tussen,
+    !y.uit && h('div.worp', {}, h('div.stenen', { class: `stenen${rolt ? ' rolt' : ''}` }, y.stenen.map((n, i) => steen(n, { disabled: !mijn || !tel_ || y.klaarMetGooien || null, 'aria-pressed': String(y.vast[i]), 'aria-label': n ? `${n}${y.vast[i] ? ', blijft liggen' : ''}` : 'Nog niet gegooid', onclick: () => { y.vast[i] = !y.vast[i]; teken(); doe('yahtzee', { wat: 'vast', steen: i, vast: y.vast[i] }) } }))),
+      mijn ? h('button.knop.breed', { disabled: y.klaarMetGooien || null, onclick: async () => { rolt = true; const r = doe('yahtzee', { wat: 'gooi', worp: y.worp }); await r; setTimeout(() => { rolt = false }, 450) } }, y.klaarMetGooien ? 'Kies een vak hierboven' : y.worp ? `Gooi opnieuw (nog ${3 - y.worp})` : 'Gooi de stenen') : h('p.stil', { style: { textAlign: 'center' } }, y.worp ? 'Je ziet wat er gebeurt.' : 'Even wachten op de worp.')))
+}
+
+// Teken en raad
+const KLEUR = ['#1c2340', '#e0352b', '#f08a1d', '#f2c500', '#2c8a57', '#2f6fed', '#8a4fd0', '#ffffff'], KLEURNAAM = ['Zwart', 'Rood', 'Oranje', 'Geel', 'Groen', 'Blauw', 'Paars', 'Gum'], DIK = [7, 18, 44]
+let blad_ = { nr: 0, lijnen: [] }, pen = { k: 0, d: 0 }, doek = null, schetsTikker, gokTekst = ''
+function trek(l, van = 0) {
+  if (!doek?.isConnected) return
+  const c = doek.getContext('2d'), m = doek.width / 1000, p = l.p; c.strokeStyle = c.fillStyle = KLEUR[l.k]; c.lineWidth = DIK[l.d] * m; c.lineCap = c.lineJoin = 'round'
+  const i = Math.max(van - 2, 0); c.beginPath(); c.moveTo(p[i] * m, p[i + 1] * m); if (p.length - i <= 2) c.lineTo(p[i] * m + .1, p[i + 1] * m); for (let j = i + 2; j < p.length; j += 2) c.lineTo(p[j] * m, p[j + 1] * m); c.stroke()
+}
+function hertrek() { if (!doek) return; const c = doek.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, doek.width, doek.height); blad_.lijnen.forEach(l => trek(l)) }
+/// Een stukje lijn van de ander, rechtstreeks op het doek.
+function schetsBij(e) {
+  if (!d?.schets || d.schets.tekenaar === d.wie) return
+  if (e.nr !== blad_.nr) blad_ = { nr: e.nr, lijnen: [] }
+  if (e.wat) { if (e.wat === 'wis') blad_.lijnen = []; else blad_.lijnen.pop(); return hertrek() }
+  if (e.i > blad_.lijnen.length) return haalSchets()
+  const l = blad_.lijnen[e.i] ||= { k: e.k, d: e.d, p: [] }, van = l.p.length; l.p.push(...e.p); trek(l, van)
+}
+async function haalSchets() { try { const r = await vraag('/api/schets'); if (r.nr === d.schets?.nr && d.schets.tekenaar !== d.wie || !blad_.lijnen.length) { blad_ = { nr: r.nr, lijnen: r.lijnen }; hertrek() } } catch { /* zo weer */ } }
+let uitgaand = Promise.resolve()
+const stuurLijn = x => { uitgaand = uitgaand.then(() => vraag('/api/schets', x)).catch(() => null) }
+function tekendoek(s) {
+  const c = doek = h('canvas.doek', { width: 800, height: 800, role: 'img', 'aria-label': 'Tekening' })
+  if (blad_.nr !== s.nr) { blad_ = { nr: s.nr, lijnen: [] }; if (s.fase !== 'woord') haalSchets() }
+  requestAnimationFrame(hertrek)
+  if (s.tekenaar !== d.wie || s.fase !== 'bezig') return c
+  let lijn = null, i = 0, gestuurd = 0, klok
+  const punt = e => { const r = c.getBoundingClientRect(); return [Math.round(Math.min(Math.max((e.clientX - r.left) / r.width * 1000, 0), 1000)), Math.round(Math.min(Math.max((e.clientY - r.top) / r.height * 1000, 0), 1000))] }
+  const stuur = () => { while (lijn && lijn.p.length > gestuurd) { const p = lijn.p.slice(gestuurd, gestuurd + 300); gestuurd += p.length; stuurLijn({ nr: s.nr, i, k: lijn.k, d: lijn.d, p }) } }
+  c.addEventListener('pointerdown', e => { if (lijn) return; e.preventDefault(); try { c.setPointerCapture(e.pointerId) } catch { /* muis */ } sleept = true; lijn = { k: pen.k, d: pen.k === 7 ? 2 : pen.d, p: punt(e) }; i = blad_.lijnen.length; gestuurd = 0; blad_.lijnen.push(lijn); trek(lijn); klok = setInterval(stuur, 90) })
+  c.addEventListener('pointermove', e => { if (!lijn) return; e.preventDefault(); for (const x of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) { const p = punt(x), l = lijn.p; if (Math.hypot(p[0] - l.at(-2), p[1] - l.at(-1)) < 4) continue; const van = l.length; l.push(...p); trek(lijn, van) } })
+  const los = () => { if (!lijn) return; clearInterval(klok); stuur(); lijn = null; sleept = false; ververs() }
+  c.addEventListener('pointerup', los); c.addEventListener('pointercancel', los); c.addEventListener('touchmove', e => e.preventDefault(), { passive: false })
+  return c
+}
+function schetskaart() {
+  clearInterval(schetsTikker)
+  const s = d.schets, zet = (wat, eig = {}) => doe('schets', { wat, ...eig }), st = s?.stand || {}, tussen = st.m || st.a ? h('p.stil', { style: { marginTop: '10px' } }, `Spellen gewonnen: ${naam('m')} ${st.m || 0}, ${naam('a')} ${st.a || 0}.`) : null
+  if (!s) return kaart('Teken en raad', h('p', {}, 'Jij krijgt een woord en tekent het. De ander ziet de tekening ontstaan en raadt wat het is. Zes rondes, om de beurt.'), h('p.stil', { style: { marginTop: '8px' } }, 'Snel geraden is 3 punten, daarna 2 en dan 1. De tekenaar krijgt er 2 als het wordt geraden.'), h('div.knoppen', {}, h('button.knop', { onclick: () => zet('nieuw') }, 'Ik begin met tekenen')), tussen)
+  const ik = s.tekenaar === d.wie, kopje = h('div.schetskop', {}, h('span', {}, `Ronde ${s.ronde} van ${s.rondes}`), h('b', {}, `${naam('m')} ${s.punten.m} - ${s.punten.a} ${naam('a')}`)), stop = h('button.knop.klein.licht', { onclick: () => confirm('Het spel stoppen? De punten van dit spel zijn dan weg.') && zet('stop') }, 'Stop')
+  const schil = (...k) => h('section.kaart.schets', {}, h('h2', {}, 'Teken en raad', s.fase !== 'einde' && stop), kopje, ...k)
+  if (s.fase === 'woord') return schil(ik ? [h('p.stil', { style: { textAlign: 'center' } }, `Teken dit. Niet laten zien aan ${naam(s.rader)}!`), h('p.tekenwoord', {}, s.woord), h('div.knoppen', {}, h('button.knop', { onclick: () => zet('begin') }, 'Begin, de tijd loopt'), !s.gewisseld && h('button.knop.licht', { onclick: () => zet('ander') }, 'Ander woord'))] : h('p', { style: { margin: '14px 0' } }, `${naam(s.tekenaar)} kijkt naar het woord en denkt na. Of doet alsof.`))
+  if (s.fase === 'bezig') {
+    const eind = Date.now() + s.over, klok = h('span.klok', { role: 'timer' }), streep = h('i'), loop = () => { const r = Math.max(eind - Date.now(), 0); klok.textContent = `${Math.ceil(r / 1000)}`; streep.style.width = `${r / s.tijd * 100}%`; klok.classList.toggle('haast', r < 15000); if (!r) { clearInterval(schetsTikker); if (!sleept) document.activeElement?.blur(); sleept = false; setTimeout(async () => { try { d = await vraag('/api/alles'); teken() } catch { /* zo weer */ } }, 300) } }; loop(); schetsTikker = setInterval(loop, 250)
+    const boven = h('div.tijd', {}, h('div.balkje', {}, streep), klok)
+    if (ik) return schil(h('p.tekenwoord.klein_', {}, s.woord), boven, tekendoek(s), h('div.kleuren', { role: 'group', 'aria-label': 'Kleur' }, KLEUR.map((k, i) => h('button', { 'aria-label': KLEURNAAM[i], 'aria-pressed': String(pen.k === i), style: { background: k }, onclick: e => { pen.k = i; for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)) } }, i === 7 ? '🧽' : ''))),
+      h('div.knoppen', {}, h('button.knop.licht', { onclick: e => { pen.d = (pen.d + 1) % 3; e.currentTarget.textContent = `Lijn: ${['dun', 'dik', 'heel dik'][pen.d]}` } }, `Lijn: ${['dun', 'dik', 'heel dik'][pen.d]}`), h('button.knop.licht', { onclick: () => { if (!blad_.lijnen.length) return; blad_.lijnen.pop(); hertrek(); stuurLijn({ nr: s.nr, wat: 'terug' }) } }, 'Terug'), h('button.knop.licht', { onclick: () => { blad_.lijnen = []; hertrek(); stuurLijn({ nr: s.nr, wat: 'wis' }) } }, 'Wis')), gokjes(s))
+    const i = h('input', { type: 'text', maxlength: '40', placeholder: 'Wat is het?', 'aria-label': 'Wat is het?', autocomplete: 'off', autocapitalize: 'none', enterkeyhint: 'send', oninput: () => { gokTekst = i.value } }); i.value = gokTekst
+    return schil(boven, tekendoek(s), h('p.streepjes', { 'aria-label': `${s.letters.replace(/ /g, '').length} letters` }, [...s.letters].map(c => h('i', { class: c === ' ' ? 'leeg' : '' }))), h('form.erbij', { 'data-blijf': '1', onsubmit: async e => { e.preventDefault(); const t = i.value.trim(); if (!t) return; gokTekst = ''; await zet('gok', { tekst: t, nr: s.nr + '-' + s.gokken.length }); if (d.schets?.fase === 'bezig') document.querySelector('.schets input')?.focus() } }, i, h('button.knop', { type: 'submit' }, 'Raad')), gokjes(s))
+  }
+  const einde = s.fase === 'einde'
+  return schil(h('p', { style: { fontWeight: 650, margin: '12px 0 4px' } }, s.geraden ? `${naam(s.rader)} heeft het geraden: ${s.woord}!` : `De tijd is om. Het was: ${s.woord}.`), h('p.stil', {}, s.geraden ? `${naam(s.rader)} krijgt ${s.erbij[s.rader]}, ${naam(s.tekenaar)} krijgt ${s.erbij[s.tekenaar]}.` : 'Geen punten. De kunst was zijn tijd vooruit.'), tekendoek(s),
+    einde ? [h('p.tekenwoord.klein_', {}, s.winnaar === 'gelijk' ? 'Gelijkspel!' : `${naam(s.winnaar)} wint!`), h('div.knoppen', {}, h('button.knop', { onclick: () => zet('nieuw') }, 'Nog een keer')), tussen] : h('div.knoppen', {}, h('button.knop', { onclick: () => zet('volgende', { nr: s.nr }) }, `Volgende: ${naam(s.rader)} tekent`)))
+}
+const gokjes = s => s.gokken.length ? h('p.gokjes', { 'aria-live': 'polite' }, s.gokken.slice(0, 6).map(g => h('span', { class: g.bijna ? 'bijna' : '' }, g.bijna ? `${g.t}: bijna!` : g.t))) : null
+
+// Dertig seconden
+let dertigTikker, piep = null
+const TEAMKLEUR = ['#2f6fed', '#d6457a', '#1d8a5f', '#c2741b']
+function toeter(hoog, lang) { try { const o = piep.createOscillator(), g = piep.createGain(); o.frequency.value = hoog; g.gain.setValueAtTime(.25, piep.currentTime); g.gain.exponentialRampToValueAtTime(.001, piep.currentTime + lang); o.connect(g).connect(piep.destination); o.start(); o.stop(piep.currentTime + lang) } catch { /* dan zonder geluid */ } }
+/** Het bord: een slang van vakjes, met per team een fiche. */
+function bord(s) {
+  const ns = 'http://www.w3.org/2000/svg', el = (t, a, x) => { const e = document.createElementNS(ns, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (x !== undefined) e.textContent = x; return e }
+  const b = 7, r = Math.ceil((s.lengte + 1) / b), plek = i => { const y = Math.floor(i / b), x = y % 2 ? b - 1 - i % b : i % b; return [x * 48 + 26, (r - 1 - y) * 48 + 26] }, svg = el('svg', { viewBox: `0 0 ${b * 48 + 4} ${r * 48 + 4}`, class: 'bord', role: 'img', 'aria-label': s.teams.map(t => `${t.naam} staat op ${t.plek} van ${s.lengte}`).join(', ') })
+  svg.append(el('polyline', { points: Array.from({ length: s.lengte + 1 }, (_, i) => plek(i).join(',')).join(' '), class: 'pad' }))
+  for (let i = 0; i <= s.lengte; i++) { const [x, y] = plek(i); svg.append(el('circle', { cx: x, cy: y, r: 19, class: i === 0 || i === s.lengte ? 'vak eind' : 'vak' }), el('text', { x, y: y + (i && i < s.lengte ? 4.5 : 5), class: 'nr' }, i === 0 ? 'Start' : i === s.lengte ? '🏁' : i)) }
+  s.teams.forEach((t, n) => { const [x, y] = plek(t.plek), samen = s.teams.map((u, j) => [u, j]).filter(([u]) => u.plek === t.plek).map(u => u[1]), k = samen.indexOf(n), uit = samen.length > 1 ? 9 : 0, hoek = k / samen.length * Math.PI * 2; svg.append(el('circle', { cx: x + Math.cos(hoek) * uit, cy: y + Math.sin(hoek) * uit, r: samen.length > 1 ? 10 : 14, fill: TEAMKLEUR[n], class: 'fiche' }), el('text', { x: x + Math.cos(hoek) * uit, y: y + Math.sin(hoek) * uit + 4.5, class: 'ficheletter' }, [...t.naam][0]?.toUpperCase() || '')) })
+  return svg
+}
+function dertigBlad() {
+  const v = [0, 1, 2, 3].map(i => h('input', { type: 'text', maxlength: '20', id: 'dt' + i, 'aria-label': `Team ${i + 1}`, placeholder: i < 2 ? `Team ${i + 1}` : `Team ${i + 1} (mag leeg)`, style: { marginTop: '8px' } })), st = h('input', { type: 'checkbox', id: 'ds' })
+  blad(h('form', { onsubmit: async e => { e.preventDefault(); if (await doe('dertig', { wat: 'nieuw', teams: v.map(x => x.value.trim()).filter(Boolean), steen: st.checked, toch: true })) dicht() } }, h('h2', {}, 'Spelen met teams'), h('p.stil', {}, 'Voor als er visite is. Geef de telefoon door aan wie uitlegt.'), v, h('label', { style: { display: 'flex', gap: '12px', alignItems: 'center', margin: '16px 0' } }, st, 'Met dobbelsteen: na elke beurt gaan er 0, 1 of 2 stappen af'), h('div.knoppen', {}, h('button.knop', { type: 'submit' }, 'Begin'), h('button.knop.licht', { type: 'button', onclick: dicht }, 'Annuleer'))))
+}
+function dertigkaart() {
+  clearInterval(dertigTikker)
+  const s = d.dertig, zet = (wat, eig = {}) => doe('dertig', { wat, nr: d.dertig?.nr, ...eig }), x = s?.stand || {}, begin = () => doe('dertig', { wat: 'nieuw', toch: true }), tussen = x.m || x.a ? h('p.stil', { style: { marginTop: '10px' } }, `Gewonnen: ${naam('m')} ${x.m || 0}, ${naam('a')} ${x.a || 0}.`) : null
+  if (!s) return kaart('30 seconden', h('p', {}, 'Je krijgt vijf woorden en een halve minuut. Omschrijf ze zonder het woord zelf, een deel ervan of een vertaling te noemen.'), h('p.stil', { style: { marginTop: '8px' } }, 'Elk goed geraden woord is een stap op het bord. Met zijn tweeën krijgt degene die raadt de stappen. Wie het eerst bij de vlag is, wint.'), h('div.knoppen', {}, h('button.knop', { onclick: begin }, 'Wij tweeën'), h('button.knop.licht', { onclick: dertigBlad }, 'Met teams')), tussen)
+  const t = s.teams[s.beurt], ik = s.uitlegger === d.wie, l = s.laatst, aantal = s.goed?.filter(Boolean).length || 0
+  const stop = h('button.knop.klein.licht', { onclick: () => confirm('Dit spel stoppen?') && doe('dertig', { wat: 'stop' }) }, 'Stop'), schil = (...k) => h('section.kaart.dertig', {}, h('h2', {}, '30 seconden', stop), ...k)
+  const woorden = s.kaart && h('div.woordkaart', {}, s.kaart.map((k, i) => h('button', { 'aria-pressed': String(s.goed[i]), disabled: !ik || null, onclick: () => { s.goed[i] = !s.goed[i]; teken(); doe('dertig', { wat: 'goed', nr: s.nr, i, goed: s.goed[i] }) } }, h('span', {}, h('b', {}, k.t), h('small', {}, k.c)), h('i', { 'aria-hidden': 'true' }, s.goed[i] ? '✓' : ''))))
+  if (s.fase === 'bezig') {
+    const eind = Date.now() + s.over, klok = h('div.grootklok', { role: 'timer' }), streep = h('i'); let vorig = 99
+    const loop = () => { const r = Math.max(eind - Date.now(), 0), n = Math.ceil(r / 1000); klok.textContent = n; streep.style.width = `${r / s.tijd * 100}%`; klok.classList.toggle('haast', n <= 5); if (n !== vorig && piep) { if (n <= 5 && n > 0) toeter(660, .12); if (n === 0) toeter(330, .9) } vorig = n; if (!r) { clearInterval(dertigTikker); setTimeout(async () => { try { d = await vraag('/api/alles'); teken() } catch { /* zo weer */ } }, 250) } }; loop(); dertigTikker = setInterval(loop, 200)
+    return schil(klok, h('div.balkje', {}, streep), ik ? [h('p.stil', { style: { textAlign: 'center', margin: '10px 0' } }, 'Tik aan wat goed is geraden.'), woorden] : [h('p', { style: { textAlign: 'center', fontWeight: 650, margin: '16px 0 4px' } }, `Raden maar! ${naam(s.uitlegger)} legt uit.`), h('p.stil', { style: { textAlign: 'center' } }, `${aantal} van de 5 goed`)])
+  }
+  if (s.fase === 'tel') return schil(h('p', { style: { fontWeight: 650, margin: '4px 0 10px' } }, aantal === 5 ? 'Alle vijf goed!' : 'De tijd is om.'), woorden, ik ? [h('p.stil', { style: { marginTop: '12px' } }, 'Klopt het? Je kunt nog iets aan- of uitzetten.'), h('div.knoppen', {}, h('button.knop', { onclick: () => zet('loop') }, `${aantal} goed, ${t.naam} loopt`))] : h('p.stil', { style: { marginTop: '12px' } }, `${naam(s.uitlegger)} telt de punten. Let goed op.`))
+  const verslag_ = l && h('p.stil', { style: { margin: '8px 0' } }, `${s.teams[l.team].naam} had er ${l.goed} goed${s.steen ? `, de dobbelsteen haalde er ${l.min} af` : ''} en ging van ${l.van || 'start'} naar ${l.naar === s.lengte ? 'de finish' : l.naar || 'start'}.`)
+  if (s.fase === 'einde') return schil(h('p.tekenwoord', {}, `${s.teams[s.winnaar].naam} wint! 🏁`), verslag_, bord(s), h('div.knoppen', {}, h('button.knop', { onclick: () => s.duo ? begin() : doe('dertig', { wat: 'nieuw', teams: s.teams.map(y => y.naam), steen: s.steen }) }, 'Nog een keer')), tussen)
+  return schil(h('div.teams', {}, s.teams.map((y, n) => h('span', { class: n === s.beurt ? 'nu' : '' }, h('i', { style: { background: TEAMKLEUR[n] } }), `${y.naam} ${y.plek}`))), verslag_, bord(s), h('p', { style: { fontWeight: 650, margin: '12px 0 0' } }, s.duo ? ik ? `Jij legt uit, ${t.naam} raadt.` : `${naam(s.uitlegger)} legt uit, jij raadt.` : `${t.naam} is aan de beurt. Geef de telefoon aan wie uitlegt.`),
+    !s.duo || ik ? h('div.knoppen', {}, h('button.knop', { onclick: () => { try { piep ||= new (window.AudioContext || window.webkitAudioContext)(); piep.resume() } catch { /* dan zonder geluid */ } zet('begin') } }, 'Toon de kaart en start de tijd')) : h('p.stil', {}, 'Zet je schrap.'))
+}
+
 // Galgje met een kat in plaats van een galg
 async function galg(eig, zeg) { const r = await doe('galg', eig, zeg); if (!r) { try { d = await vraag('/api/alles'); teken() } catch { /* zo weer */ } } return r }
 function galgkaart() {
@@ -413,7 +540,7 @@ function groet() { const u = new Date().getHours(), t = u < 6 ? 'Nog wakker' : u
 function teken() {
   if (!d) return
   const y = scrollY, n = d.klusjes.filter(k => k.nu).length
-  const inhoud = tablet ? (d.koken ? [kookkaart()] : muur()) : { vandaag, huis, films, eten, uitjes, spelen: () => [spelkaart(), spel && !spel.geen ? null : [galgkaart(), radkaart()]] }[plek]()
+  const inhoud = tablet ? (d.koken ? [kookkaart()] : muur()) : { vandaag, huis, films, eten, uitjes, spelen: spelen }[plek]()
   app.replaceChildren(!tablet ? h('header.top', {}, h('div', { style: { maxWidth: '588px', margin: '0 auto' } }, h('h1', {}, d.titel), h('p', {}, groet()))) : '', h('main', {}, inhoud), tablet ? '' : h('nav.onder', { 'aria-label': 'Menu' }, tabs.map(([k, i, t]) => h('button', { 'aria-current': plek === k ? 'page' : null, onclick: () => { plek = k; onthoud('plek', k); teken(); scrollTo(0, 0); if (k === 'spelen') haalSpel(); if (k === 'eten') opEten() } }, h('span', { 'aria-hidden': 'true' }, i), t, k === 'vandaag' && n > 0 && h('i.stip', { style: { fontStyle: 'normal' }, 'aria-label': `${n} klusjes` }, n)))))
   passend()
   scrollTo(0, y)
@@ -492,9 +619,9 @@ function gastscherm(fout, oud = {}) {
 let bron, peil
 function live(gast) {
   if (gast) { clearInterval(peil); peil = setInterval(async () => { try { const oud = JSON.stringify(spel); spel = await vraag('/api/spel'); if (JSON.stringify(spel) !== oud) { const y = scrollY; gastscherm(); scrollTo(0, y) } } catch { /* zo weer */ } }, 2500); return }
-  bron?.close(); bron = new EventSource(met('/api/live')); bron.onmessage = ververs
+  bron?.close(); bron = new EventSource(met('/api/live')); bron.onmessage = ververs; bron.addEventListener('schets', e => schetsBij(JSON.parse(e.data))); let eerder = false; bron.onopen = () => { if (eerder) ververs(); eerder = true }
 }
-let rust; const ververs = () => { clearTimeout(rust); rust = setTimeout(async () => { if (!laag.hidden || bezig || sleept || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && app.contains(document.activeElement) && document.activeElement.type !== 'range') return; try { d = await vraag('/api/alles'); if (plek === 'spelen' || spel) spel = await vraag('/api/spel').catch(() => null); if (!document.querySelector('.film[style*="none"]')) teken() } catch (e) { if (e.code === 401) inloggen() } }, 350) }
+let rust; const ververs = () => { clearTimeout(rust); rust = setTimeout(async () => { if (!laag.hidden || bezig || sleept || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && app.contains(document.activeElement) && document.activeElement.type !== 'range') return; try { const versie = d?.versie; d = await vraag('/api/alles'); if (tablet && versie && d.versie !== versie) return location.reload(); if (plek === 'spelen' || spel) spel = await vraag('/api/spel').catch(() => null); if (!document.querySelector('.film[style*="none"]')) teken() } catch (e) { if (e.code === 401) inloggen() } }, 350) }
 async function begin() {
   try { d = await vraag('/api/alles') } catch (e) {
     if (location.pathname === '/spel') { try { spel = await vraag('/api/spel') } catch { spel = null } d = null; gastscherm(); if (spel && !spel.geen) live(true); return }
@@ -502,7 +629,7 @@ async function begin() {
     app.replaceChildren(h('div.in', {}, h('h1', {}, 'Even geen verbinding'), h('p', {}, 'Ben je thuis op de wifi, of heb je internet?'), h('button.knop', { style: { background: '#ffc861', color: '#1c2340' }, onclick: begin }, 'Probeer opnieuw'))); return
   }
   if (location.pathname === '/spel') plek = 'spelen'
-  const wil = new URLSearchParams(location.search).get('plek'); if (wil && ['vandaag', 'huis', 'films', 'eten', 'uitjes', 'spelen'].includes(wil)) { plek = wil; history.replaceState(null, '', '/') }
+  const wil = new URLSearchParams(location.search).get('plek'); if (wil && ['vandaag', 'huis', 'films', 'eten', 'uitjes', 'spelen'].includes(wil)) { plek = wil; const sp = new URLSearchParams(location.search).get('spel'); if (['yahtzee', 'schets', 'dertig', 'galg', 'moord', 'rad'].includes(sp)) spelkeus = sp; history.replaceState(null, '', '/') }
   if (plek === 'spelen') spel = await vraag('/api/spel').catch(() => null)
   teken(); live(); if (plek === 'eten') opEten()
 }
