@@ -41,5 +41,5 @@ export function zet(s, b, w) {
 export function voor(s, w) {
   if (!s) return null
   const o = ander(w), einde = s.fase === 'einde', raak = (van, op) => { const b = new Set(s.boten[op].flatMap(vakken)); return s.schoten[van].map(c => ({ c, raak: b.has(c) })) }
-  return { fase: s.fase, beurt: s.beurt, klaar: s.klaar, uit: s.uit, laatst: s.laatst, boten: s.boten[w], mijn: raak(w, o), hun: raak(o, w), weg: einde ? s.boten[o] : gezonken(s, o), over: { [w]: BOTEN.length - gezonken(s, w).length, [o]: BOTEN.length - gezonken(s, o).length } }
+  return { fase: s.fase, beurt: s.beurt, klaar: s.klaar, uit: s.uit, laatst: s.laatst, nr: s.schoten.m.length + s.schoten.a.length, gezonken: { [w]: gezonken(s, w), [o]: gezonken(s, o) }, boten: s.boten[w], mijn: raak(w, o), hun: raak(o, w), weg: einde ? s.boten[o] : gezonken(s, o), over: { [w]: BOTEN.length - gezonken(s, w).length, [o]: BOTEN.length - gezonken(s, o).length } }
 }

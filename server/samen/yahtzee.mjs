@@ -35,11 +35,15 @@ function vul(y, w, vak) {
 export function zet(y, b, w, gooi = () => crypto.randomInt(6) + 1) {
   if (!y || y.uit) return false
   if (y.beurt !== w) return 'Je bent nog niet aan de beurt.'
+  // De telefoon stuurt altijd alle vijf de stenen mee. Zo raakt er bij snel tikken niets kwijt.
+  const heel = Array.isArray(b.alle) && b.alle.length === 5 ? b.alle.map(x => x === true) : null
+  if (b.wat === 'vast' && heel) { if (b.worp !== y.worp || !y.worp || y.worp >= 3 || vijf(y.stenen)) return; y.vast = heel; return }
   if (b.wat === 'vast') { const i = Number(b.steen); if (!y.worp || y.worp >= 3 || !(i >= 0 && i < 5) || vijf(y.stenen)) return false; y.vast[i] = b.vast === true; return }
   if (b.wat === 'gooi') {
     if (Number.isInteger(b.worp) && b.worp !== y.worp) return // dubbel getikt
     if (y.worp >= 3) return 'Je hebt al drie keer gegooid. Kies een vak.'
     if (vijf(y.stenen)) return 'Yahtzee! Kies een vak.'
+    if (heel && y.worp) y.vast = heel
     if (y.worp && y.vast.every(Boolean)) return 'Alle stenen liggen vast. Laat er een los of kies een vak.'
     y.stenen = y.stenen.map((s, i) => y.worp && y.vast[i] ? s : gooi()); y.worp++
     // Vijf dezelfde: de beurt is klaar. Het vak Yahtzee wordt meteen ingevuld als het nog leeg is.

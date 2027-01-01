@@ -325,8 +325,42 @@ function kentkaart() {
 let boot = 0
 const zeevakken = b => Array.from({ length: b.n }, (_, i) => b.v ? (b.y + i) * 10 + b.x : b.y * 10 + b.x + i), zeevak = c => 'ABCDEFGHIJ'[c % 10] + (Math.floor(c / 10) + 1)
 function zeebord(boten, schoten, tik, eig = {}) {
-  const schip = new Map(boten.flatMap((b, i) => zeevakken(b).map(c => [c, i]))), sch = new Map(schoten.map(x => [x.c, x.raak]))
-  return h('div.zee', { class: `zee${eig.klein ? ' kleintje' : ''}`, role: 'group', 'aria-label': eig.naam }, Array.from({ length: 100 }, (_, c) => { const s = sch.get(c), b = schip.has(c), k = [b && 'schip', s === true && 'raak', s === false && 'plons', eig.kies !== undefined && schip.get(c) === eig.kies && 'keus', eig.net === c && 'net'].filter(Boolean).join(' '), t = s === true ? '✕' : s === false ? '•' : ''; return tik ? h('button', { class: k, 'aria-label': `${zeevak(c)}${s === true ? ', raak' : s === false ? ', mis' : b ? ', boot' : ''}`, disabled: (!eig.leg && s !== undefined) || null, onclick: () => tik(c, schip.get(c)) }, t) : h('span', { class: k }, t) }))
+  const schip = new Map(boten.flatMap((b, i) => zeevakken(b).map(c => [c, i]))), sch = new Map(schoten.map(x => [x.c, x.raak])), zonk = new Set((eig.zonk || []).flatMap(zeevakken))
+  return h('div.zee', { class: `zee${eig.klein ? ' kleintje' : ''}`, role: 'group', 'aria-label': eig.naam }, Array.from({ length: 100 }, (_, c) => { const s = sch.get(c), b = schip.has(c), k = [b && 'schip', s === true && 'raak', zonk.has(c) && 'zonk', s === false && 'plons', eig.kies !== undefined && schip.get(c) === eig.kies && 'keus', eig.net === c && 'net'].filter(Boolean).join(' '), t = zonk.has(c) ? '☠' : s === true ? '✕' : s === false ? '•' : ''; return tik ? h('button', { class: k, 'aria-label': `${zeevak(c)}${s === true ? ', raak' : s === false ? ', mis' : b ? ', boot' : ''}`, disabled: (!eig.leg && s !== undefined) || null, onclick: () => tik(c, schip.get(c)) }, t) : h('span', { class: k }, t) }))
+}
+let losgelaten = 0
+/// Een boot verslepen met je vinger. Hij springt van vakje naar vakje en wordt rood waar hij niet past.
+function sleepbaar(bord, s, leg) {
+  const vak = e => { const r = bord.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * 10), Math.floor((e.clientY - r.top) / r.height * 10)] }, cel = [...bord.children]
+  bord.style.touchAction = 'none'
+  bord.addEventListener('pointerdown', e => {
+    const [vx, vy] = vak(e), i = s.boten.findIndex(b => zeevakken(b).includes(vy * 10 + vx)); if (i < 0 || sleept) return
+    const b = s.boten[i], dx = vx - b.x, dy = vy - b.y, bezet = new Set(s.boten.filter((_, j) => j !== i).flatMap(zeevakken)); let nu_ = { ...b }, bewoog = false, goed = true
+    sleept = true
+    const toon = () => cel.forEach((c, k) => { const er = zeevakken(nu_).includes(k); c.className = er ? goed ? 'schip keus' : 'schip fout' : bezet.has(k) ? 'schip' : '' })
+    const beweeg = f => { const [x, y] = vak(f), n = { ...b, x: Math.min(Math.max(x - dx, 0), b.v ? 9 : 10 - b.n), y: Math.min(Math.max(y - dy, 0), b.v ? 10 - b.n : 9) }; if (n.x === nu_.x && n.y === nu_.y) return; if (!bewoog) { bewoog = true; boot = i; try { bord.setPointerCapture(e.pointerId) } catch { /* muis */ } } nu_ = n; goed = zeevakken(n).every(c => !bezet.has(c)); toon() }
+    const los = () => { removeEventListener('pointermove', beweeg); removeEventListener('pointerup', los); removeEventListener('pointercancel', los); sleept = false; if (!bewoog) return; losgelaten = Date.now(); if (goed && (nu_.x !== b.x || nu_.y !== b.y)) { Object.assign(s.boten[i], nu_); leg(i, nu_.x, nu_.y, b.v) } else { if (!goed) meld('Daar ligt al een boot.'); teken() } }
+    addEventListener('pointermove', beweeg); addEventListener('pointerup', los); addEventListener('pointercancel', los)
+  })
+  return bord
+}
+// Geluid bij een schot. Na de eerste tik op het scherm mag een telefoon geluid maken.
+addEventListener('pointerdown', () => { if (plek !== 'spelen') return; try { piep ||= new (window.AudioContext || window.webkitAudioContext)(); if (piep.state !== 'running') piep.resume() } catch { /* dan zonder geluid */ } })
+function ruis(lang, van, naar, hard = .5) {
+  try {
+    const n = Math.round(piep.sampleRate * lang), b = piep.createBuffer(1, n, piep.sampleRate), c = b.getChannelData(0); for (let i = 0; i < n; i++) c[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2
+    const q = piep.createBufferSource(), f = piep.createBiquadFilter(), g = piep.createGain(); q.buffer = b; f.type = 'lowpass'; f.frequency.setValueAtTime(van, piep.currentTime); f.frequency.exponentialRampToValueAtTime(naar, piep.currentTime + lang); g.gain.value = hard; q.connect(f).connect(g).connect(piep.destination); q.start()
+  } catch { /* dan zonder geluid */ }
+}
+const schotgeluid = l => { if (!piep) return; if (l.zonk) { ruis(1.4, 900, 60, .9); [392, 330, 262, 196].forEach((t, i) => setTimeout(() => toeter(t, .5), 250 + i * 230)) } else if (l.raak) ruis(.55, 1400, 90, .8); else ruis(.35, 3200, 700, .18) }
+/// Wat er sinds de vorige keer veranderde: een schot bij Zeeslag, of jij bent ineens aan de beurt.
+let schoten_ = null, wasBeurt = null
+function spelgeluid(aanBeurt) {
+  const z = d.zee, n = spelkeus === 'zee' && z ? z.nr : null
+  if (n !== null && schoten_ !== null && n === schoten_ + 1 && z.laatst) schotgeluid(z.laatst)
+  schoten_ = n
+  if (piep && aanBeurt && wasBeurt === `${spelkeus}:false`) setTimeout(() => { toeter(660, .18); setTimeout(() => toeter(880, .3), 150) }, spelkeus === 'zee' ? 600 : 0)
+  wasBeurt = `${spelkeus}:${!!aanBeurt}`
 }
 function zeekaart() {
   const s = d.zee, o = ander_(), begin = () => doe('zee', { wat: 'nieuw', ...(s ? { toch: true } : {}) })
@@ -334,14 +368,17 @@ function zeekaart() {
   const schil = (...k) => h('section.kaart', {}, h('h2', {}, 'Zeeslag', stopKnop('zee', s.fase === 'einde')), ...k)
   if (s.fase === 'zetten') {
     if (s.klaar[d.wie]) return schil(h('p', { style: { fontWeight: 650 } }, `Jouw vloot ligt klaar. ${naam(o)} is nog aan het schuiven.`), zeebord(s.boten, [], null, { naam: 'Jouw boten' }))
-    const leg = (i, x, y, v) => doe('zee', { wat: 'leg', i, x, y, v })
-    return schil(h('p', {}, 'Waar verstop je ze? Tik op een boot en dan op een leeg vakje. Nog een tik op dezelfde boot draait hem.'), zeebord(s.boten, [], (c, i) => { if (i === undefined) leg(boot, c % 10, Math.floor(c / 10), s.boten[boot].v); else if (i === boot) leg(i, s.boten[i].x, s.boten[i].y, !s.boten[i].v); else { boot = i; teken() } }, { naam: 'Jouw boten', kies: boot, leg: true }),
+    const leg = (i, x, y, v) => doe('zee', { wat: 'leg', i, x, y, v }), net_ = () => Date.now() - losgelaten < 350
+    // Draaien om het eigen midden, en past dat niet, dan een plek ernaast.
+    const draai = i => { boot = i; const b = s.boten[i], v = !b.v, m = Math.floor((b.n - 1) / 2), bezet = new Set(s.boten.filter((_, j) => j !== i).flatMap(zeevakken)), klem = (x, y) => ({ n: b.n, v, x: Math.min(Math.max(x, 0), v ? 9 : 10 - b.n), y: Math.min(Math.max(y, 0), v ? 10 - b.n : 9) }); const x = b.v ? b.x - m : b.x + m, y = b.v ? b.y + m : b.y - m, p = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [2, 0], [-2, 0], [0, 2], [0, -2]].map(([q, r]) => klem(x + q, y + r)).find(k => zeevakken(k).every(c => !bezet.has(c))); if (p) leg(i, p.x, p.y, v); else { meld('Hier is geen ruimte om te draaien.'); teken() } }
+    return schil(h('p', {}, 'Waar verstop je ze? Sleep een boot naar zijn plek. Een tik draait hem.'), sleepbaar(zeebord(s.boten, [], (c, i) => { if (net_()) return; if (i === undefined) leg(boot, c % 10, Math.floor(c / 10), s.boten[boot].v); else draai(i) }, { naam: 'Jouw boten', kies: boot, leg: true }), s, leg),
       h('div.knoppen', {}, h('button.knop.licht', { onclick: () => doe('zee', { wat: 'schud' }) }, 'Schud'), h('button.knop', { onclick: () => doe('zee', { wat: 'klaar' }) }, 'Zo liggen ze goed')), s.klaar[o] && h('p.stil', { style: { marginTop: '10px' } }, `${naam(o)} is al klaar.`))
   }
   const l = s.laatst, mijn = s.beurt === d.wie, bericht = l ? `${l.w === d.wie ? 'Jij schoot' : `${naam(l.w)} schoot`} op ${zeevak(l.vak)}: ${l.zonk ? `gezonken! Een boot van ${l.zonk}.` : l.raak ? 'raak!' : 'plons.'}` : 'De eerste kogel is altijd spannend.'
-  return schil(s.fase === 'einde' ? winst(s.uit) : h('p', { style: { fontWeight: 650 }, 'aria-live': 'polite' }, mijn ? 'Jij bent. Waar schiet je?' : `${naam(o)} zoekt jouw boten.`), h('p.stil', {}, bericht),
-    h('h3.plek', {}, `De zee van ${naam(o)}, nog ${s.over[o]} ${s.over[o] === 1 ? 'boot' : 'boten'}`), zeebord(s.weg, s.mijn, mijn ? c => doe('zee', { wat: 'schiet', vak: c }) : null, { naam: `De zee van ${naam(o)}`, net: l?.w === d.wie ? l.vak : undefined }),
-    h('h3.plek', {}, `Jouw zee, nog ${s.over[d.wie]} ${s.over[d.wie] === 1 ? 'boot' : 'boten'}`), zeebord(s.boten, s.hun, null, { klein: true, naam: 'Jouw zee', net: l && l.w !== d.wie ? l.vak : undefined }), s.fase === 'einde' && h('div.knoppen', {}, h('button.knop', { onclick: begin }, 'Nog een keer')), telling(d.zeestand))
+  const vloot = w => h('div.vloot', { 'aria-label': `Boten van ${naam(w)}` }, (() => { const weg = s.gezonken[w].map(b => b.n); return [5, 4, 3, 3, 2].map(n => { const i = weg.indexOf(n); if (i >= 0) weg.splice(i, 1); return h('span', { class: i >= 0 ? 'onder' : '', 'aria-label': `Boot van ${n}${i >= 0 ? ', gezonken' : ''}` }, Array.from({ length: n }, () => h('i'))) }) })())
+  return schil(s.fase === 'einde' ? winst(s.uit) : null, l?.zonk ? h('div.zonkbord', { role: 'status' }, h('b', {}, l.w === d.wie ? '💥 Gezonken!' : '💥 Jouw boot is gezonken!'), h('span', {}, l.w === d.wie ? `De hele boot van ${l.zonk} ligt op de bodem.${s.uit ? '' : ' Je mag nog een keer.'}` : `${naam(l.w)} haalde je hele boot van ${l.zonk} naar beneden.`)) : h('p', { class: l?.raak ? 'raakregel' : 'stil', 'aria-live': 'polite' }, bericht),
+    h('h3.plek', {}, `De zee van ${naam(o)}, nog ${s.over[o]} ${s.over[o] === 1 ? 'boot' : 'boten'}`), vloot(o), zeebord(s.weg, s.mijn, mijn ? c => doe('zee', { wat: 'schiet', vak: c }) : null, { naam: `De zee van ${naam(o)}`, net: l?.w === d.wie ? l.vak : undefined, zonk: s.gezonken[o] }),
+    h('h3.plek', {}, `Jouw zee, nog ${s.over[d.wie]} ${s.over[d.wie] === 1 ? 'boot' : 'boten'}`), vloot(d.wie), zeebord(s.boten, s.hun, null, { klein: true, zonk: s.gezonken[d.wie], naam: 'Jouw zee', net: l && l.w !== d.wie ? l.vak : undefined }), s.fase === 'einde' && h('div.knoppen', {}, h('button.knop', { onclick: begin }, 'Nog een keer')), telling(d.zeestand))
 }
 
 let tikt = '', tiktnr = 0
@@ -450,14 +487,17 @@ function spelen() {
   const k = d.kent, z = d.zee, o = d.woord, q = d.quiz, wacht = soort => q?.soort === soort && ((q.fase === 'vraag' && q.mijn === null) || q.fase === 'uitslag')
   Object.assign(beurt, { kent: k && (k.fase === 'uitslag' || (k.fase === 'kies' && k.mijn === null)), zee: z && (z.beurt === d.wie || (z.fase === 'zetten' && !z.klaar[d.wie])), woord: o && !o.uit && !o.klaar, film: wacht('film'), muziek: wacht('muziek') || (q?.soort === 'muziek' && q.fase === 'wacht') })
   if (!spellen.some(x => x[0] === spelkeus)) return [h('div.speltegels', {}, spellen.map(([id, i, n, t]) => h('button', { onclick: () => { spelkeus = id; teken(); scrollTo(0, 0); if (id === 'moord') haalSpel() } }, h('span', { 'aria-hidden': 'true' }, i), h('b', {}, n), h('small', { class: beurt[id] ? 'bijna' : '' }, beurt[id] ? 'Jij bent aan zet' : t))))]
-  return [h('button.terug', { onclick: () => { spelkeus = ''; teken(); scrollTo(0, 0) } }, '‹ Alle spellen', Object.entries(beurt).some(([id, x]) => x && id !== spelkeus) && h('i', { 'aria-label': 'Er wacht nog een spel op je' })),
+  const wacht_ = { yahtzee: y && !y.uit, zee: z && !z.uit, kent: k && k.fase !== 'einde', woord: o && !o.uit, galg: g && !g.uit && !!g.van, schets: s && s.fase !== 'einde', dertig: d.dertig && d.dertig.fase !== 'einde' && d.dertig.duo }[spelkeus], ben = !!beurt[spelkeus]
+  spelgeluid(wacht_ && ben)
+  const wie_ = tablet ? '' : naam(ander_()), beurtbalk = wacht_ && !tablet ? h('div', { class: `beurtbalk${ben ? ' jij' : ''}`, role: 'status' }, ben ? spelkeus === 'zee' && z.fase === 'zetten' ? '👉 Leg je boten neer' : '👉 Jij bent aan de beurt' : spelkeus === 'zee' && z.fase === 'zetten' ? `⏳ ${wie_} legt nog boten neer` : spelkeus === 'dertig' && d.dertig.fase === 'bezig' ? '🗣️ Raden maar!' : `⏳ ${wie_} is aan de beurt`) : null
+  return [h('button.terug', { onclick: () => { spelkeus = ''; teken(); scrollTo(0, 0) } }, '‹ Alle spellen', Object.entries(beurt).some(([id, x]) => x && id !== spelkeus) && h('i', { 'aria-label': 'Er wacht nog een spel op je' })), beurtbalk,
     { yahtzee: yahtzeekaart, schets: schetskaart, dertig: dertigkaart, galg: galgkaart, moord: spelkaart, rad: radkaart, kent: kentkaart, zee: zeekaart, woord: woordkaart, film: () => quizkaart('film'), muziek: () => quizkaart('muziek') }[spelkeus]()]
 }
 
 // Yahtzee
 const VAK = [['een', 'Enen', '⚀'], ['twee', 'Tweeën', '⚁'], ['drie', 'Drieën', '⚂'], ['vier', 'Vieren', '⚃'], ['vijf', 'Vijven', '⚄'], ['zes', 'Zessen', '⚅'], ['drieg', 'Drie gelijk'], ['vierg', 'Vier gelijk'], ['full', 'Full house'], ['klein', 'Kleine straat'], ['groot', 'Grote straat'], ['yahtzee', 'Yahtzee'], ['kans', 'Kans']]
 const OOG = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]]
-let rolt = false
+let rolt = false, houd = { beurt: '', vast: [] }
 const steen = (n, eig = {}) => h('button.steen', eig, Array.from({ length: 9 }, (_, i) => h('i', { class: OOG[n].includes(i) ? 'oog' : '' })))
 function yahtzeekaart() {
   const y = d.yahtzee, ik = d.wie, ander = ik === 'm' ? 'a' : 'm', s = d.yahtzeestand || {}, begin = toch => doe('yahtzee', { wat: 'nieuw', ...(toch ? { toch } : {}) })
@@ -469,11 +509,15 @@ function yahtzeekaart() {
   const kop = y.uit ? y.uit === 'gelijk' ? 'Gelijkspel. Allebei gewonnen, of allebei verloren.' : `${naam(y.uit)} wint met ${t[y.uit].alles} tegen ${t[y.uit === 'm' ? 'a' : 'm'].alles}.` : mijn ? y.worp === 0 ? 'Jij bent. Gooi maar.' : y.klaarMetGooien ? 'Kies een vak.' : 'Tik op de stenen die je houdt, of kies een vak.' : `${naam(ander)} is aan de beurt${y.worp ? `, worp ${y.worp} van 3` : ''}.`
   const melding = laatst && !y.worp && !y.uit ? h('p.stil', {}, laatst.vak === 'yahtzee' && laatst.punten ? `${naam(laatst.w)} gooide Yahtzee! 50 punten.` : `${naam(laatst.w)}: ${VAK.find(v => v[0] === laatst.vak)[1].toLowerCase()}, ${laatst.punten} punten.`) : null
   const tel_ = y.stenen[0] > 0
+  // Welke stenen blijven liggen, weet je eigen telefoon het eerst. Een antwoord van de server dat nog onderweg was, mag dat niet terugdraaien.
+  const beurtnu = `${y.op}-${y.beurt}-${y.worp}-${Object.keys(y.blad.m).length + Object.keys(y.blad.a).length}`
+  if (houd.beurt !== beurtnu) houd = { beurt: beurtnu, vast: [...y.vast] }
+  const vast = mijn ? houd.vast : y.vast, kies_ = i => { houd.vast = houd.vast.map((v, j) => j === i ? !v : v); teken(); doe('yahtzee', { wat: 'vast', worp: y.worp, alle: houd.vast }) }
   return h('section.kaart.yahtzee', {}, h('h2', {}, 'Yahtzee', h('button.knop.klein.licht', { onclick: () => (y.uit || !laatst || confirm('Dit spel stoppen en opnieuw beginnen?')) && begin(true) }, 'Nieuw')),
     h('p', { style: { fontWeight: 650 }, 'aria-live': 'polite' }, kop), melding,
     h('table', {}, h('thead', {}, h('tr', {}, h('td'), ['m', 'a'].map(w => h('th', { scope: 'col', class: y.beurt === w ? 'beurt' : '' }, naam(w))))), h('tbody', {}, VAK.slice(0, 6).map(vakrij), som('Bonus vanaf 63', x => x.bonus ? '35' : `${x.boven}/63`, 'sub'), VAK.slice(6).map(vakrij), t.m.extra || t.a.extra ? som('Extra yahtzees', x => x.extra, 'sub') : null, som('Totaal', x => x.alles, 'som'))), tussen,
-    !y.uit && h('div.worp', {}, h('div.stenen', { class: `stenen${rolt ? ' rolt' : ''}` }, y.stenen.map((n, i) => steen(n, { disabled: !mijn || !tel_ || y.klaarMetGooien || null, 'aria-pressed': String(y.vast[i]), 'aria-label': n ? `${n}${y.vast[i] ? ', blijft liggen' : ''}` : 'Nog niet gegooid', onclick: () => { y.vast[i] = !y.vast[i]; teken(); doe('yahtzee', { wat: 'vast', steen: i, vast: y.vast[i] }) } }))),
-      mijn ? h('button.knop.breed', { disabled: y.klaarMetGooien || null, onclick: async () => { rolt = true; const r = doe('yahtzee', { wat: 'gooi', worp: y.worp }); await r; setTimeout(() => { rolt = false }, 450) } }, y.klaarMetGooien ? 'Kies een vak hierboven' : y.worp ? `Gooi opnieuw (nog ${3 - y.worp})` : 'Gooi de stenen') : h('p.stil', { style: { textAlign: 'center' } }, y.worp ? 'Je ziet wat er gebeurt.' : 'Even wachten op de worp.')))
+    !y.uit && h('div.worp', {}, h('div.stenen', { class: `stenen${rolt ? ' rolt' : ''}` }, y.stenen.map((n, i) => steen(n, { disabled: !mijn || !tel_ || y.klaarMetGooien || null, 'aria-pressed': String(vast[i]), 'aria-label': n ? `${n}${vast[i] ? ', blijft liggen' : ''}` : 'Nog niet gegooid', onclick: () => kies_(i) }))),
+      mijn ? h('button.knop.breed', { disabled: y.klaarMetGooien || null, onclick: async () => { rolt = true; const r = doe('yahtzee', { wat: 'gooi', worp: y.worp, alle: houd.vast }); await r; setTimeout(() => { rolt = false }, 450) } }, y.klaarMetGooien ? 'Kies een vak hierboven' : y.worp ? `${vast.some(Boolean) ? `Houd er ${vast.filter(Boolean).length}, gooi de rest` : 'Gooi alles opnieuw'} (nog ${3 - y.worp})` : 'Gooi de stenen') : h('p.stil', { style: { textAlign: 'center' } }, y.worp ? 'Je ziet wat er gebeurt.' : 'Even wachten op de worp.')))
 }
 
 // Teken en raad
