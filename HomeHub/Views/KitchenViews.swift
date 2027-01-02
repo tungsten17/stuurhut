@@ -86,7 +86,12 @@ struct RegularsView: View {
 
 // MARK: Recepten en weekmenu
 
+/// Recepten als eigen onderdeel in het menu, dus ook onderin te zetten.
+struct FoodTab: View {
+    var body: some View { NavigationStack { KitchenView(title: "Recepten").toolbar { ToolbarItem(placement: .topBarLeading) { PlainMenuButton() } }.rootPage(.food) } }
+}
 struct KitchenView: View {
+    var title = "Eten"
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services
     @Environment(Router.self) private var router
@@ -116,7 +121,7 @@ struct KitchenView: View {
                 .refreshable { await load() }
             }
         }
-        .pageTitle("Eten")
+        .pageTitle(title)
         .toolbar { if services.secrets[.mealie] != nil { ToolbarItem(placement: .primaryAction) { Button("Recept toevoegen", systemImage: "plus") { isAdding = true } } } }
         // Het importscherm hoort bij deze pagina zelf. Anders zou het pas komen nadat je Eten sluit.
         .sheet(isPresented: $isAdding, onDismiss: { if let n = next { next = nil; shows = "alles"; importing = n } }) { AddRecipeView { next = $0; isAdding = false }.presentationDetents([.medium, .large]).lockable() }
@@ -141,7 +146,7 @@ struct KitchenView: View {
     @ViewBuilder private var book: some View {
         let shown = recipes.filter { search.isEmpty || Match.hit(search, [$0.name, $0.description ?? ""]) }
         Section { TextField("Zoek een recept", text: $search) }
-        if search.isEmpty { Section { ExtraRow(extra: .fridge); ExtraRow(extra: .useUp); NavigationLink { ShareHelpView() } label: { RowLabel("Delen vanuit andere apps", systemImage: "square.and.arrow.up") } } }
+        if search.isEmpty { Section { ExtraRow(extra: .stock); ExtraRow(extra: .barcodes); ExtraRow(extra: .fridge); ExtraRow(extra: .useUp); NavigationLink { ShareHelpView() } label: { RowLabel("Delen vanuit andere apps", systemImage: "square.and.arrow.up") } } }
         Section { ForEach(shown) { r in NavigationLink { RecipeView(slug: r.slug, title: r.name) } label: { row(r) } }; if isBusy { HStack { Text("Recept ophalen…"); Spacer(); ProgressView() } } } footer: { if hasLoaded && recipes.isEmpty { Text("Nog geen recepten. Tik op het plusje en plak het adres van een recept, bijvoorbeeld van Allerhande of Leuke Recepten.") } }
     }
     private func row(_ r: Mealie.Recipe) -> some View {

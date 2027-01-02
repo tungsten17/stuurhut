@@ -63,6 +63,7 @@ struct RootView: View {
                 case .samen: SamenTab()
                 case .games: GamesView()
                 case .drone: NavigationStack { DroneView() }
+                case .food: FoodTab()
                 }
             }
             .environment(store).environment(services).environment(router).environment(tailscale).environment(connector).environment(lock).environment(status).environment(backup)

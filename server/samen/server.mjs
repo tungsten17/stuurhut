@@ -833,8 +833,8 @@ async function label(req, res, p, u, w) {
 
 // MARK: Voorraadkast
 
-/// De drie plekken die jullie gebruiken. Oude namen gaan vanzelf mee.
-const PLEKKEN = ['Koelkast', 'Keukenkast', 'Woonkamerkastjes'], opPlek = p => PLEKKEN.find(x => x.toLowerCase() === String(p || '').trim().toLowerCase()) || ({ vriezer: 'Koelkast', berging: 'Woonkamerkastjes' })[String(p || '').trim().toLowerCase()] || 'Keukenkast'
+/// De drie vaste plekken en wat jullie er zelf bij maken. Oude namen gaan vanzelf mee.
+const VAST = ['Koelkast', 'Keukenkast', 'Woonkamerkastjes'], plekken = () => [...VAST, ...(stand.plekken || [])], opPlek = p => plekken().find(x => x.toLowerCase() === String(p || '').trim().toLowerCase()) || ({ vriezer: 'Koelkast', berging: 'Woonkamerkastjes' })[String(p || '').trim().toLowerCase()] || 'Keukenkast'
 /// Klopt het controlecijfer? Zo niet, dan las de camera verkeerd.
 export const echteCode = c => /^(\d{8}|\d{12,14})$/.test(c) && [...c].reverse().reduce((n, x, i) => n + Number(x) * (i % 2 ? 3 : 1), 0) % 10 === 0
 /// Vlees en kaas uit de winkel hebben de prijs in de code staan. Het eerste stuk is het product.
@@ -1112,7 +1112,7 @@ function alles(w) {
     uitjes: stand.uitjes, aftellen: stand.aftellen.filter(a => a.op >= plus(vandaag, -1)).map(a => ({ ...a, nog: verschil(vandaag, a.op) })).sort((a, b) => a.op.localeCompare(b.op)),
     raden: stand.raden.map(radVan),
     gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, extra: w === 'tablet' ? undefined : !!inst.extra, deur: deurVoor(w), koelkast: w === 'tablet' ? null : stand.koelkast || null, galg: galgVoor(w), yahtzee: w === 'tablet' ? null : yahtzee.voor(stand.yahtzee, w), yahtzeestand: stand.yahtzeestand || {}, schets: w === 'tablet' ? null : schetsVoor(w), dertig: w === 'tablet' ? null : dertigVoor(w), reis: reis(w), ...(w === 'tablet' ? {} : { ...samenSpel(w), aanzet: aanzet(w), spellen: SPELLEN }), ...(w === 'm' ? { adres: inst.buitenadres || null, picnicbesteld: stand.picnicbesteld || null } : {}),
-    voorraad: w === 'tablet' ? [] : [...stand.voorraad].sort((a, b) => (a.houdbaar || '9').localeCompare(b.houdbaar || '9') || a.naam.localeCompare(b.naam)), plekken: PLEKKEN, onbekend: w === 'tablet' ? [] : stand.onbekend || [], verslagtekst: verslag(vandaag), koken: stand.koken, uitslagen: stand.uitslagen.slice(0, 10),
+    voorraad: w === 'tablet' ? [] : [...stand.voorraad].sort((a, b) => (a.houdbaar || '9').localeCompare(b.houdbaar || '9') || a.naam.localeCompare(b.naam)), plekken: plekken(), eigenplekken: stand.plekken || [], onbekend: w === 'tablet' ? [] : stand.onbekend || [], verslagtekst: verslag(vandaag), koken: stand.koken, uitslagen: stand.uitslagen.slice(0, 10),
   }
 }
 
@@ -1188,6 +1188,9 @@ const acties = {
     const i = b.id ? stand.voorraad.findIndex(x => x.id === b.id) : -1
     if (i < 0) erin({ naam, code, merk: tekst(b.merk, 30), aantal, houdbaar, plek: b.plek }); else stand.voorraad[i] = { ...stand.voorraad[i], naam, code, merk: tekst(b.merk, 30), aantal, houdbaar, plek: opPlek(b.plek) }
   },
+  plekbij: b => { const n = tekst(b.naam, 24)?.replace(/^./, c => c.toUpperCase()); if (!n || plekken().length >= 15) return false; if (!plekken().some(p => p.toLowerCase() === n.toLowerCase())) (stand.plekken ||= []).push(n) },
+  /// Wat er nog lag, verhuist naar de keukenkast.
+  plekweg: b => { if (!(stand.plekken || []).includes(b.naam)) return false; stand.plekken = stand.plekken.filter(p => p !== b.naam); for (const x of [...stand.voorraad, ...(stand.onbekend || [])]) if (x.plek === b.naam) x.plek = 'Keukenkast' },
   onbekendweg: b => { const l = stand.onbekend || [], x = l.find(x => x.id === b.id); if (!x) return false; if (b.een && x.aantal > 1) x.aantal--; else stand.onbekend = l.filter(y => y !== x) },
   voorraadaf: b => { const v = stand.voorraad.find(v => v.id === b.id); if (!v) return false; v.aantal -= b.alles ? v.aantal : 1; if (v.aantal <= 0) stand.voorraad = stand.voorraad.filter(x => x !== v) },
   steam: (b, w) => { if (w !== 'm' || !Array.isArray(b.wens)) return false; stand.steam.wens = b.wens.slice(0, 200).filter(x => Number.isInteger(x?.id) && x.id > 0).map(x => ({ id: x.id, naam: tekst(x.naam, 80) })) },

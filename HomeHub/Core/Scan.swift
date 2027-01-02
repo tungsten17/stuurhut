@@ -157,6 +157,67 @@ enum Portion {
 
 // MARK: Voorraad en bonnen
 
+/// De drie vaste plekken en wat jullie er zelf bij maakten. Oude namen gaan vanzelf mee, net als op de server.
+enum Place {
+    static let fixed = ["Koelkast", "Keukenkast", "Woonkamerkastjes"], usual = "Keukenkast", key = "ownPlaces"
+    /// Eigen plekken. De server houdt ze bij, de app onthoudt de laatste lijst.
+    static var own: [String] {
+        get { UserDefaults.standard.stringArray(forKey: key) ?? [] }
+        set { if newValue != own { UserDefaults.standard.set(newValue, forKey: key) } }
+    }
+    static var all: [String] { fixed + own }
+    static func clean(_ text: String?) -> String {
+        let text = (text ?? "").trimmingCharacters(in: .whitespaces), t = text.lowercased()
+        return all.first { $0.lowercased() == t } ?? ["vriezer": "Koelkast", "berging": "Woonkamerkastjes", "kast": usual, "": usual][t] ?? text
+    }
+}
+/// Streepjescodes die achter elkaar langskomen. Dezelfde code telt pas weer als het pak echt even weg was.
+struct ScanSeries {
+    static let pause = 1.5
+    private var last: [String: Date] = [:]
+    private var visible: Set<String> = []
+    /// Klopt het controlecijfer? Zo niet, dan las de camera verkeerd.
+    static func isReal(_ code: String) -> Bool {
+        let n = code.compactMap { $0.isASCII ? $0.wholeNumberValue : nil }
+        guard n.count == code.count, [8, 12, 13, 14].contains(n.count) else { return false }
+        return n.reversed().enumerated().reduce(0) { $0 + $1.element * ($1.offset % 2 == 1 ? 3 : 1) } % 10 == 0
+    }
+    mutating func appeared(_ code: String, at now: Date = Date()) -> Bool {
+        let wasVisible = visible.contains(code), before = last[code]
+        visible.insert(code); last[code] = now
+        return !wasVisible && (before.map { now.timeIntervalSince($0) >= Self.pause } ?? true)
+    }
+    mutating func left(_ code: String, at now: Date = Date()) { visible.remove(code); last[code] = now }
+}
+/// Korte geluidjes die de app zelf maakt, als wav.
+enum Beep {
+    struct Note: Sendable { let hertz, start, length: Double }
+    static let hit = [Note(hertz: 988, start: 0, length: 0.1), Note(hertz: 1319, start: 0.09, length: 0.22)]
+    static let miss = [Note(hertz: 233, start: 0, length: 0.17), Note(hertz: 175, start: 0.2, length: 0.34)]
+    static let tick = [Note(hertz: 1700, start: 0, length: 0.05)]
+    static func wav(_ notes: [Note], loud: Double = 0.5, buzz: Bool = false, rate: Int = 22050) -> Data {
+        let end = notes.map { $0.start + $0.length }.max() ?? 0, count = Int(end * Double(rate)) + 1
+        var wave = [Double](repeating: 0, count: count)
+        for n in notes {
+            let from = Int(n.start * Double(rate)), size = Int(n.length * Double(rate))
+            for i in 0..<size where from + i < count {
+                let t = Double(i) / Double(rate), turn = 2 * Double.pi * n.hertz * t
+                let tone = buzz ? sin(turn) + sin(turn * 3) / 2 + sin(turn * 5) / 3 : sin(turn)
+                // Zacht in en uit, anders hoor je een tik.
+                let fade = min(1, t / 0.006) * min(1, (n.length - t) / (n.length * 0.6))
+                wave[from + i] += tone * fade
+            }
+        }
+        var data = Data()
+        func put(_ v: UInt32, _ bytes: Int) { for i in 0..<bytes { data.append(UInt8(truncatingIfNeeded: v >> (8 * UInt32(i)))) } }
+        data.append(contentsOf: Array("RIFF".utf8)); put(UInt32(36 + count * 2), 4); data.append(contentsOf: Array("WAVEfmt ".utf8))
+        put(16, 4); put(1, 2); put(1, 2); put(UInt32(rate), 4); put(UInt32(rate * 2), 4); put(2, 2); put(16, 2)
+        data.append(contentsOf: Array("data".utf8)); put(UInt32(count * 2), 4)
+        for x in wave { put(UInt32(UInt16(bitPattern: Int16(max(-1, min(1, x * loud)) * 32000))), 2) }
+        return data
+    }
+}
+
 /// Iets wat op een foto van de kast of koelkast te zien is.
 struct StockFind: Equatable, Identifiable, Sendable {
     var id = UUID()
@@ -183,7 +244,7 @@ struct StockFind: Equatable, Identifiable, Sendable {
     }
     static func known(_ name: String, in stock: [Samen.Stock]) -> Samen.Stock? { stock.first { same($0.naam, name) } }
     /// Wat op deze plek in de voorraad staat, maar niet op de foto's.
-    static func gone(_ found: [StockFind], in stock: [Samen.Stock], place: String) -> [Samen.Stock] { stock.filter { v in (v.plek ?? "Kast") == place && !found.contains { same($0.name, v.naam) } } }
+    static func gone(_ found: [StockFind], in stock: [Samen.Stock], place: String) -> [Samen.Stock] { stock.filter { v in Place.clean(v.plek) == place && !found.contains { same($0.name, v.naam) } } }
 }
 
 /// Een kassabon: waar, wanneer, hoeveel en wat.

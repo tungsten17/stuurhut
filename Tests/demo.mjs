@@ -336,6 +336,7 @@ serve(13378, (q, path, query, body, json, r) => {
   await doe({ actie: 'klus', naam: 'Planten water geven', icoon: '🪴', soort: 'elke', elke: 1, uur: 10, punten: 1 });
   await doe({ actie: 'aftellen', titel: 'Weekend weg', icoon: '🏖️', op: d(24) }); await doe({ actie: 'aftellen', titel: 'Concert', icoon: '🎸', op: d(80) });
   await doe({ actie: 'voorraadbij', naam: 'Halfvolle melk 1 l', houdbaar: d(1), plek: 'Koelkast' }); await doe({ actie: 'voorraadbij', naam: 'Tomatenblokjes', houdbaar: d(300), aantal: 4 }); await doe({ actie: 'voorraadbij', naam: 'Spaghetti 500 g' });
+  await doe({ actie: 'voorraadbij', naam: 'Pindakaas', merk: 'Calvé', code: '8712345678906', plek: 'Keukenkast' });
   await doe({ actie: 'taak', tekst: 'Verjaardagscadeau regelen', voor: '' }); await doe({ actie: 'taak', tekst: 'Band van de fiets plakken', voor: 'm', op: d(1) }); await doe({ actie: 'yahtzee', wat: 'nieuw' });
   await doe({ actie: 'kat', wat: 'bewaar', naam: 'Mies', chip: '528140000123456', geboren: '2019-05-03', ras: 'Huiskat', verzekeraar: 'Ohra', polis: '1234567' });
   { const k = s.toets.stand().katten[0]; await doe({ actie: 'kat', id: k.id, wat: 'gewicht', kilo: '4,5', op: d(-50) }); await doe({ actie: 'kat', id: k.id, wat: 'gewicht', kilo: '4,3' }); await doe({ actie: 'kat', id: k.id, wat: 'zorg', naam: 'Ontwormen', laatst: d(-80), maanden: 3 }); }

@@ -334,7 +334,7 @@ private struct ResultSection<Item: Identifiable, Row: View>: View {
     var title: String { switch kind { case .extra(let e): e.title; case .tab(let t): t.title; case .media(let m): "Media: \(m.rawValue)"; case .game(let g): "Spel: \(g.title)" } }
     var icon: String { switch kind { case .extra(let e): e.icon; case .tab(let t): t.icon; case .media: "play.rectangle"; case .game: "gamecontroller" } }
     var words: String { switch kind { case .extra(let e): e.words; case .tab(let t): t.words; case .media(let m): m == .audio ? "audiobookshelf luisterboek luisteren" : m == .books ? "calibre lezen ebook" : m == .watch ? "films series kijken" : m == .downloads ? "torrent qbittorrent" : "films series"; case .game(let g): g.words + " spelen spelletje game" } }
-    static let all: [OwnPage] = Set(Extra.allCases).sorted { $0.title < $1.title }.map { OwnPage(kind: .extra($0)) } + AppTab.allCases.filter { ![.samen, .documents, .cameras, .shop, .parcels, .messages].contains($0) }.map { OwnPage(kind: .tab($0)) } + MediaSection.allCases.map { OwnPage(kind: .media($0)) } + Game.allCases.map { OwnPage(kind: .game($0)) }
+    static let all: [OwnPage] = Set(Extra.allCases).sorted { $0.title < $1.title }.map { OwnPage(kind: .extra($0)) } + AppTab.allCases.filter { ![.samen, .documents, .cameras, .shop, .parcels, .messages, .food].contains($0) }.map { OwnPage(kind: .tab($0)) } + MediaSection.allCases.map { OwnPage(kind: .media($0)) } + Game.allCases.map { OwnPage(kind: .game($0)) }
     func open(_ router: Router) {
         switch kind {
         case .extra(.samen): router.tab = .samen

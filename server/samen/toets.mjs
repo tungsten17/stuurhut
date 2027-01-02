@@ -194,6 +194,8 @@ assert.equal(toets.stand().voorraad.length, 1); assert.equal(toets.stand().voorr
   globalThis.fetch = async (u, o) => { if (String(u).includes('facts.org')) throw new Error('weg'); return gewoon(u, o) }; [, r] = await sc('5449000000996', {}); assert.ok(r.stuk); globalThis.fetch = gewoon; await doe('/api/doe', { actie: 'onbekendweg', id: r.id }, anne)
   // Vlees met de prijs in de code: dezelfde naam bij een andere prijs.
   await doe('/api/doe', { actie: 'voorraadbij', naam: 'Gehakt', code: '2123456004991', plek: 'Koelkast' }, anne); [, r] = await sc('2123456007992', { plek: 'Koelkast' }); assert.ok(r.bekend); assert.equal(r.naam, 'Gehakt')
+  await doe('/api/doe', { actie: 'plekbij', naam: 'vriezer' }, anne); await doe('/api/doe', { actie: 'plekbij', naam: 'Vriezer' }, anne); assert.deepEqual(toets.stand().plekken, ['Vriezer']); [, r] = await sc('4006381333931', { plek: 'Vriezer' }); assert.equal(r.plek, 'Vriezer')
+  assert.equal((await doe('/api/doe', { actie: 'plekweg', naam: 'Koelkast' }, anne)).status, 400); await doe('/api/doe', { actie: 'plekweg', naam: 'Vriezer' }, anne); assert.ok(!toets.stand().voorraad.some(v => v.plek === 'Vriezer')); assert.equal(toets.stand().plekken.length, 0)
   for (const v of [...toets.stand().voorraad].filter(v => v.naam !== 'Melk' || v.plek === 'Koelkast')) await doe('/api/doe', { actie: 'voorraadaf', id: v.id, alles: true }, anne)
 }
 op('2027-01-10T16:30:00+01:00'); globalThis.verstuurd = []; await s.tik(); assert.ok(globalThis.verstuurd.some(v => v.titel === 'Dit moet op'))

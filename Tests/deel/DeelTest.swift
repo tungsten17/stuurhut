@@ -5,6 +5,22 @@ final class DeelTest: XCTestCase {
     let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari"), app = XCUIApplication(bundleIdentifier: "nl.homehub.app")
     func testLink() { share("http://127.0.0.1:18081/recept.html") }
     func testPdf() { share("http://127.0.0.1:18081/label.pdf") }
+    /// Achter elkaar scannen, een onbekende een naam geven en een eigen plek maken.
+    func testScan() {
+        let hub = XCUIApplication(bundleIdentifier: "nl.homehub.app"); hub.terminate()
+        hub.launchEnvironment = ["HOMEHUB_SCREEN": "scannen", "HOMEHUB_DEMO": "http://127.0.0.1:18080", "HOMEHUB_HA": "http://127.0.0.1:8124", "HOMEHUB_HA_TOKEN": "x"]
+        hub.launch()
+        func foto() { let s = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); s.lifetime = .keepAlways; add(s) }
+        func wacht(_ t: String) { XCTAssert(hub.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch.waitForExistence(timeout: 90), "geen \(t): \(hub.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label))"); print("SCHERM", t) }
+        let vak = hub.textFields["Streepjescode"]; XCTAssert(vak.waitForExistence(timeout: 90)); sleep(10)
+        func scan(_ c: String) { vak.tap(); vak.typeText(c); hub.buttons["Zoek op"].tap(); sleep(3) }
+        scan("8712345678906"); wacht("Pindakaas"); scan("8712345678906"); wacht("2 gescand")
+        scan("4006381333931"); wacht("Onbekend, 4006381333931"); foto()
+        let naam = hub.textFields["Wat is het?"]; naam.tap(); naam.typeText("Stiften\n"); sleep(3); wacht("Stiften")
+        XCTAssertFalse(hub.staticTexts["Onbekend, 4006381333931"].exists); foto()
+        hub.buttons["Nieuwe plek"].tap(); let nieuw = hub.alerts.textFields.firstMatch; XCTAssert(nieuw.waitForExistence(timeout: 20)); nieuw.typeText("Vriezer"); hub.alerts.buttons["Maak"].tap(); wacht("Vriezer"); sleep(6); foto()
+        hub.terminate(); hub.launchEnvironment["HOMEHUB_SCREEN"] = "recepten"; hub.launch(); wacht("Voorraadkast"); sleep(8); print("SCHERM titel", hub.navigationBars.allElementsBoundByIndex.map(\.identifier)); foto(); sleep(6)
+    }
     /// Een pdf met drie recepten: bewaren, overslaan, bewaren.
     func testBoek() {
         let hub = XCUIApplication(bundleIdentifier: "nl.homehub.app"); hub.terminate()

@@ -240,7 +240,13 @@ function scanBlad() {
   let leeft = true, spoor = null, lamp = false
   const video = h('video', { playsinline: true, muted: true, autoplay: true }), doek = document.createElement('canvas'), uitleg = h('p.scanuitleg', {}, 'Camera starten…'), lijst = h('div.scanlijst'), flits = h('div.scanflits'), tel = h('b'), lampknop = h('button.knop.klein.licht', { hidden: true, onclick: async () => { lamp = !lamp; try { await spoor.applyConstraints({ advanced: [{ torch: lamp }] }) } catch { lamp = false } lampknop.textContent = lamp ? '🔦 Uit' : '🔦 Lamp' } }, '🔦 Lamp')
   const geluid = h('button.knop.klein.licht', { onclick: () => { scanstil = !scanstil; onthoud('scanstil', scanstil ? 'ja' : 'nee'); geluid.textContent = scanstil ? '🔇 Stil' : '🔊 Geluid'; scangeluid('ja') } }, scanstil ? '🔇 Stil' : '🔊 Geluid')
-  const plekken = h('div.plekkeus', { role: 'group', 'aria-label': 'Waar ligt het?' }), zetplek = () => plekken.replaceChildren(...(d.plekken || []).map(p => h('button', { 'aria-pressed': String(p === scanplek), onclick: () => { scanplek = p; onthoud('scanplek', p); zetplek() } }, p)))
+  const plekken = h('div.plekkeus', { role: 'group', 'aria-label': 'Waar ligt het?' }), erbij = h('div.plekbij'), zetplek = () => {
+    plekken.replaceChildren(...(d.plekken || []).map(p => h('button', { 'aria-pressed': String(p === scanplek), onclick: () => { scanplek = p; onthoud('scanplek', p); erbij.replaceChildren(); zetplek() } }, p.replace('kastjes', '\u00adkastjes'))), h('button', { 'aria-label': 'Nieuwe plek', onclick: nieuwplek }, '+ Plek'))
+    if ((d.eigenplekken || []).includes(scanplek) && !erbij.firstChild) erbij.replaceChildren(h('button.tekst.stil', { onclick: async () => { const p = scanplek; if (confirm(`${p} weghalen? Wat er ligt, gaat naar de keukenkast.`) && await doe('plekweg', { naam: p })) { scanplek = 'Keukenkast'; onthoud('scanplek', scanplek); erbij.replaceChildren(); zetplek() } } }, `Haal ${scanplek} weg als plek`))
+  }, nieuwplek = () => {
+    const i = h('input', { type: 'text', maxlength: '24', placeholder: 'Bijvoorbeeld Vriezer', 'aria-label': 'Naam van de plek', enterkeyhint: 'done' })
+    erbij.replaceChildren(h('form', { onsubmit: async e => { e.preventDefault(); const n = i.value.trim(); if (!n) return; i.blur(); if (await doe('plekbij', { naam: n })) { scanplek = d.plekken.find(p => p.toLowerCase() === n.toLowerCase()) || scanplek; onthoud('scanplek', scanplek); erbij.replaceChildren(); zetplek() } } }, i, h('button.knop.klein', { type: 'submit' }, 'Maak'))); i.focus()
+  }
   if (!(d.plekken || []).includes(scanplek)) scanplek = d.plekken?.[0] || 'Koelkast'; scanlijst = []
   const toonlijst = () => {
     const typt = lijst.contains(document.activeElement) && document.activeElement.matches('input') ? document.activeElement : null, n = scanlijst.reduce((x, y) => x + y.n, 0); tel.textContent = n ? `${n} gescand` : ''
@@ -263,7 +269,7 @@ function scanBlad() {
   }
   const sluit = () => { leeft = false; video.srcObject?.getTracks().forEach(t => t.stop()); dicht(); ververs() }
   zetplek(); toonlijst()
-  blad(h('div.scankop', {}, h('h2', {}, 'Scannen'), tel), plekken, h('div.scanbeeld', {}, video, h('div.scanlijn'), flits, uitleg), h('div.knoppen', {}, geluid, lampknop, h('button.knop.klein', { onclick: sluit }, 'Klaar')), lijst); laag.querySelector('.blad')?.classList.add('scan')
+  blad(h('div.scankop', {}, h('h2', {}, 'Scannen'), tel), plekken, erbij, h('div.scanbeeld', {}, video, h('div.scanlijn'), flits, uitleg), h('div.knoppen', {}, geluid, lampknop, h('button.knop.klein', { onclick: sluit }, 'Klaar')), lijst); laag.querySelector('.blad')?.classList.add('scan')
   const gezien = new Map(); let vorige = ''
   ;(async () => {
     try {
@@ -273,7 +279,7 @@ function scanBlad() {
       video.srcObject = stroom; spoor = stroom.getVideoTracks()[0]; await video.play().catch(() => 0); uitleg.textContent = 'Houd de streepjescode voor de camera'; try { lampknop.hidden = !spoor.getCapabilities?.().torch; await spoor.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }) } catch { /* oudere telefoon */ }
       while (leeft && video.isConnected) {
         // Typ je net een naam, dan wacht de camera even.
-        if (video.videoWidth && !document.hidden && !lijst.contains(document.activeElement?.closest('input'))) {
+        if (video.videoWidth && !document.hidden && !document.activeElement?.closest('.scanlijst input, .plekbij input')) {
           // Alleen het middelste stuk. Dat is sneller, en je scant niet per ongeluk het pak ernaast.
           const b = video.videoWidth, hg = video.videoHeight, sb = Math.round(b * .86), sh = Math.round(Math.min(hg * .6, sb * .7)), schaal = Math.min(1, 1100 / sb); doek.width = Math.round(sb * schaal); doek.height = Math.round(sh * schaal); doek.getContext('2d', { willReadFrequently: true }).drawImage(video, (b - sb) / 2, (hg - sh) / 2, sb, sh, 0, 0, doek.width, doek.height)
           const code = await lees(doek).catch(() => null), nu = Date.now()

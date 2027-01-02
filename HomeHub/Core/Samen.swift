@@ -113,12 +113,18 @@ struct Samen: Sendable {
         var spellen: [Play]?
         var adres: String?
         var picnicbesteld: Cart?
+        var onbekend: [Unknown]?
+        var eigenplekken: [String]?
         var todo: [Task] { (taken ?? []).filter { !$0.isDone } }
         var open: [Chore] { klusjes.filter(\.nu) }
         func who(_ w: String) -> String { namen?[w] ?? (w == "m" ? "Jij" : "De ander") }
         /// Wat deze week al gedaan is, en wat er tot en met zondag nog komt.
         func upcoming(within days: Int) -> [Chore] { let last = Samen.text(Calendar.current.date(byAdding: .day, value: days, to: Samen.day(vandaag) ?? Date()) ?? Date()); return klusjes.filter { $0.op <= last } }
     }
+    /// Een streepjescode die nog geen naam heeft.
+    struct Unknown: Decodable, Equatable, Identifiable, Sendable { let id, code, plek: String; let aantal: Int }
+    /// Wat de server zegt na één keer scannen. Herkend staat dan al in de voorraad.
+    struct Hit: Decodable, Equatable, Sendable { let bekend: Bool; let code, id, plek: String; let aantal: Int; let naam, merk: String?; let stuk: Bool? }
     struct Product: Decodable, Equatable, Sendable { let code, naam: String; let merk: String?; let dagen: Int? }
     struct Spot: Codable, Equatable, Identifiable, Sendable {
         let op: Double; var tot: Double?; let lat, lon: Double; var naam: String?
@@ -144,6 +150,8 @@ struct Samen: Sendable {
         return reply.alles
     }
     func product(_ code: String) async throws -> Product { try HTTP.decode(name, try await call("/api/product", query: [("code", code)])) }
+    /// De sleutel zorgt dat een tweede poging niet dubbel telt.
+    func scan(_ code: String, place: String, key: String) async throws -> Hit { try HTTP.decode(name, try await call("/api/scan", body: ["code": .string(code), "plek": .string(place), "zet": .string(key)])) }
     /// Een link die twee minuten werkt en de webapp opent als jou.
     func page(_ place: String? = nil, game: String? = nil) async throws -> URL {
         struct Reply: Decodable { let pad: String }

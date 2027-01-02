@@ -106,7 +106,8 @@ extension Extra {
         case .install: "certificaat verloopt ipa"
         case .useUp: "restjes over datum opmaken"
         case .receipts: "bon kassabon uitgaven geld winkel"
-        case .stockScan: "koelkast foto video scannen voorraad"
+        case .stockScan: "koelkast foto video camera scannen voorraad"
+        case .barcodes: "barcode barcodes scanner voorraad koelkast keukenkast woonkamerkastjes"
         case .list: "todo taken lijstje samen"
         }
     }
@@ -127,6 +128,7 @@ extension AppTab {
         case .manage: "instellingen beheer"
         case .samen: "anne"
         case .games: "spelletjes spelen yahtzee"
+        case .food: "eten recepten weekmenu koken mealie"
         case .drone: "vliegen dji neo wind no fly zone weer"
         }
     }

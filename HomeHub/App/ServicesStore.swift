@@ -234,7 +234,7 @@ final class ServicesStore {
     }
 }
 
-enum AppTab: String, CaseIterable, Identifiable { case start, docker, media, documents, home, dashboard, parcels, cameras, shop, messages, manage, samen, games, drone; var id: Self { self } }
+enum AppTab: String, CaseIterable, Identifiable { case start, docker, media, documents, home, dashboard, parcels, cameras, shop, messages, manage, samen, games, drone, food; var id: Self { self } }
 
 /// Laat schermen naar een ander onderdeel springen.
 @MainActor @Observable
@@ -295,6 +295,8 @@ final class Router {
         case "samen": tab = .samen
         case "spelen", "games": tab = .games
         case "drone": tab = .drone
+        case "recepten": tab = .food
+        case "scannen": tab = .start; extra = .barcodes
         case "luisterboeken": mediaSection = .audio; tab = .media
         case "steam": tab = .start; extra = .steam
         case "ochtendblad": tab = .start; extra = .paper

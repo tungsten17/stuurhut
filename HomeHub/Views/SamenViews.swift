@@ -200,24 +200,28 @@ struct StockView: View {
     @Environment(ServerStore.self) private var store
     @Environment(HomeStatus.self) private var status
     @State private var search = ""
-    @State private var scans = false
     @State private var draft: StockDraft?
-    @State private var isLooking = false
     var body: some View {
         SamenScreen(title: "Voorraadkast") { s in
             let shown = s.voorraad.filter { search.isEmpty || Match.hit(search, [$0.naam, $0.plek ?? "", $0.merk ?? ""]) }, soon = shown.filter { ($0.days() ?? 99) <= 3 }
             Section {
-                Button { scans = true } label: { Label("Scan een streepjescode", systemImage: "barcode.viewfinder").fontWeight(.semibold) }
+                NavigationLink { BarcodesView() } label: { Label("Scan streepjescodes", systemImage: "barcode.viewfinder").fontWeight(.semibold) }
                 NavigationLink { StockScanView() } label: { Label("Scan de kast met een foto of filmpje", systemImage: "camera.viewfinder") }
                 Button("Vul zelf in", systemImage: "square.and.pencil") { draft = StockDraft() }
-                if isLooking { HStack { Text("Product opzoeken…"); Spacer(); ProgressView() } }
-            } footer: { if s.voorraad.isEmpty { Text("Scan wat je in de kast zet en kies de datum. Je krijgt om vier uur een seintje als iets op moet.") } }
+            } footer: { if s.voorraad.isEmpty { Text("Scan alles achter elkaar. Tik daarna op een product om er een datum bij te zetten, dan krijg je om vier uur een seintje als het op moet.") } }
             if let cart = s.picnicbesteld, search.isEmpty { Section { NavigationLink { PicnicStockView(cart: cart) } label: { HStack(spacing: 13) { TileIcon(icon: "cart"); VStack(alignment: .leading, spacing: 2) { Text("Picnic-bestelling").font(.body.weight(.semibold)); Text("\(cart.items.count) dingen. Bezorgd? Zet ze in de voorraad.").font(.system(size: 14)).foregroundStyle(Theme.muted) } } } } }
+            if let list = s.onbekend, !list.isEmpty, search.isEmpty {
+                Section("Nog een naam geven") {
+                    ForEach(list) { u in
+                        Button { draft = StockDraft(u) } label: { HStack { VStack(alignment: .leading, spacing: 2) { Text(u.code).monospacedDigit(); Text(Place.clean(u.plek)).font(.system(size: 14)).foregroundStyle(Theme.muted) }; Spacer(); if u.aantal > 1 { Text("\(u.aantal)×").monospacedDigit().foregroundStyle(Theme.muted) }; Image(systemName: "pencil").foregroundStyle(Theme.tint) }.contentShape(Rectangle()) }.buttonStyle(.plain)
+                            .swipeActions { Button("Weg", role: .destructive) { Task { await Together.shared.act("onbekendweg", ["id": .string(u.id)], services, store) } } }
+                    }
+                }
+            }
             if !soon.isEmpty { Section("Moet op") { ForEach(soon) { row($0) }; NavigationLink { UseUpView() } label: { Label("Bedenk er een gerecht mee", systemImage: "wand.and.stars") } } }
-            ForEach(Dictionary(grouping: shown.filter { i in !soon.contains { $0.id == i.id } }) { $0.plek ?? "Kast" }.sorted { $0.key < $1.key }, id: \.key) { place, items in Section(place) { ForEach(items) { row($0) } } }
+            ForEach(Dictionary(grouping: shown.filter { i in !soon.contains { $0.id == i.id } }) { Place.clean($0.plek) }.sorted { (Place.all.firstIndex(of: $0.key) ?? 9) < (Place.all.firstIndex(of: $1.key) ?? 9) }, id: \.key) { place, items in Section(place) { ForEach(items) { row($0) } } }
         }
         .searchable(text: $search, prompt: "Heb ik nog…")
-        .sheet(isPresented: $scans) { StockScanner { code in scans = false; look(code) }.lockable() }
         .sheet(item: $draft) { d in NavigationStack { StockEditor(draft: d) }.lockable() }
     }
     private func row(_ v: Samen.Stock) -> some View {
@@ -235,23 +239,15 @@ struct StockView: View {
         }
     }
     private func use(_ v: Samen.Stock, _ all: Bool) { Task { await Together.shared.act("voorraadaf", ["id": .string(v.id), "alles": .bool(all)], services, store) } }
-    private func look(_ code: String) {
-        isLooking = true
-        Task {
-            defer { isLooking = false }
-            let hit = try? await services.samen(store)?.product(code)
-            var d = StockDraft(); d.code = code; d.name = hit?.naam ?? ""; d.brand = hit?.merk ?? ""
-            if let days = hit?.dagen, days > 0 { d.date = Calendar.current.date(byAdding: .day, value: days, to: Date()) ?? d.date }
-            draft = d
-        }
-    }
 }
 struct StockDraft: Identifiable, Equatable {
-    var id = UUID().uuidString, key: String?, name = "", brand = "", code = "", place = "Kast", count = 1, hasDate = true, date = Date().addingTimeInterval(7 * 86400)
+    var id = UUID().uuidString, key: String?, name = "", brand = "", code = "", place = Place.usual, count = 1, hasDate = true, date = Date().addingTimeInterval(7 * 86400)
+    var unknown: String?
     init() {}
-    init(_ v: Samen.Stock) { id = v.id; key = v.id; name = v.naam; brand = v.merk ?? ""; code = v.code ?? ""; place = v.plek ?? "Kast"; count = v.aantal; hasDate = v.houdbaar != nil; if let d = v.houdbaar.flatMap({ Samen.day($0) }) { date = d } }
+    init(_ u: Samen.Unknown) { code = u.code; place = Place.clean(u.plek); count = u.aantal; unknown = u.id; hasDate = false }
+    init(_ v: Samen.Stock) { id = v.id; key = v.id; name = v.naam; brand = v.merk ?? ""; code = v.code ?? ""; place = Place.clean(v.plek); count = v.aantal; hasDate = v.houdbaar != nil; if let d = v.houdbaar.flatMap({ Samen.day($0) }) { date = d } }
 }
-private struct StockEditor: View {
+struct StockEditor: View {
     @State var draft: StockDraft
     @Environment(ServicesStore.self) private var services
     @Environment(ServerStore.self) private var store
@@ -259,7 +255,7 @@ private struct StockEditor: View {
     var body: some View {
         Form {
             Section { TextField("Wat is het?", text: $draft.name); Stepper("Aantal: \(draft.count)", value: $draft.count, in: 1...99) } footer: { if !draft.code.isEmpty && draft.name.isEmpty { Text("Deze code is onbekend. Vul de naam één keer in, dan onthoudt de app hem.") } }
-            Section { Picker("Plek", selection: $draft.place) { ForEach(["Kast", "Koelkast", "Vriezer", "Berging"], id: \.self) { Text($0) } }; Toggle("Heeft een datum", isOn: $draft.hasDate); if draft.hasDate { DatePicker("Houdbaar tot", selection: $draft.date, displayedComponents: .date).environment(\.locale, nl) } }
+            Section { Picker("Plek", selection: $draft.place) { ForEach(Place.all, id: \.self) { Text($0) } }; Toggle("Heeft een datum", isOn: $draft.hasDate); if draft.hasDate { DatePicker("Houdbaar tot", selection: $draft.date, displayedComponents: .date).environment(\.locale, nl) } }
         }
         .pageTitle(draft.key == nil ? "In de kast" : "Aanpassen").navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -270,27 +266,11 @@ private struct StockEditor: View {
     private func save() {
         var data: [String: JSONValue] = ["naam": .string(draft.name), "merk": .string(draft.brand), "code": .string(draft.code), "plek": .string(draft.place), "aantal": .number(Double(draft.count))]
         if draft.hasDate { data["houdbaar"] = .string(Samen.text(draft.date)) }
+        if let id = draft.unknown { data["onbekend"] = .string(id) }
         if let key = draft.key { data["id"] = .string(key) }
         Task { if await Together.shared.act("voorraadbij", data, services, store) { dismiss() } }
     }
 }
-private struct StockScanner: View {
-    let found: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var typed = ""
-    @State private var isDone = false
-    var body: some View {
-        NavigationStack {
-            Group {
-                if CodeScanner.isSupported { CodeScanner { code in let c = code.filter(\.isNumber); if !isDone, (6...14).contains(c.count) { isDone = true; found(c) } }.ignoresSafeArea(edges: .bottom) }
-                else { Form { Section { TextField("Streepjescode", text: $typed).keyboardType(.numberPad); Button("Zoek op") { found(typed) }.disabled(typed.count < 6) } footer: { Text("Dit toestel kan niet scannen met de camera.") } } }
-            }
-            .navigationTitle("Streepjescode").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Sluit") { dismiss() } } }
-        }
-    }
-}
-
 // MARK: Dagverslag en week
 
 struct ReportView: View {

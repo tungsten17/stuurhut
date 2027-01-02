@@ -259,7 +259,8 @@ private struct PreviewScreen: View {
         case let x where x.hasPrefix("x-"): RootView().onAppear { router.extra = Extra(rawValue: String(x.dropFirst(2))) }
         case "webspelen", "webfilms": NavigationStack { SamenWebView(place: String(name.dropFirst(3)), title: "Samen") }
         case "startsamen": RootView().onAppear { UserDefaults.standard.set(#"{"parts":["samen","quick"],"hidden":[]}"#, forKey: "startLayout") }
-        case "games", "drone", "samentab": RootView().onAppear { router.tab = name == "games" ? .games : name == "drone" ? .drone : .samen }
+        case "scannen": NavigationStack { BarcodesView() }.task { await store.loadContainers(); await store.loadExtra() }
+        case "games", "drone", "samentab", "recepten": RootView().onAppear { router.tab = name == "games" ? .games : name == "drone" ? .drone : name == "recepten" ? .food : .samen }
         case "audio": MediaView().onAppear { router.mediaSection = .audio }.task { await store.loadContainers() }
         case "speler": MediaView().onAppear { router.mediaSection = .audio }.task { await store.loadContainers(); if let b = try? await services.audioShelf(store)?.books().first { await AudioPlayer.shared.start(b) { services.audioShelf(store) } } }.sheet(isPresented: .constant(AudioPlayer.shared.session != nil)) { AudioPlayerView() }
         case "kat": NavigationStack { if let c = Together.shared.state?.katten?.first { CatView(id: c.id, last: c) } else { ProgressView() } }.task { await store.loadExtra(); await Together.shared.load(services, store) }

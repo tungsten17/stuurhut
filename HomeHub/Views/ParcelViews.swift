@@ -120,6 +120,37 @@ struct CodeScanner: UIViewControllerRepresentable {
     }
 }
 
+/// Leest streepjescodes van producten, zoveel als je wilt achter elkaar. De camera blijft aan.
+struct SeriesScanner: UIViewControllerRepresentable {
+    var isPaused = false
+    let found: (String) -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(found) }
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.ean13, .ean8])], qualityLevel: .balanced, recognizesMultipleItems: false, isHighFrameRateTrackingEnabled: false, isGuidanceEnabled: false, isHighlightingEnabled: true)
+        scanner.delegate = context.coordinator
+        Task { for _ in 0..<5 where !scanner.isScanning { try? await Task.sleep(for: .milliseconds(400)); try? scanner.startScanning() } }
+        return scanner
+    }
+    func updateUIViewController(_ scanner: DataScannerViewController, context: Context) { context.coordinator.found = found; context.coordinator.isPaused = isPaused; if !scanner.isScanning { try? scanner.startScanning() } }
+    static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) { scanner.stopScanning() }
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        var found: (String) -> Void
+        var isPaused = false
+        private var series = ScanSeries()
+        init(_ found: @escaping (String) -> Void) { self.found = found }
+        private func codes(_ items: [RecognizedItem]) -> [String] {
+            items.compactMap { item in
+                guard case .barcode(let b) = item, let t = b.payloadStringValue, ScanSeries.isReal(t) else { return nil }
+                return t
+            }
+        }
+        func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem], allItems: [RecognizedItem]) { for c in codes(items) where !isPaused && series.appeared(c) { found(c) } }
+        func dataScanner(_ scanner: DataScannerViewController, didRemove items: [RecognizedItem], allItems: [RecognizedItem]) { codes(items).forEach { series.left($0) } }
+        // Zelf aantikken telt altijd. Zo tel je er makkelijk een bij.
+        func dataScanner(_ scanner: DataScannerViewController, didTapOn item: RecognizedItem) { codes([item]).forEach(found) }
+    }
+}
+
 /// De barcode groot in beeld, om bij het afhaalpunt te laten scannen.
 struct PickupView: View {
     let parcel: Parcel

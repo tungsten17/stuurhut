@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor @Observable
 final class Together {
     static let shared = Together()
-    private(set) var state: Samen.State?
+    private(set) var state: Samen.State? { didSet { if let own = state?.eigenplekken { Place.own = own } } }
     private(set) var error: String?
     @ObservationIgnored private var lastPush = Date.distantPast
 

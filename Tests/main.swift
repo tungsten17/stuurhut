@@ -465,6 +465,14 @@ do {
     check(!Mealie.isPicture("no image") && !Mealie.isPicture(nil) && !Mealie.isPicture("") && Mealie.isPicture("aB3x"), "recept zonder foto herkend")
     check(RecipePage.isDutch(RecipeDraft(name: "Soep", ingredients: ["2 uien en zout"], steps: ["Snijd de ui en bak met olie"])) && !RecipePage.isDutch(RecipeDraft(name: "Soup", ingredients: ["2 cups of flour and salt"], steps: ["Add the onion and cook until soft"])), "vreemde taal herkend")
     check(Portion.scale("200 g rijst", 2) == "400 g rijst" && Portion.scale("1 ui", 0.5) == "½ ui" && Portion.scale("1 1/2 el olie", 2) == "3 el olie" && Portion.scale("2-3 tenen", 2) == "4-6 tenen" && Portion.scale("zout", 2) == "zout" && Portion.scale("1½ dl melk", 2) == "3 dl melk" && Portion.scale("0,5 l water", 3) == "1½ l water" && Portion.scale("33% room", 2) == "33% room", "personen omrekenen")
+    check(Place.clean("Kast") == "Keukenkast" && Place.clean("vriezer") == "Koelkast" && Place.clean("Berging") == "Woonkamerkastjes" && Place.clean("koelkast ") == "Koelkast" && Place.clean(nil) == "Keukenkast", "Voorraad: oude plekken gaan mee")
+    Place.own = ["Vriezer"]; check(Place.clean("vriezer") == "Vriezer" && Place.all.count == 4 && Place.clean("Schuur") == "Schuur", "Voorraad: eigen plek"); Place.own = []
+    check(ScanSeries.isReal("8712345678906") && !ScanSeries.isReal("8712345678905") && !ScanSeries.isReal("123") && !ScanSeries.isReal("871234567890x") && ScanSeries.isReal("96385074"), "Scannen: controlecijfer")
+    var series = ScanSeries(); let t0 = Date(timeIntervalSince1970: 1000)
+    check(series.appeared("a", at: t0) && !series.appeared("a", at: t0 + 5), "Scannen: in beeld houden telt één keer")
+    series.left("a", at: t0 + 6); check(!series.appeared("a", at: t0 + 6.5) && series.appeared("b", at: t0 + 6.6), "Scannen: even wiebelen telt niet dubbel")
+    series.left("a", at: t0 + 7); check(series.appeared("a", at: t0 + 9), "Scannen: zelfde pak later telt erbij")
+    let wav = Beep.wav(Beep.hit); check(wav.count > 10000 && wav.prefix(4) == Data("RIFF".utf8) && wav.count == 44 + Int(wav[40]) + Int(wav[41]) << 8 + Int(wav[42]) << 16, "Scannen: geluid is een echte wav")
     let finds = StockFind.parse(#"Hier: {"zie":[{"naam":"halfvolle melk","aantal":2,"dagen":6},{"naam":"Halfvolle Melk"},{"naam":"pindakaas"}]}"#, place: "Koelkast"); check(finds.count == 2 && finds[0].count == 2 && finds[0].days == 6 && finds[1].days == nil, "voorraad van foto")
     check(StockFind.same("Melk", "halfvolle melk") && !StockFind.same("melk", "karnemelk"), "zelfde product")
     let bon = Receipt.parse(#"{"winkel":"Jumbo","datum":"2026-12-31","totaal":"12,50","regels":[{"naam":"brood","aantal":1,"prijs":2.5,"eten":true},{"naam":"vuilniszakken","prijs":3,"eten":false}]}"#, now: cal.date(from: DateComponents(year: 2027, month: 1, day: 2))!, calendar: cal)
@@ -479,7 +487,7 @@ do {
 do {
     let host = ProcessInfo.processInfo.environment["DEMO_HOST"] ?? "127.0.0.1", client = Samen(base: URL(string: "http://\(host):8377")!, key: "app")
     let s = try await client.state()
-    check(s.klusjes.contains { $0.naam == "Planten water geven" } && s.voorraad.count == 3 && s.aftellen.first?.titel == "Weekend weg" && s.reis.route.count > 5, "Samen: stand lezen")
+    check(s.klusjes.contains { $0.naam == "Planten water geven" } && s.voorraad.count == 4 && s.aftellen.first?.titel == "Weekend weg" && s.reis.route.count > 5, "Samen: stand lezen")
     check(s.todo.count == 2 && s.katten?.first?.naam == "Mies" && s.katten?.first?.zorg?.first?.nog != nil && s.dierenarts?.telefoon != nil && s.deur?.telefoons?.first?.isApproved == false && s.adres?.hasPrefix("https") == true && s.picnicbesteld?.items.count == 3 && s.aanzet != nil && s.extra == false, "Samen: lijstje, katten, deur en Picnic")
     try await client.extraPassword("poes slaapt op de wol"); let locked = try await client.state(); try await client.extraPassword(nil); let free = try await client.state(); check(locked.extra == true && free.extra == false, "Samen: extra wachtwoord")
     if let cat = s.katten?.first { try await client.putCatFile(cat.id, photo: false, Data("%PDF-1.4 x".utf8), name: "Polis.pdf"); let back = try await client.catFile(cat.id, photo: false); check(back.count == 10, "Samen: polis bewaren") }

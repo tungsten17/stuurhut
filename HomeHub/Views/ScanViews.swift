@@ -73,7 +73,7 @@ struct StockScanView: View {
             if let saved { Section { Label(saved == 1 ? "1 ding staat in de voorraad." : "\(saved) dingen staan in de voorraad.", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.good); Button("Scan nog een kast", systemImage: "arrow.counterclockwise") { reset() } } }
             else {
                 Section {
-                    Picker("Wat scan je?", selection: $place) { ForEach(["Koelkast", "Vriezer", "Kast", "Berging"], id: \.self) { Text($0) } }
+                    Picker("Wat scan je?", selection: $place) { ForEach(Place.all, id: \.self) { Text($0) } }
                     if hasCamera {
                         Button { camera = true } label: { Label("Maak een foto", systemImage: "camera").fontWeight(.semibold) }
                         Button { films = true } label: { Label("Maak een filmpje", systemImage: "video") }
@@ -166,7 +166,7 @@ private struct FindRow: View {
                 HStack(spacing: 6) {
                     if let known { Text("Staat er al (\(known.aantal))") }
                     Menu(find.days.map { $0 == 1 ? "nog 1 dag goed" : "nog \($0) dagen goed" } ?? "geen datum") { Button("Geen datum") { find.days = nil }; ForEach([1, 2, 3, 5, 7, 10, 14, 21, 30, 60, 90], id: \.self) { d in Button(d == 1 ? "1 dag" : "\(d) dagen") { find.days = d } } }
-                    if showsPlace { Menu(find.place) { ForEach(["Kast", "Koelkast", "Vriezer", "Berging"], id: \.self) { p in Button(p) { find.place = p } } } }
+                    if showsPlace { Menu(find.place) { ForEach(Place.all, id: \.self) { p in Button(p) { find.place = p } } } }
                 }
                 .font(.system(size: 14)).foregroundStyle(Theme.muted)
             }
@@ -196,7 +196,7 @@ struct PicnicStockView: View {
             }
         }
         .pageTitle("Picnic-bestelling").navigationBarTitleDisplayMode(.inline)
-        .onAppear { if finds.isEmpty { finds = cart.items.map { StockFind(name: $0, count: 1, place: "Kast", days: nil) } } }
+        .onAppear { if finds.isEmpty { finds = cart.items.map { StockFind(name: $0, count: 1, place: Place.usual, days: nil) } } }
     }
     private func save() async {
         isBusy = true; defer { isBusy = false }
@@ -226,7 +226,7 @@ struct UseUpView: View {
         List {
             Section("Moet snel op") {
                 if Together.shared.state == nil { HStack { Text("Voorraad ophalen…"); Spacer(); ProgressView() } }
-                else if stock.isEmpty { Text("Je voorraad is nog leeg.").foregroundStyle(Theme.muted); ExtraRow(extra: .stockScan) }
+                else if stock.isEmpty { Text("Je voorraad is nog leeg.").foregroundStyle(Theme.muted); ExtraRow(extra: .barcodes); ExtraRow(extra: .stockScan) }
                 else if soon.isEmpty { Text("Niets binnen een week. Netjes.").foregroundStyle(Theme.muted) }
                 ForEach(soon.prefix(12)) { v in LabeledContent(v.naam, value: v.expiry() ?? "") }
             }
@@ -347,7 +347,7 @@ private struct ReceiptEditor: View {
         .disabled(isBusy)
         .pageTitle("Klopt dit?").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Annuleer") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { if isBusy { ProgressView() } else { Button("Bewaar") { Task { await save() } } } } }
-        .onAppear { if finds.isEmpty, total.isEmpty { total = String(format: "%.2f", receipt.total).replacingOccurrences(of: ".", with: ","); finds = receipt.lines.filter(\.isFood).map { StockFind(name: $0.name, count: $0.count, place: "Kast", days: nil) } } }
+        .onAppear { if finds.isEmpty, total.isEmpty { total = String(format: "%.2f", receipt.total).replacingOccurrences(of: ".", with: ","); finds = receipt.lines.filter(\.isFood).map { StockFind(name: $0.name, count: $0.count, place: Place.usual, days: nil) } } }
     }
     private func save() async {
         isBusy = true; defer { isBusy = false }

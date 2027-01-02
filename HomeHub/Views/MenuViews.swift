@@ -19,6 +19,7 @@ extension AppTab {
         case .samen: return "Samen"
         case .games: return "Games"
         case .drone: return "Drone-weer"
+        case .food: return "Recepten"
         }
     }
     var shortTitle: String { self == .home ? "Thuis" : title }
@@ -38,6 +39,7 @@ extension AppTab {
         case .samen: return "person.2"
         case .games: return "gamecontroller"
         case .drone: return "paperplane"
+        case .food: return "fork.knife"
         }
     }
     var needsHome: Bool { [.dashboard, .cameras, .parcels, .messages].contains(self) }
@@ -47,7 +49,7 @@ extension AppTab {
 struct MenuLayout: Equatable {
     static let key = "menuLayout", limit = 5
     var bar: [AppTab] = [.start, .docker, .documents, .dashboard, .cameras]
-    var side: [AppTab] = [.media, .samen, .games, .home, .parcels, .drone, .shop, .messages, .manage]
+    var side: [AppTab] = [.media, .food, .samen, .games, .home, .parcels, .drone, .shop, .messages, .manage]
     init() {}
     init(_ text: String) {
         let parts = text.split(separator: "|", omittingEmptySubsequences: false).map { $0.split(separator: ",").compactMap { AppTab(rawValue: String($0)) } }
@@ -60,7 +62,7 @@ struct MenuLayout: Equatable {
     var text: String { bar.map(\.rawValue).joined(separator: ",") + "|" + side.map(\.rawValue).joined(separator: ",") }
     /// Volgorde in het zijmenu.
     var all: [AppTab] {
-        self == MenuLayout() ? [.start, .samen, .games, .docker, .media, .documents, .home, .dashboard, .parcels, .cameras, .drone, .shop, .messages, .manage] : bar + side
+        self == MenuLayout() ? [.start, .food, .samen, .games, .docker, .media, .documents, .home, .dashboard, .parcels, .cameras, .drone, .shop, .messages, .manage] : bar + side
     }
 }
 

@@ -15,7 +15,7 @@ extension PicnicDelivery {
 enum Extra: String, Identifiable, CaseIterable {
     case rooms, allOff, shopping, announce, ask, broken, power, door, folders, charts, speed, nightly, status, askPapers, subtitles
     case remote, music, moods, roster, travel, reminders, kitchen, offers, alarms, pick, sets, year
-    case samen, chores, counting, stock, journey, report, week, modes, goodnight, selfRun, habits, box, steam, paper, chill, subscriptions, memory, pets, wake, tycoon, diary, fridge, install, useUp, receipts, stockScan, list
+    case samen, chores, counting, stock, journey, report, week, modes, goodnight, selfRun, habits, box, steam, paper, chill, subscriptions, memory, pets, wake, tycoon, diary, fridge, install, useUp, receipts, stockScan, barcodes, list
     var id: Self { self }
     var title: String {
         switch self {
@@ -71,7 +71,8 @@ enum Extra: String, Identifiable, CaseIterable {
         case .year: return "Je jaar in cijfers"
         case .useUp: return "Koken met wat op moet"
         case .receipts: return "Kassabonnen"
-        case .stockScan: return "Kast scannen met de camera"
+        case .stockScan: return "Kast scannen met een foto"
+        case .barcodes: return "Streepjescodes scannen"
         case .list: return "Ons lijstje"
         }
     }
@@ -130,12 +131,13 @@ enum Extra: String, Identifiable, CaseIterable {
         case .useUp: return "leaf"
         case .receipts: return "doc.text.viewfinder"
         case .stockScan: return "camera.viewfinder"
+        case .barcodes: return "barcode.viewfinder"
         case .list: return "checklist.checked"
         }
     }
     static let home: [Extra] = [.rooms, .moods, .modes, .goodnight, .allOff, .remote, .music, .ask, .announce, .power, .door, .selfRun, .habits, .report, .broken, .box]
     static let day: [Extra] = [.paper, .week, .roster, .wake, .travel, .reminders, .alarms]
-    static let food: [Extra] = [.kitchen, .fridge, .useUp, .stock, .stockScan, .shopping, .receipts, .offers]
+    static let food: [Extra] = [.kitchen, .fridge, .useUp, .stock, .barcodes, .stockScan, .shopping, .receipts, .offers]
     static let together: [Extra] = [.samen, .list, .chores, .counting, .journey]
     static let mine: [Extra] = [.memory, .pets, .chill, .subscriptions, .steam, .tycoon, .diary]
     static var all: [Extra] { day + food + together + mine + home + watch + server }
@@ -212,6 +214,7 @@ struct ExtraScreen: View {
         case .useUp: UseUpView()
         case .receipts: ReceiptsView()
         case .stockScan: StockScanView()
+        case .barcodes: BarcodesView()
         case .list: OurListView()
         }
     }
