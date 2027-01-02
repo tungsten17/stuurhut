@@ -25,7 +25,8 @@ import SwiftUI
 struct BarcodesView: View {
     struct Row: Identifiable, Equatable {
         enum Phase: Equatable { case busy, known, unknown(Bool), failed(String) }
-        let id = UUID(), code: String, place: String
+        let id = UUID()
+        let code: String, place: String
         var count = 1, phase = Phase.busy, name = "", brand = "", item = "", key = ""
         var isFailed: Bool { if case .failed = phase { return true }; return false }
     }
