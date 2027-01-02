@@ -2,7 +2,7 @@
 import crypto from 'node:crypto'
 import { MEDAILLES, GROEPEN } from './medailles.mjs'
 import * as uitdaging from './uitdagingen.mjs'
-export const WAARDE = { yahtzee: 5, zee: 4, schets: 4, dertig: 5, kent: 3, woord: 2, galg: 1, film: 3, muziek: 4, golf: 4, keer: 6, bke: 1, pesten: 3, wieben: 3, moord: 6 }
+export const WAARDE = { yahtzee: 5, zee: 4, schets: 4, dertig: 5, kent: 3, woord: 2, galg: 1, film: 3, muziek: 4, golf: 4, keer: 6, bke: 1, pesten: 3, wieben: 3, moord: 6, code: 5, kamer: 6, bom: 5, vier: 2, mens: 5, rummi: 5, letters: 6, memory: 3, bluf: 4, snel: 4, kaart: 3, hoger: 3 }
 export const PER_BON = 25
 export const BONNEN = ['Ontbijt op bed', 'Een voetmassage van tien minuten', 'Jij kiest vanavond de film, zonder gezucht', 'Een avond niet afwassen', 'Een kop thee of koffie, geserveerd met buiging', 'De ander maakt de kattenbak schoon', 'Jij kiest wat we eten', 'Een uur ongestoord haken of gamen', 'De ander haalt iets lekkers', 'Een rugmassage van tien minuten', 'De ander zet het vuilnis buiten', 'Het beste plekje op de bank, een hele avond', 'Uitslapen zonder wekker en zonder kat', 'De ander laat je één keer gelijk krijgen', 'Zelfgemaakte pannenkoeken', 'De ander doet de boodschappen', 'Een wandeling waarheen jij wilt', 'Een avond zonder telefoons', 'Jij bepaalt de muziek in de auto', 'De ander stofzuigt de woonkamer', 'Een ijsje naar keuze', 'Het laatste koekje, zonder discussie', 'De ander zet een week lang koffie of thee', 'Jij hoeft vandaag niet naar de winkel', 'Een hoofdmassage van tien minuten', 'De ander verschoont het bed', 'Jij bent vandaag de baas over de afstandsbediening', 'Een handgeschreven briefje van de ander', 'De ander legt je was op stapels', 'Een warm bad dat voor je klaarstaat', 'Jij mag een hele avond de dekens', 'De ander warmt je kant van het bed op', 'Vijf oprechte complimenten achter elkaar', 'De ander maakt je lunch voor morgen', 'Een uur geen vragen', 'De ander doet een dansje op een nummer dat jij kiest', 'Jij kiest het volgende uitje', 'Een potje van jouw lievelingsspel, zonder gemopper', 'De ander spreekt je een avond aan met Majesteit', 'De ander ruimt de vaatwasser in en uit', 'Een smoothie of milkshake, geserveerd met rietje', 'De ander leest je een hoofdstuk voor', 'Jij mag voorin en kiest de route', 'De ander maakt een mooie foto van jou met de kat', 'Popcorn bij de film, door de ander gemaakt', 'Een zoen op een moment naar keuze', 'Jij mag een kamer in huis anders neerzetten', 'De ander belt dat ene vervelende telefoontje', 'De ander zingt het refrein van jouw lievelingsnummer', 'Een verrassing van hooguit vijf euro', 'De ander draagt alle tassen', 'De ander staat op als de kat om eten roept']
 /// De grote prijzen, bij elke honderd punten.
@@ -33,8 +33,9 @@ function geef(p, w, n, maand, op, id) {
 }
 export function win(stand, spel, uit, x, { maand, uur, dag, op = Date.now(), id = () => crypto.randomBytes(6).toString('hex') }) {
   const p = kast(stand, op); bekers(p, maand, op)
-  const s = p.per[spel] ||= { m: 0, a: 0, gelijk: 0 }, erbij = { m: 0, a: 0 }; if (!['m', 'a', 'gelijk'].includes(uit)) return null
-  s[uit]++; if (uit === 'gelijk') { erbij.m = erbij.a = 1; p.reeks = { w: null, n: 0 } } else { erbij[uit] = WAARDE[spel] || 1; p.reeks = p.reeks.w === uit ? { w: uit, n: p.reeks.n + 1 } : { w: uit, n: 1 } }
+  const s = p.per[spel] ||= { m: 0, a: 0, gelijk: 0 }, erbij = { m: 0, a: 0 }; if (!['m', 'a', 'gelijk', 'samen', 'verloren'].includes(uit)) return null
+  // Samen tegen het spel: allebei de volle punten, of allebei eentje voor de moeite. De reeks van wie er wint, blijft staan.
+  s[uit] = (s[uit] || 0) + 1; if (uit === 'samen' || uit === 'verloren') { erbij.m = erbij.a = uit === 'samen' ? WAARDE[spel] || 1 : 1; p.samenreeks = uit === 'samen' ? (p.samenreeks || 0) + 1 : 0 } else if (uit === 'gelijk') { erbij.m = erbij.a = 1; p.reeks = { w: null, n: 0 } } else { erbij[uit] = WAARDE[spel] || 1; p.reeks = p.reeks.w === uit ? { w: uit, n: p.reeks.n + 1 } : { w: uit, n: 1 } }
   const bonnen = ['m', 'a'].flatMap(w => erbij[w] ? geef(p, w, erbij[w], maand, op, id) : []), gehaald = []
   if (dag) {
     // Van de laatste twee weken blijft bewaard wat er gespeeld is. Daar worden de uitdagingen uit geteld.
@@ -44,7 +45,7 @@ export function win(stand, spel, uit, x, { maand, uur, dag, op = Date.now(), id 
   }
   p.bonnen = p.bonnen.filter((b, i) => i < 100 || !b.gedaan)
   const medailles = uitreiken(p, { spel, uit, uur, dag, ...x }, op)
-  p.nr++; p.laatst = { nr: p.nr, spel, uit, erbij, medailles, gehaald, bonnen: bonnen.map(b => ({ w: b.w, groot: b.groot })), reeks: p.reeks.n, op }
+  p.nr++; p.laatst = { nr: p.nr, spel, uit, erbij, medailles, gehaald, bonnen: bonnen.map(b => ({ w: b.w, groot: b.groot })), reeks: ['samen', 'verloren'].includes(uit) ? 0 : p.reeks.n, op }
   p.log.unshift({ spel, uit, erbij, dag, op }); p.log = p.log.slice(0, 60); return p.laatst
 }
 /// De winnaar kiest er een uit drie.

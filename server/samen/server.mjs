@@ -19,6 +19,7 @@ import * as katten from './katten.mjs'
 import * as golf from './golf.mjs'
 import * as bke from './bke.mjs'
 import * as keer from './keer.mjs'
+import { SPEL, TEGELS } from './nieuwespellen.mjs'
 import * as pesten from './pesten.mjs'
 import * as wieben from './wieben.mjs'
 import * as prijzen from './prijzen.mjs'
@@ -537,6 +538,22 @@ const golfActie = (b, w) => tweespel('golf', b, w, s => golf.begin(w, stand.golf
 const bkeActie = (b, w) => tweespel('bke', b, w, s => bke.begin(wissel(s, w), b.gemeen === true, s?.nr || 0), s => bke.zet(s, b, w), s => ({ gemeen: s.gemeen }))
 const keerActie = (b, w) => tweespel('keer', b, w, s => keer.begin(w, s?.nr || 0), s => keer.zet(s, b, w), s => ({ score: beide(p => keer.punten(s, p).alles), kleuren: beide(p => Object.values(s.kleur).filter(e => e[p]).length) }))
 const pestenActie = (b, w) => tweespel('pesten', b, w, s => pesten.begin(wissel(s, w), s?.nr || 0), s => pesten.zet(s, b, w), s => ({ pak: s.pak, betrapt: s.betrapt, top: s.top, getrokken: s.getrokken, over: beide(p => s.hand[p].length) }))
+/// De twaalf spellen die allemaal op dezelfde manier werken.
+const spelctx = { tekst: (...a) => tekst(...a), nu: () => nu(), films: () => quizfilmlijst.length ? quizfilmlijst : films.filter(f => f.thuis), recepten: () => memrecepten }
+let memrecepten = []
+/// Posters en recepten voor Memory. Die liggen klaar voordat iemand begint.
+async function laadMemory() {
+  const recepten = async () => { if (!inst.mealie) return; const r = await mealie('/recipes?page=1&perPage=200'); if (r.ok) memrecepten = (await r.json()).items.filter(x => !zonderFoto(x)).map(x => ({ id: x.id, naam: x.name, v: String(x.image) })) }
+  // Duurt het te lang, dan begint het spel met wat er al is.
+  await Promise.race([Promise.allSettled([inst.jellyfin ? laadQuizfilms() : null, recepten()]), new Promise(k => setTimeout(k, 6000))])
+}
+const nieuwActie = id => (b, w) => { const uit = tweespel(id, b, w, s => SPEL[id].begin(s?.begint ? (s.begint === 'm' ? 'a' : 'm') : w, b, (s?.nr || stand.spelnr?.[id] || 0) + 1, spelctx), s => SPEL[id].zet(s, b, w, spelctx), s => SPEL[id].info(s)); if (stand[id]) (stand.spelnr ||= {})[id] = stand[id].nr; return uit }
+/// Spellen met een klok: de bom, de ontsnappingskamer en wie is sneller. Ook als niemand iets doet, loopt de tijd af.
+function klokSpellen() {
+  let om = false; for (const id of ['bom', 'kamer', 'snel']) { const s = stand[id]; if (s && !s.uit && SPEL[id].tik(s, nu())) { om = true; if (s.uit && !s.geteld) { s.geteld = true; telUit(id + 'stand', s.uit); gewonnen(id, s.uit, SPEL[id].info(s)) } } }
+  if (om) { bewaar(); for (const l of luisteraars) l.write('data: nieuw\n\n') }
+}
+if (!TEST) setInterval(klokSpellen, 1000).unref()
 const wiebenActie = (b, w) => tweespel('wieben', b, w, s => wieben.begin(wissel(s, w), stand.wiebenoud ||= [], s?.nr || 0), s => wieben.zet(s, b, w, stand.wiebenoud ||= [], tekst), s => ({ vragen: s.vragen }))
 /// De wijzer van Golflengte loopt live mee bij de ander, zonder dat de hele site ververst.
 function golfWijzer(b, w) { const s = stand.golf; if (!s || b.nr !== s.nr || s.fase !== 'draai') return false; if (golf.zet(s, { ...b, wat: 'draai' }, w, [], tekst) === false) return false; roep('golf', { nr: s.nr, v: s.wijzer }); return true }
@@ -1122,15 +1139,15 @@ const zetKoek = (res, n, v, dagen) => res.appendHeader('Set-Cookie', `${n}=${v};
 // MARK: Overzicht
 
 /// Verandert als de site is bijgewerkt. De tablet laadt zichzelf dan opnieuw.
-const VERSIE = crypto.createHash('sha256').update(['app.js', 'stijl.css'].map(f => fs.readFileSync(path.join(HIER, 'web', f))).join('')).digest('hex').slice(0, 10)
+const VERSIE = crypto.createHash('sha256').update(['app.js', 'stijl.css', 'spellen2.js', 'spellen2.css', 'gedeeld.mjs'].map(f => fs.readFileSync(path.join(HIER, 'web', f))).join('')).digest('hex').slice(0, 10)
 
 function samenSpel(w) {
   quizTijd()
   return { kent: kent.voor(stand.kent, w), kentstand: stand.kentstand, zee: zee.voor(stand.zee, w), zeestand: stand.zeestand, woord: woordduel.voor(stand.woord, w), woordstand: stand.woordstand, quiz: quiz.voor(stand.quiz, w, nu()), filmquizstand: stand.filmquizstand, muziekquizstand: stand.muziekquizstand, muzieklijsten: muzieklijsten().map(({ uri, ...l }) => l), katten: katten.voor(stand.katten || [], dag()), dierenarts: stand.dierenarts || null,
-    golf: golf.voor(stand.golf, w), golfstand: stand.golfstand, bke: bke.voor(stand.bke), bkestand: stand.bkestand, keer: keer.voor(stand.keer), keerbord: keer.vast, keerstand: stand.keerstand, pesten: pesten.voor(stand.pesten, w), pestenstand: stand.pestenstand, wieben: wieben.voor(stand.wieben, w), wiebenstand: stand.wiebenstand, prijzen: (prijzen.bekers(prijzen.kast(stand), maandnu(), nu()), prijzen.voor(stand.prijzen, maandnu(), dag())) }
+    golf: golf.voor(stand.golf, w), golfstand: stand.golfstand, bke: bke.voor(stand.bke), bkestand: stand.bkestand, keer: keer.voor(stand.keer), keerbord: keer.vast, keerstand: stand.keerstand, pesten: pesten.voor(stand.pesten, w), pestenstand: stand.pestenstand, wieben: wieben.voor(stand.wieben, w), wiebenstand: stand.wiebenstand, ...Object.fromEntries(Object.entries(SPEL).flatMap(([id, x]) => [[id, stand[id] ? x.voor(stand[id], w, nu()) : null], [id + 'stand', stand[id + 'stand'] || null]])), prijzen: (prijzen.bekers(prijzen.kast(stand), maandnu(), nu()), prijzen.voor(stand.prijzen, maandnu(), dag())) }
 }
 /// Alle spellen, in de volgorde van de tegels. HomeHub toont deze lijst ook, dus een nieuw spel verschijnt daar vanzelf.
-const SPELLEN = [['prijzen', '🏆', 'Prijzenkast', 'Punten, medailles en bonnen'], ['golf', '📡', 'Golflengte', 'Zit je op één lijn?'], ['keer', '🖍️', 'Kruis en kleur', 'Gooi, kies en kruis aan'], ['pesten', '🃏', 'Pesten', 'Zeven kleeft, acht wacht'], ['wieben', '🤔', 'Wie ben ik?', 'De ander weet het wel'], ['bke', '⭕', 'Boter, kaas en eieren', 'Ook met een gemene variant'], ['muziek', '🎵', 'Muziekquiz', 'Spotify op de JBL Bar'], ['film', '🎬', 'Filmquiz', 'Over jullie eigen films'], ['kent', '💞', 'Wie kent wie', 'Raad wat de ander kiest'], ['zee', '🚢', 'Zeeslag', 'Zink de vloot'], ['woord', '🔤', 'Woordduel', 'Vijf letters, zes keer'], ['yahtzee', '🎲', 'Yahtzee', 'Drie keer gooien'], ['schets', '✏️', 'Teken en raad', 'Kunst, of zoiets'], ['dertig', '⏱️', '30 seconden', 'Ook met visite'], ['galg', '🐈', 'Galgje', 'Met een kat'], ['moord', '🔎', 'Moordspel', 'Met z’n allen'], ['rad', '🎡', 'Rad van fortuin', 'Laat het lot kiezen']].map(([id, emoji, naam, detail]) => ({ id, emoji, naam, detail }))
+const SPELLEN = [['prijzen', '🏆', 'Prijzenkast', 'Punten, medailles en bonnen'], ...TEGELS, ['golf', '📡', 'Golflengte', 'Zit je op één lijn?'], ['keer', '🖍️', 'Kruis en kleur', 'Gooi, kies en kruis aan'], ['pesten', '🃏', 'Pesten', 'Zeven kleeft, acht wacht'], ['wieben', '🤔', 'Wie ben ik?', 'De ander weet het wel'], ['bke', '⭕', 'Boter, kaas en eieren', 'Ook met een gemene variant'], ['muziek', '🎵', 'Muziekquiz', 'Spotify op de JBL Bar'], ['film', '🎬', 'Filmquiz', 'Over jullie eigen films'], ['kent', '💞', 'Wie kent wie', 'Raad wat de ander kiest'], ['zee', '🚢', 'Zeeslag', 'Zink de vloot'], ['woord', '🔤', 'Woordduel', 'Vijf letters, zes keer'], ['yahtzee', '🎲', 'Yahtzee', 'Drie keer gooien'], ['schets', '✏️', 'Teken en raad', 'Kunst, of zoiets'], ['dertig', '⏱️', '30 seconden', 'Ook met visite'], ['galg', '🐈', 'Galgje', 'Met een kat'], ['moord', '🔎', 'Moordspel', 'Met z’n allen'], ['rad', '🎡', 'Rad van fortuin', 'Laat het lot kiezen']].map(([id, emoji, naam, detail]) => ({ id, emoji, naam, detail }))
 /// De spellen waar deze persoon nu iets moet doen. HomeHub zet er een stipje bij.
 function aanzet(w) {
   const y = stand.yahtzee, s = schetsVoor(w), g = galgVoor(w), t = stand.dertig, k = kent.voor(stand.kent, w), z = stand.zee, o = woordduel.voor(stand.woord, w), q = quiz.voor(stand.quiz, w, nu())
@@ -1139,6 +1156,7 @@ function aanzet(w) {
     yahtzee: y && !y.uit && y.beurt === w, schets: s && (s.fase === 'woord' ? s.tekenaar === w : s.fase === 'bezig'), dertig: t && (t.fase === 'tel' && t.duo ? t.uitlegger !== w : ['klaar', 'bezig', 'tel'].includes(t.fase) && t.uitlegger === w), galg: g && !g.uit && g.van && g.van !== w,
     kent: k && (k.fase === 'uitslag' || (k.fase === 'kies' && k.mijn === null)), zee: z && !z.uit && (z.beurt === w || (z.fase === 'zetten' && !z.klaar[w])), woord: o && (o.uit ? !o.verder : !o.klaar), film: quizt('film'), muziek: quizt('muziek'),
     golf: stand.golf && (stand.golf.fase === 'hint' ? stand.golf.gever === w : stand.golf.fase === 'draai' ? stand.golf.gever !== w : stand.golf.fase === 'uitslag'), bke: stand.bke?.beurt === w, keer: stand.keer && !stand.keer.uit && keer.aan(stand.keer) === w, pesten: stand.pesten?.beurt === w, wieben: stand.wieben && (stand.wieben.fase === 'gok' ? stand.wieben.beurt !== w : stand.wieben.beurt === w),
+    ...Object.fromEntries(Object.entries(SPEL).map(([id, x]) => [id, stand[id] && !stand[id].uit && x.beurt(stand[id], w)])),
   }).filter(([, v]) => v).map(([n]) => n)
 }
 function alles(w) {
@@ -1204,7 +1222,7 @@ const acties = {
   radoptie: (b, w) => w === 'tablet' ? false : radOptie(b), radterug: b => { const r = stand.raden.find(r => r.id === b.id); if (!r) return false; r.zonder = [] },
   kent: (b, w) => kentActie(b, w), zee: (b, w) => zeeActie(b, w), woordduel: (b, w) => woordActie(b, w), quiz: (b, w) => quizActie(b, w),
   muzieklijst: (b, w) => w === 'tablet' ? false : muzieklijst(b), muzieklijstweg: b => { stand.muzieklijsten = (stand.muzieklijsten || []).filter(l => l.id !== b.id) },
-  golf: (b, w) => golfActie(b, w), bke: (b, w) => bkeActie(b, w), keer: (b, w) => keerActie(b, w), pesten: (b, w) => pestenActie(b, w), wieben: (b, w) => wiebenActie(b, w), bon: (b, w) => bonActie(b, w),
+  golf: (b, w) => golfActie(b, w), bke: (b, w) => bkeActie(b, w), keer: (b, w) => keerActie(b, w), pesten: (b, w) => pestenActie(b, w), wieben: (b, w) => wiebenActie(b, w), ...Object.fromEntries(Object.keys(SPEL).map(id => [id, nieuwActie(id)])), bon: (b, w) => bonActie(b, w),
   kat: (b, w) => katActie(b, w), dierenarts: (b, w) => arts(b, w),
   rad: b => { const r = { id: tekst(b.id, 40) || id(), naam: tekst(b.naam, 60), opties: (Array.isArray(b.opties) ? b.opties : []).map(o => tekst(o, 60)).filter(Boolean).slice(0, 24) }; if (!r.naam || r.opties.length < 2) return false; const i = stand.raden.findIndex(x => x.id === r.id); if (i < 0) stand.raden.push(r); else stand.raden[i] = { ...stand.raden[i], ...r, extra: [], zonder: [] } },
   radweg: b => { stand.raden = stand.raden.filter(r => r.id !== b.id) },
@@ -1251,7 +1269,7 @@ const acties = {
   pin: (b, w) => { if (w !== 'm' || !/^\d{8,12}$/.test(b.pin || '')) return 'De pincode moet minstens 8 cijfers hebben, want de site is straks ook van buiten te bereiken.'; inst.pin = tekenaar('pin:' + b.pin); inst.pinversie = (inst.pinversie || 1) + 1; fs.writeFileSync(path.join(MAP, 'instellingen.json'), JSON.stringify(inst, null, 1), { mode: 0o600 }) },
 }
 
-const soorten = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' }
+const soorten = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' }
 const stuur = (res, code, body, type = 'application/json') => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); res.end(type === 'application/json' ? JSON.stringify(body) : body) }
 async function lees(req) { let n = 0; const d = []; for await (const c of req) { n += c.length; if (n > 200000) throw new Error('te groot'); d.push(c) } const t = Buffer.concat(d).toString(); return t ? JSON.parse(t) : {} }
 
@@ -1355,7 +1373,7 @@ const afhandelen = buiten => async (req, res) => {
       if (p === '/api/verras') return stuur(res, 200, verras(dag(), await laadWeer(), stand))
       if (p === '/api/poster') {
         // Bij de filmquiz vraagt de site om 'de poster van deze vraag', zodat de naam niet te zien is.
-        const q = u.searchParams.has('quiz') && stand.quiz?.vraag?.beeld, f = q ? [...quizfilmlijst.map(x => ({ ...x, thuis: true })), ...films].find(f => f.id === q) : [...films, ...stand.matches.map(m => m.film)].find(f => f.id === u.searchParams.get('id'))
+        const q = u.searchParams.has('quiz') && stand.quiz?.vraag?.beeld, f = q ? [...quizfilmlijst.map(x => ({ ...x, thuis: true })), ...films].find(f => f.id === q) : [...films, ...stand.matches.map(m => m.film), ...quizfilmlijst.map(x => ({ ...x, thuis: true }))].find(f => f.id === u.searchParams.get('id'))
         if (!f) return stuur(res, 404, {})
         const r = f.thuis ? await jelly(`/Items/${f.id.slice(1)}/Images/Primary?maxWidth=600&quality=85`) : await fetch(`https://image.tmdb.org/t/p/w500${f.poster}`, { signal: AbortSignal.timeout(12000) })
         if (!r.ok) return stuur(res, 404, {})
@@ -1364,6 +1382,7 @@ const afhandelen = buiten => async (req, res) => {
       if (p === '/api/doe' && req.method === 'POST') {
         const b = await lees(req), a = Object.hasOwn(acties, b.actie) ? acties[b.actie] : null
         if (!a) return stuur(res, 404, { fout: 'Onbekend.' })
+        if (['memory', 'hoger'].includes(b.actie) && b.wat === 'nieuw') await laadMemory()
         const uit = a(b, w)
         if (typeof uit === 'string') return stuur(res, 400, { fout: uit })
         if (uit === false) return stuur(res, 400, { fout: 'Dat lukt zo niet. Kijk na of alles is ingevuld.' })
