@@ -528,10 +528,12 @@ function gewonnen(spel, uit, x = {}) {
 function tweespel(soort, b, w, begin, zet, x) {
   if (!['m', 'a'].includes(w)) return false
   const s = stand[soort]
+  // Wie net nog aan het tikken was, mag de uitslag niet per ongeluk wegtikken.
+  if ((!TEST || globalThis.uitslagwacht) && s?.einde && nu() - s.einde < 4000 && ['nieuw', 'stop'].includes(b.wat)) return 'Kijk eerst even naar de uitslag.'
   if (b.wat === 'nieuw') { if (s && !s.uit && b.toch !== true) return 'Er loopt nog een spel.'; stand[soort] = begin(s); return }
   if (!s) return false
   if (b.wat === 'stop') { stand[soort] = null; return }
-  const uit = zet(s); if (s.uit && !s.geteld) { s.geteld = true; telUit(soort + 'stand', s.uit); gewonnen(soort, s.uit, x(s)) } return uit
+  const uit = zet(s); if (s.uit && !s.geteld) { s.geteld = true; s.einde = nu(); telUit(soort + 'stand', s.uit); gewonnen(soort, s.uit, x(s)) } return uit
 }
 const beide = f => ({ m: f('m'), a: f('a') }), wissel = (s, w) => s?.begint ? (s.begint === 'm' ? 'a' : 'm') : w
 const golfActie = (b, w) => tweespel('golf', b, w, s => golf.begin(w, stand.golfoud ||= [], s?.nr || 0), s => golf.zet(s, b, w, stand.golfoud ||= [], tekst), s => ({ roos: s.roos, score: s.punten }))
@@ -550,7 +552,7 @@ async function laadMemory() {
 const nieuwActie = id => (b, w) => { const uit = tweespel(id, b, w, s => SPEL[id].begin(s?.begint ? (s.begint === 'm' ? 'a' : 'm') : w, b, (s?.nr || stand.spelnr?.[id] || 0) + 1, spelctx), s => SPEL[id].zet(s, b, w, spelctx), s => SPEL[id].info(s)); if (stand[id]) (stand.spelnr ||= {})[id] = stand[id].nr; return uit }
 /// Spellen met een klok: de bom, de ontsnappingskamer en wie is sneller. Ook als niemand iets doet, loopt de tijd af.
 function klokSpellen() {
-  let om = false; for (const id of ['bom', 'kamer', 'snel']) { const s = stand[id]; if (s && !s.uit && SPEL[id].tik(s, nu())) { om = true; if (s.uit && !s.geteld) { s.geteld = true; telUit(id + 'stand', s.uit); gewonnen(id, s.uit, SPEL[id].info(s)) } } }
+  let om = false; for (const id of ['bom', 'kamer', 'snel']) { const s = stand[id]; if (s && !s.uit && SPEL[id].tik(s, nu())) { om = true; if (s.uit && !s.geteld) { s.geteld = true; s.einde = nu(); telUit(id + 'stand', s.uit); gewonnen(id, s.uit, SPEL[id].info(s)) } } }
   if (om) { bewaar(); for (const l of luisteraars) l.write('data: nieuw\n\n') }
 }
 if (!TEST) setInterval(klokSpellen, 1000).unref()
