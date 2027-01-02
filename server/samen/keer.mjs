@@ -38,7 +38,7 @@ export function zet(s, b, w, gooi = n => crypto.randomInt(n)) {
   if (b.wat !== 'kruis') return false
   const ik = Number(b.kleur), ig = Number(b.getal); if (![0, 1, 2].includes(ik) || ![3, 4, 5].includes(ig) || !open(s)(ik) || !open(s)(ig)) return 'Die dobbelsteen is al gebruikt.'
   const vakken = (Array.isArray(b.vakken) ? b.vakken : []).slice(0, 6).map(Number), jk = s.dob[ik] === 5, jg = s.dob[ig] === 5, kost = (jk ? 1 : 0) + (jg ? 1 : 0)
-  if (kost > JOKERS - s.jokers[w]) return 'Je hebt geen vraagtekens meer over.'
+  if (kost > JOKERS - s.jokers[w]) return 'Je jokers zijn op.'
   if (!vakken.length || vakken.length > 5) return 'Kies eerst je vakjes.'
   const kleur = jk ? bord[vakken[0]] : s.dob[ik], aantal = jg ? vakken.length : s.dob[ig] + 1
   if (!mag(s.kruis[w], vakken, kleur, aantal)) return `Kies ${jg ? '1 tot 5' : `precies ${aantal}`} ${aantal === 1 ? 'vakje' : 'vakjes'} van één kleur die aan elkaar vast zitten, vanaf de middelste rij of naast een kruisje.`
