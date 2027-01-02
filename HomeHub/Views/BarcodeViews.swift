@@ -49,7 +49,7 @@ struct BarcodesView: View {
     var body: some View {
         List {
             Section {
-                places.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                places.listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 10, trailing: 8)).listRowBackground(Color.clear)
                 if !CodeScanner.isSupported { HStack { TextField("Streepjescode", text: $typed).keyboardType(.numberPad); Button("Zoek op") { scan(typed); typed = "" }.buttonStyle(.borderless).disabled(!ScanSeries.isReal(typed)) } }
             } header: { Text("Waar ligt het?") } footer: { Text(CodeScanner.isSupported ? "Een eigen plek haal je weg door hem ingedrukt te houden." : "Dit toestel kan niet scannen met de camera. Typ de cijfers onder de streepjes.") }
             Section {
