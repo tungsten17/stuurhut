@@ -740,10 +740,33 @@ async function fotoErbij(x) {
   } catch { /* volgende foto */ }
   return false
 }
+// Voor-, hoofd- of nagerecht. Het staat in Mealie zelf, dus de site en HomeHub zien hetzelfde.
+export const SOORTEN = ['Voorgerecht', 'Hoofdgerecht', 'Nagerecht', 'Overig']
+/// Raadt de soort uit de naam, uit het stuk voor "met" of "in". Kip in citroensaus is geen saus.
+export function raadSoort(naam) {
+  const n = String(naam || '').toLowerCase(), kop = n.split(/ (?:met|in|van|op|uit) /)[0]
+  if (/hartige|maaltijd|plaattaart|pannenkoek/.test(kop)) return 'Hoofdgerecht'
+  if (/(saus|dressing|dip|marinade|kruiden|kruidenmix|pesto|chutney|mayonaise|mayo|jam|bouillon|siroop|smoothie|limonade|cocktail|boter|brood|deeg|relish|guacamole|hummus|tzatziki)$/.test(kop) && !/garnalencocktail/.test(kop)) return 'Overig'
+  if (/toetje|dessert|nagerecht|taart|cake|\bijs\b|ijsje|roomijs|mousse|pudding|tiramisu|brownie|koekje|koek\b|muffin|panna ?cotta|crumble|trifle|parfait|\bvla\b|pavlova|wafel|chocola|sorbet|cr[eè]me br|donut|cr[eê]pe|strudel|clafoutis/.test(kop)) return 'Nagerecht'
+  if (/soep|crostini|bruschetta|carpaccio|won ?ton|loempia|hapje|borrel|tapas|amuse|voorgerecht|tartaartje|garnalencocktail|bitterbal|gyoza|dim ?sum|vitello/.test(kop)) return 'Voorgerecht'
+  return 'Hoofdgerecht'
+}
+const soortVan = x => (x.recipeCategory || []).map(c => c.name).find(n => SOORTEN.includes(n)) || null
+let soortrij = Promise.resolve()
+function zetSoort(slug, soort) {
+  const werk = soortrij.then(async () => {
+    const l = await mealie('/organizers/categories?page=1&perPage=200'); if (!l.ok) return false
+    let c = (await l.json()).items.find(x => x.name === soort); if (!c) { const n = await mealie('/organizers/categories', { method: 'POST', body: JSON.stringify({ name: soort }) }); if (!n.ok) return false; c = await n.json() }
+    const o = await mealie('/recipes/' + encodeURIComponent(slug)); if (!o.ok) return false
+    const rest = ((await o.json()).recipeCategory || []).filter(x => !SOORTEN.includes(x.name)), r = await mealie('/recipes/' + encodeURIComponent(slug), { method: 'PATCH', body: JSON.stringify({ recipeCategory: [...rest, { id: c.id, name: c.name, slug: c.slug, groupId: c.groupId }] }) })
+    return r.ok
+  })
+  soortrij = werk.catch(() => false); return werk
+}
 /// Kijkt elke minuut of er ergens een nieuw recept bij kwam, ook als HomeHub het toevoegde.
 async function vertaalNieuw() {
   if (!inst.mealie?.sleutel) return
-  try { const r = await mealie('/recipes?page=1&perPage=200&orderBy=created_at&orderDirection=desc'); if (!r.ok) return; const alle_ = (await r.json()).items; for (const x of alle_) if (stand.vertaald?.[x.id] !== 'ja' && !(stand.vertaald?.[x.id] >= 3)) await vertaal(x.slug); for (const x of alle_.filter(zonderFoto).slice(0, 30)) await fotoErbij(x) } catch (e) { console.log('Vertalen:', e.message) }
+  try { const r = await mealie('/recipes?page=1&perPage=200&orderBy=created_at&orderDirection=desc'); if (!r.ok) return; const alle_ = (await r.json()).items; for (const x of alle_) if (stand.vertaald?.[x.id] !== 'ja' && !(stand.vertaald?.[x.id] >= 3)) await vertaal(x.slug); for (const x of alle_.filter(x => !soortVan(x)).slice(0, 60)) await zetSoort(x.slug, raadSoort(x.name)); for (const x of alle_.filter(zonderFoto).slice(0, 30)) await fotoErbij(x) } catch (e) { console.log('Vertalen:', e.message) }
 }
 async function recepten(req, res, p, u, w, buiten) {
   if (p === '/api/koppel' && req.method === 'POST') {
@@ -757,14 +780,15 @@ async function recepten(req, res, p, u, w, buiten) {
   if (!inst.mealie?.sleutel) return stuur(res, 200, { gekoppeld: false, zelf: w === 'm' && !buiten, recepten: [] })
   try {
     const lijst = async () => { const r = await mealie('/recipes?page=1&perPage=200&orderBy=created_at&orderDirection=desc'); if (!r.ok) throw Error(r.status === 401 ? 'De sleutel van Mealie werkt niet meer.' : 'Mealie doet het even niet.'); return (await r.json()).items }
-    if (p === '/api/recepten') return stuur(res, 200, { gekoppeld: true, recepten: (await lijst()).map(x => ({ id: x.id, naam: x.name, slug: x.slug, tijd: x.totalTime || '', personen: x.recipeServings || 0, foto: String(x.image || '') })) })
+    if (p === '/api/recepten') return stuur(res, 200, { gekoppeld: true, soorten: SOORTEN, recepten: (await lijst()).map(x => ({ soort: soortVan(x) || raadSoort(x.name), id: x.id, naam: x.name, slug: x.slug, tijd: x.totalTime || '', personen: x.recipeServings || 0, foto: String(x.image || '') })) })
     if (p === '/api/recept/foto') {
       const i = u.searchParams.get('id') || ''; if (!/^[0-9a-f-]{36}$/.test(i)) return stuur(res, 404, {})
       const r = await mealie(`/media/recipes/${i}/images/min-original.webp`); if (!r.ok) return stuur(res, 404, {})
       res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=86400' }); return res.end(Buffer.from(await r.arrayBuffer()))
     }
-    const vol = async slug => { const r = await mealie('/recipes/' + encodeURIComponent(slug)); if (!r.ok) return null; const x = await r.json(); return { id: x.id, slug: x.slug, naam: x.name, tijd: x.totalTime || '', personen: x.recipeServings || 0, foto: String(x.image || ''), link: link(x.orgURL), nodig: (x.recipeIngredient || []).map(g => { const t = regelVan(g); return t && { tekst: t, product: g.food?.name || zoekwoord(t) } }).filter(Boolean), stappen: (x.recipeInstructions || []).map(s => s.text).filter(Boolean) } }
+    const vol = async slug => { const r = await mealie('/recipes/' + encodeURIComponent(slug)); if (!r.ok) return null; const x = await r.json(); return { soort: soortVan(x) || raadSoort(x.name), id: x.id, slug: x.slug, naam: x.name, tijd: x.totalTime || '', personen: x.recipeServings || 0, foto: String(x.image || ''), link: link(x.orgURL), nodig: (x.recipeIngredient || []).map(g => { const t = regelVan(g); return t && { tekst: t, product: g.food?.name || zoekwoord(t) } }).filter(Boolean), stappen: (x.recipeInstructions || []).map(s => s.text).filter(Boolean) } }
     if (p === '/api/recept' && req.method !== 'POST') { const slug = u.searchParams.get('naam') || '', x = GOED(slug) && await vol(slug); return x ? stuur(res, 200, x) : stuur(res, 404, { fout: 'Dit recept is er niet meer.' }) }
+    if (p === '/api/recept/soort' && req.method === 'POST') { const b = await lees(req); if (!GOED(b.slug) || !SOORTEN.includes(b.soort)) return stuur(res, 400, { fout: 'Die soort ken ik niet.' }); return await zetSoort(b.slug, b.soort) ? stuur(res, 200, { ok: true }) : stuur(res, 400, { fout: 'Mealie wil dit niet bewaren.' }) }
     // Bewerken: wat niet veranderd is, blijft precies zoals Mealie het had.
     if (p === '/api/recept/bewaar' && req.method === 'POST') {
       const b = await lees(req), naam_ = tekst(b.naam, 150), regels = (v, max) => (Array.isArray(v) ? v : []).slice(0, 100).map(t => tekst(t, max)).filter(Boolean)
@@ -1305,7 +1329,7 @@ const afhandelen = buiten => async (req, res) => {
       if (p === '/api/kat/foto' || p === '/api/kat/polis') return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : await katPad(req, res, p, u, w)
       if (p === '/api/koelkast' && req.method === 'POST') return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : await koelkast(req, res, w)
       if ((p === '/api/label/voorbeeld' || p === '/api/label/print') && req.method === 'POST') return await label(req, res, p, u, w)
-      if (['/api/recepten', '/api/recept', '/api/recept/foto', '/api/recept/nieuwefoto', '/api/recept/bewaar', '/api/koppel'].includes(p)) return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : await recepten(req, res, p, u, w, buiten)
+      if (['/api/recepten', '/api/recept', '/api/recept/foto', '/api/recept/nieuwefoto', '/api/recept/bewaar', '/api/recept/soort', '/api/koppel'].includes(p)) return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : await recepten(req, res, p, u, w, buiten)
       if (p === '/api/alles') { if (u.searchParams.has('vers') || !huis) vraagHuis(); await laadFilms(); if (stand.quiz?.soort !== 'muziek' && !quizfilmlijst.length && inst.jellyfin) laadQuizfilms(); return stuur(res, 200, alles(w)) }
       if (p === '/api/live') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write('retry: 4000\n\n'); luisteraars.add(res); const slag = setInterval(() => res.write(': \n\n'), 25000); req.on('close', () => { luisteraars.delete(res); clearInterval(slag) }); return }
       if (p === '/api/scan' && req.method === 'POST') { if (w === 'tablet') return stuur(res, 404, { fout: 'Onbekend.' }); if (!mag('scan' + w, 600, 36e5)) return stuur(res, 429, { fout: 'Dat waren er heel veel. Wacht even.' }); const r = await scan(await lees(req)); return r ? stuur(res, 200, r) : stuur(res, 400, { fout: 'Dit is geen streepjescode van een product.' }) }

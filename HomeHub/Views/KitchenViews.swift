@@ -91,6 +91,7 @@ struct FoodTab: View {
     var body: some View { NavigationStack { KitchenView(title: "Recepten").toolbar { ToolbarItem(placement: .topBarLeading) { PlainMenuButton() } }.rootPage(.food) } }
 }
 struct KitchenView: View {
+    @AppStorage(GroupHeader.key) private var closed = ""
     var title = "Eten"
     @Environment(ServerStore.self) private var store
     @Environment(ServicesStore.self) private var services
@@ -147,7 +148,16 @@ struct KitchenView: View {
         let shown = recipes.filter { search.isEmpty || Match.hit(search, [$0.name, $0.description ?? ""]) }
         Section { TextField("Zoek een recept", text: $search) }
         if search.isEmpty { Section { ExtraRow(extra: .stock); ExtraRow(extra: .barcodes); ExtraRow(extra: .fridge); ExtraRow(extra: .useUp); NavigationLink { ShareHelpView() } label: { RowLabel("Delen vanuit andere apps", systemImage: "square.and.arrow.up") } } }
-        Section { ForEach(shown) { r in NavigationLink { RecipeView(slug: r.slug, title: r.name) } label: { row(r) } }; if isBusy { HStack { Text("Recept ophalen…"); Spacer(); ProgressView() } } } footer: { if hasLoaded && recipes.isEmpty { Text("Nog geen recepten. Tik op het plusje en plak het adres van een recept, bijvoorbeeld van Allerhande of Leuke Recepten.") } }
+        ForEach(Mealie.Course.allCases) { course in
+            let items = shown.filter { $0.course == course }, key = "recept." + course.rawValue
+            if !items.isEmpty {
+                Section {
+                    GroupHeader(id: key, title: course.rawValue, icon: course.icon, color: course.color, count: items.count)
+                    if GroupHeader.isOpen(key, closed) || !search.isEmpty { ForEach(items) { r in NavigationLink { RecipeView(slug: r.slug, title: r.name) } label: { row(r) } } }
+                }
+            }
+        }
+        Section { if isBusy { HStack { Text("Recept ophalen…"); Spacer(); ProgressView() } } } footer: { if hasLoaded && recipes.isEmpty { Text("Nog geen recepten. Tik op het plusje en plak het adres van een recept, bijvoorbeeld van Allerhande of Leuke Recepten.") } }
     }
     private func row(_ r: Mealie.Recipe) -> some View {
         HStack(spacing: 13) {
@@ -243,6 +253,10 @@ struct RecipeView: View {
     private var base: Int { max(Int(recipe?.recipeServings ?? 0), 0) }
     /// Zonder bekend aantal rekent de app met één keer het recept.
     private var factor: Double { guard let people else { return 1 }; return base > 0 ? Double(people) / Double(base) : Double(people) }
+    private func put(_ course: Mealie.Course, _ r: Mealie.Full) async {
+        guard let client = services.samen(store) else { store.alert = AppAlert(title: "Recept", message: "De server is nu niet bereikbaar."); return }
+        do { try await client.course(r.slug, course); await load() } catch { store.show(r.name, error) }
+    }
     private func scaled(_ r: Mealie.Full) -> RecipeDraft { var d = RecipeDraft(r); d.ingredients = d.ingredients.map { Portion.scale($0, factor) }; if let people, base > 0 { d.servings = "\(people)" }; return d }
     var body: some View {
         ScrollView {
@@ -258,6 +272,13 @@ struct RecipeView: View {
                         Text([r.totalTime, r.recipeServings.flatMap { $0 > 0 ? "\(Int($0)) personen" : nil }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Theme.muted)
                         if let text = r.description, !text.isEmpty { Text(text) }
                     }
+                    Menu {
+                        ForEach(Mealie.Course.allCases) { c in Button(c.rawValue, systemImage: c.icon) { Task { await put(c, r) } } }
+                    } label: {
+                        let c = r.course ?? .other
+                        HStack(spacing: 8) { Image(systemName: c.icon); Text(c.rawValue).fontWeight(.semibold); Image(systemName: "chevron.up.chevron.down").font(.footnote) }.foregroundStyle(.white).padding(.horizontal, 15).frame(minHeight: 44).background(c.color, in: Capsule())
+                    }
+                    .accessibilityLabel("Soort gerecht")
                     if !(r.recipeInstructions ?? []).isEmpty { Button { cooks = true } label: { Label("Begin met koken", systemImage: "frying.pan") }.buttonStyle(PillButton()) }
                     let list = (r.recipeIngredient ?? []).filter { !$0.text.isEmpty }
                     if !list.isEmpty {

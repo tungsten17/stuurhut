@@ -85,6 +85,7 @@ struct Samen: Sendable {
     }
     /// Een spel zoals de server het aanbiedt. Nieuwe spellen verschijnen zo zonder nieuwe versie van de app.
     struct Play: Decodable, Equatable, Hashable, Identifiable, Sendable { let id, naam: String; let emoji, detail: String? }
+    struct Prizes: Decodable, Equatable, Sendable { let punten: [String: Double]? }
     struct Pin: Decodable, Equatable, Sendable { let ingesteld: Bool }
     struct Outcome: Decodable, Equatable, Sendable { let goed: [String] }
     struct State: Decodable, Equatable, Sendable {
@@ -113,6 +114,7 @@ struct Samen: Sendable {
         var spellen: [Play]?
         var adres: String?
         var picnicbesteld: Cart?
+        var prijzen: Prizes?
         var onbekend: [Unknown]?
         var eigenplekken: [String]?
         var todo: [Task] { (taken ?? []).filter { !$0.isDone } }
@@ -152,6 +154,7 @@ struct Samen: Sendable {
     func product(_ code: String) async throws -> Product { try HTTP.decode(name, try await call("/api/product", query: [("code", code)])) }
     /// De sleutel zorgt dat een tweede poging niet dubbel telt.
     func scan(_ code: String, place: String, key: String) async throws -> Hit { try HTTP.decode(name, try await call("/api/scan", body: ["code": .string(code), "plek": .string(place), "zet": .string(key)])) }
+    func course(_ slug: String, _ course: Mealie.Course) async throws { _ = try await call("/api/recept/soort", body: ["slug": .string(slug), "soort": .string(course.rawValue)]) }
     /// Een link die twee minuten werkt en de webapp opent als jou.
     func page(_ place: String? = nil, game: String? = nil) async throws -> URL {
         struct Reply: Decodable { let pad: String }

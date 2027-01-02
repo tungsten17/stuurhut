@@ -21,6 +21,20 @@ final class DeelTest: XCTestCase {
         hub.buttons["Nieuwe plek"].tap(); let nieuw = hub.alerts.textFields.firstMatch; XCTAssert(nieuw.waitForExistence(timeout: 20)); nieuw.typeText("Vriezer"); hub.alerts.buttons["Maak"].tap(); wacht("Vriezer"); sleep(6); foto()
         hub.terminate(); hub.launchEnvironment["HOMEHUB_SCREEN"] = "recepten"; hub.launch(); wacht("Voorraadkast"); sleep(8); print("SCHERM titel", hub.navigationBars.allElementsBoundByIndex.map(\.identifier)); foto(); sleep(6)
     }
+    /// Gekleurde koppen bij voorraad en recepten, en de prijzenkast breed bovenaan.
+    func testKop() {
+        let hub = XCUIApplication(bundleIdentifier: "nl.homehub.app")
+        func open(_ scherm: String, _ tekst: String) {
+            hub.terminate(); hub.launchEnvironment = ["HOMEHUB_SCREEN": scherm, "HOMEHUB_DEMO": "http://127.0.0.1:18080", "HOMEHUB_HA": "http://127.0.0.1:8124", "HOMEHUB_HA_TOKEN": "x"]; hub.launch()
+            let e = hub.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", tekst)).firstMatch
+            XCTAssert(e.waitForExistence(timeout: 90), "geen \(tekst): \(hub.debugDescription.prefix(3000))"); print("SCHERM", scherm, tekst); sleep(9)
+        }
+        open("x-stock", "Keukenkast, "); hub.swipeUp(); sleep(7)
+        let kop = hub.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Keukenkast, '")).firstMatch; XCTAssert(hub.staticTexts["Pindakaas"].exists); kop.tap(); sleep(2); XCTAssertFalse(hub.staticTexts["Pindakaas"].exists); kop.tap(); sleep(7)
+        open("recepten", "Hoofdgerecht, 1"); hub.swipeUp(); sleep(7)
+        hub.staticTexts["Pasta pesto met kip"].tap(); sleep(9); print("SCHERM soort", hub.buttons["Soort gerecht"].exists)
+        open("games", "Prijzenkast"); sleep(7)
+    }
     /// Een pdf met drie recepten: bewaren, overslaan, bewaren.
     func testBoek() {
         let hub = XCUIApplication(bundleIdentifier: "nl.homehub.app"); hub.terminate()

@@ -132,7 +132,7 @@
 				INFOPLIST_FILE = Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.1;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
-				MARKETING_VERSION = 5.6;
+				MARKETING_VERSION = 5.7;
 				OTHER_LDFLAGS = "$(HH_LDFLAGS)";
 				PRODUCT_BUNDLE_IDENTIFIER = nl.homehub.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -152,7 +152,7 @@
 				INFOPLIST_FILE = Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.1;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
-				MARKETING_VERSION = 5.6;
+				MARKETING_VERSION = 5.7;
 				OTHER_LDFLAGS = "$(HH_LDFLAGS)";
 				PRODUCT_BUNDLE_IDENTIFIER = nl.homehub.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -170,7 +170,7 @@
 				INFOPLIST_FILE = "Deel-Info.plist";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.1;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
-				MARKETING_VERSION = 5.6;
+				MARKETING_VERSION = 5.7;
 				PRODUCT_BUNDLE_IDENTIFIER = nl.homehub.app.deel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -188,7 +188,7 @@
 				INFOPLIST_FILE = "Deel-Info.plist";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.1;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
-				MARKETING_VERSION = 5.6;
+				MARKETING_VERSION = 5.7;
 				PRODUCT_BUNDLE_IDENTIFIER = nl.homehub.app.deel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

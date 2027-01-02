@@ -300,7 +300,7 @@ serve(6767, (q, path, query, body, json, r) => {
 });
 http.createServer((q, r) => { let t = ''; q.on('data', c => t += c); q.on('end', () => { log(`NTFY ${q.url} ${t}`); r.end('{}'); }); }).listen(8090);
 
-const gerecht = (id, slug, name, totalTime, recipeServings) => ({ id, slug, name, image: null, totalTime, recipeServings, description: '' });
+const gerecht = (id, slug, name, totalTime, recipeServings) => ({ id, slug, name, image: null, totalTime, recipeServings, description: '', recipeCategory: [{ name: { curry: 'Voorgerecht', boerenkool: 'Nagerecht' }[slug] || 'Hoofdgerecht' }] });
 const recepten = [gerecht('r1', 'pasta-pesto', 'Pasta pesto met kip', '25 minuten', 2), gerecht('r2', 'boerenkool', 'Boerenkoolstamppot', '40 minuten', 4), gerecht('r3', 'curry', 'Rode curry met garnalen', '30 minuten', 2)];
 serve(9925, (q, path, query, body, json) => {
   if (q.headers.authorization !== 'Bearer geheim') return json({ detail: 'nee' }, 401);

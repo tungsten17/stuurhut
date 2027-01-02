@@ -196,6 +196,7 @@ struct CountdownView: View {
 // MARK: Voorraadkast
 
 struct StockView: View {
+    @AppStorage(GroupHeader.key) private var closed = ""
     @Environment(ServicesStore.self) private var services
     @Environment(ServerStore.self) private var store
     @Environment(HomeStatus.self) private var status
@@ -218,15 +219,20 @@ struct StockView: View {
                     }
                 }
             }
-            if !soon.isEmpty { Section("Moet op") { ForEach(soon) { row($0) }; NavigationLink { UseUpView() } label: { Label("Bedenk er een gerecht mee", systemImage: "wand.and.stars") } } }
-            ForEach(Dictionary(grouping: shown.filter { i in !soon.contains { $0.id == i.id } }) { Place.clean($0.plek) }.sorted { (Place.all.firstIndex(of: $0.key) ?? 9) < (Place.all.firstIndex(of: $1.key) ?? 9) }, id: \.key) { place, items in Section(place) { ForEach(items) { row($0) } } }
+            if !soon.isEmpty { Section("Moet op") { ForEach(soon) { row($0, showsPlace: true) }; NavigationLink { UseUpView() } label: { Label("Bedenk er een gerecht mee", systemImage: "wand.and.stars") } } }
+            ForEach(Dictionary(grouping: shown) { Place.clean($0.plek) }.sorted { (Place.all.firstIndex(of: $0.key) ?? 99, $0.key) < (Place.all.firstIndex(of: $1.key) ?? 99, $1.key) }, id: \.key) { place, items in
+                Section {
+                    GroupHeader(id: "voorraad." + place, title: place, icon: Place.icon(place), color: Place.color(place), count: items.reduce(0) { $0 + $1.aantal })
+                    if GroupHeader.isOpen("voorraad." + place, closed) || !search.isEmpty { ForEach(items) { row($0) } }
+                }
+            }
         }
         .searchable(text: $search, prompt: "Heb ik nog…")
         .sheet(item: $draft) { d in NavigationStack { StockEditor(draft: d) }.lockable() }
     }
-    private func row(_ v: Samen.Stock) -> some View {
+    private func row(_ v: Samen.Stock, showsPlace: Bool = false) -> some View {
         HStack(spacing: 13) {
-            VStack(alignment: .leading, spacing: 2) { Text(v.naam).lineLimit(2); if let t = v.expiry() { Text(t).font(.system(size: 14)).foregroundStyle((v.days() ?? 9) <= 1 ? Theme.warm : Theme.muted) } }
+            VStack(alignment: .leading, spacing: 2) { Text(v.naam).lineLimit(2); if let t = v.expiry() { Text(t).font(.system(size: 14)).foregroundStyle((v.days() ?? 9) <= 1 ? Theme.warm : Theme.muted) }; if showsPlace { Label(Place.clean(v.plek), systemImage: Place.icon(Place.clean(v.plek))).font(.system(size: 14)).foregroundStyle(Theme.muted) } }
             Spacer(minLength: 4)
             if v.aantal > 1 { Text("\(v.aantal)×").monospacedDigit().foregroundStyle(Theme.muted) }
             Button { use(v, false) } label: { Text("Op").fontWeight(.semibold) }.buttonStyle(.bordered).buttonBorderShape(.capsule).accessibilityLabel("Eén \(v.naam) op")
@@ -411,14 +417,31 @@ struct GamesView: View {
     @State private var path: [Samen.Play] = []
     private var games: [Samen.Play] { let own = Together.shared.state?.spellen ?? []; return own.isEmpty ? Game.allCases.map { Samen.Play(id: $0.rawValue, naam: $0.title, emoji: $0.emoji, detail: $0.detail) } : own }
     private var turns: [String] { Together.shared.state?.aanzet ?? [] }
+    private func prizeTile(_ g: Samen.Play) -> some View {
+        let s = Together.shared.state, points = s?.prijzen?.punten
+        return HStack(spacing: 15) {
+            Text(g.emoji ?? "🏆").font(.system(size: 42)).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(g.naam).font(.title3.weight(.bold))
+                Text(points.map { "\(s?.who("m") ?? "Jij") \(Int($0["m"] ?? 0)) - \(Int($0["a"] ?? 0)) \(s?.who("a") ?? "De ander")" } ?? g.detail ?? "").font(.system(size: 15, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.body.weight(.bold))
+        }
+        .foregroundStyle(Color(uiColor: Theme.hex("1C2340"))).padding(.horizontal, 18).padding(.vertical, 16).frame(maxWidth: .infinity)
+        .background(Color(uiColor: Theme.hex("FFC861")), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
     var body: some View {
         NavigationStack(path: $path) {
             MainPage(tab: .games, title: "Games", subtitle: turns.isEmpty ? "Waar hebben jullie zin in?" : turns.count == 1 ? "Je bent aan zet bij 1 spel" : "Je bent aan zet bij \(turns.count) spellen") {
                 HeaderButton("Ververs", "arrow.clockwise") { Task { await Together.shared.load(services, store) } }
             } content: {
                 if let error = Together.shared.error, Together.shared.state == nil { ContentUnavailableView("Laden lukt niet", systemImage: "wifi.exclamationmark", description: Text(error)) }
+                // De prijzenkast is geen spel, dus die staat breed bovenaan.
+                if let prizes = games.first(where: { $0.id == Game.prijzen.rawValue }) { Button { path = [prizes] } label: { prizeTile(prizes) }.buttonStyle(PressStyle()).accessibilityElement(children: .combine) }
+                let rest = games.filter { $0.id != Game.prijzen.rawValue }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                    ForEach(games.filter { turns.contains($0.id) } + games.filter { !turns.contains($0.id) }) { g in
+                    ForEach(rest.filter { turns.contains($0.id) } + rest.filter { !turns.contains($0.id) }) { g in
                         let isOn = turns.contains(g.id)
                         Button { path = [g] } label: {
                             VStack(alignment: .leading, spacing: 5) {

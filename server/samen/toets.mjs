@@ -180,6 +180,7 @@ assert.equal((await doe('/api/link', null, anne)).status, 404)
 // Voorraad en reisdagboek
 await doe('/api/doe', { actie: 'voorraadbij', naam: 'Melk', code: '8712345678906', houdbaar: '2027-01-11' }, app); await doe('/api/doe', { actie: 'voorraadbij', naam: 'Melk', houdbaar: '2027-01-11', aantal: 2 }, app)
 assert.equal(toets.stand().voorraad.length, 1); assert.equal(toets.stand().voorraad[0].aantal, 3); assert.equal((await (await doe('/api/product?code=8712345678906', null, app)).json()).naam, 'Melk')
+for (const [n, w_] of [["Won ton's", 'Voorgerecht'], ["Won ton's met zoetzure saus", 'Voorgerecht'], ['Kip in citroensaus', 'Hoofdgerecht'], ['Zoetzure saus', 'Overig'], ['Zelfgemaakte tartaarsaus', 'Overig'], ['Schwarzwalder toetjes met chocoladecake', 'Nagerecht'], ['Limburgs zuurvlees met ontbijtkoek', 'Hoofdgerecht'], ['Crostini met gekarameliseerde ui, gegrilde perzik, feta en munt', 'Voorgerecht'], ['Maaltijdsalade kip, mango en geitenkaas', 'Hoofdgerecht'], ['Tomatensoep', 'Voorgerecht'], ['Hartige taart met prei', 'Hoofdgerecht'], ['Rijstepap', 'Hoofdgerecht'], ['Broodje hete kip en zoetzure komkommer', 'Hoofdgerecht']]) assert.equal(s.raadSoort(n), w_, n)
 // Achter elkaar scannen
 {
   const sc = async (code, x = {}, wie = anne) => { const r = await doe('/api/scan', { code, ...x }, wie); return [r.status, await r.json()] }

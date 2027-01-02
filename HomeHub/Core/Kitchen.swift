@@ -12,9 +12,17 @@ struct Mealie: Sendable {
         let image, totalTime, description: String?
         var orgURL: String? = nil
         let recipeServings: Double?
+        var recipeCategory: [Named]? = nil
+        var course: Course { Course.find(recipeCategory) ?? .other }
         var detail: String { [totalTime, recipeServings.flatMap { $0 > 0 ? "\(Int($0)) personen" : nil }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") }
     }
-    struct Named: Decodable, Equatable, Sendable { let name: String? }
+    struct Named: Decodable, Equatable, Hashable, Sendable { let name: String? }
+    /// Het soort gerecht. De server kiest hem bij een nieuw recept, en jij kunt hem veranderen.
+    enum Course: String, CaseIterable, Identifiable, Sendable {
+        case starter = "Voorgerecht", main = "Hoofdgerecht", dessert = "Nagerecht", other = "Overig"
+        var id: Self { self }
+        static func find(_ list: [Named]?) -> Course? { (list ?? []).lazy.compactMap { $0.name.flatMap(Course.init(rawValue:)) }.first }
+    }
     struct Ingredient: Decodable, Equatable, Sendable {
         let display, note, originalText, title: String?
         let quantity: Double?
@@ -31,6 +39,8 @@ struct Mealie: Sendable {
         let recipeIngredient: [Ingredient]?
         let recipeInstructions: [Step]?
         var image: JSONValue? = nil
+        var recipeCategory: [Named]? = nil
+        var course: Course? { Course.find(recipeCategory) }
         /// Mealie zet "no image" neer als het ophalen van de foto mislukte.
         var hasPicture: Bool { Mealie.isPicture(image?.label) }
     }
