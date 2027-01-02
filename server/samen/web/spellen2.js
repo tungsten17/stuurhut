@@ -16,6 +16,8 @@ export default function maak(q) {
   const af = (id, l, ...extra) => [winst(d()[id].uit), prijsregel(id), ...extra, h('h3.plek', {}, 'Nog een keer?'), keuze(id, l), ['code', 'bom', 'kamer'].includes(id) ? samentel(d()[id + 'stand']) : telling(d()[id + 'stand'])]
   const zeg = (...t) => h('p.zegt', { 'aria-live': 'polite' }, ...t)
 
+  const mmss = ms => { const t = Math.max(Math.ceil(ms / 1000), 0); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` }
+
   // Vier op een rij
   const VIER = [['Gewoon', { gemeen: false }], ['Gemeen', { gemeen: true }, 'Met één bom elk']]; let bomaan = false
   function vier() {
@@ -98,22 +100,57 @@ export default function maak(q) {
   }
 
   // Woordleggen
-  const LETTERS = [['Pak je letters', {}]]; let lk = { sl: '' }
+  const LETTERS = [['Zonder klok', { klok: 0 }, 'Ook voor tussendoor'], ['5 minuten', { klok: 300 }, 'Per beurt'], ['2 minuten', { klok: 120 }, 'Per beurt'], ['1 minuut', { klok: 60 }, 'Per beurt, voor durfals']]; let lk = { sl: '' }
   const BT = { '2l': '2×L', '3l': '3×L', '2w': '2×W', '3w': '3×W' }, ltegel = (l, eig = {}, blanco) => h(eig.onclick ? 'button' : 'span', { ...eig, class: `lt ${eig.class || ''}` }, h('b', {}, l === '?' ? '?' : l.toUpperCase()), h('small', {}, l === '?' || blanco ? '' : WAARD[l]))
   function letters() {
-    const s = d().letters, o = ander_(); if (!s) return start('letters', 'Maak woorden met je zeven letters en bouw verder op wat er ligt. Het eerste woord gaat over het midden.', 'Gekleurde vakjes tellen dubbel of driedubbel. Al je zeven letters in één keer is 30 punten extra. Alleen woorden uit de woordenlijst, dus geen namen.', LETTERS)
-    const mijn = s.beurt === ik(), sl = `${s.nr}-${s.beurtnr}-${s.hand.join('')}`, net = nieuw('letters', `${s.nr}-${s.beurtnr}`), l = s.laatst; if (net && l && l.w !== ik()) l.wat === 'leg' ? l.vakken.forEach((_, i) => setTimeout(klap, i * 110)) : toon(300, .08, 'triangle', .1)
-    if (lk.sl !== sl) lk = { sl, leg: [], kies: null, orde: s.hand.map((_, i) => i), ruil: null }
+    const s = d().letters, o = ander_(); if (!s) return start('letters', 'Maak woorden met je zeven letters en bouw verder op wat er ligt. Het eerste woord gaat over het midden.', 'Gekleurde vakjes tellen dubbel of driedubbel. Al je zeven letters in één keer is 30 punten extra. Alleen woorden uit de woordenlijst, dus geen namen. Is de tijd op, dan gaat je beurt naar de ander.', LETTERS)
+    const mijn = s.beurt === ik(), sl = `${s.nr}-${s.hand.join('')}`, net = nieuw('letters', `${s.nr}-${s.beurtnr}`), l = s.laatst; if (net && l && l.w !== ik()) l.wat === 'leg' ? l.vakken.forEach((_, i) => setTimeout(klap, i * 110)) : toon(300, .08, 'triangle', .1)
+    if (lk.sl !== sl) lk = { sl, bnr: s.beurtnr, leg: [], kies: null, orde: s.hand.map((_, i) => i), ruil: null }
+    // Je mag alvast leggen terwijl de ander denkt. Ligt daar ineens iets, dan komen je letters terug.
+    if (lk.bnr !== s.beurtnr) { lk.bnr = s.beurtnr; lk.ruil = null; if (lk.leg.some(x => s.bord[x.i])) { lk.leg = []; lk.kies = null; setTimeout(() => meld('Die plek is nu bezet. Je letters zijn weer terug.'), 50) } }
     const gelegd = new Map(lk.leg.map(x => [x.i, x])), op = new Set(lk.leg.map(x => x.h)), r = lk.leg.length ? woordzet(s.bord, lk.leg) : null, goed = r && typeof r !== 'string'
-    const leg = (i, hnd) => { const t = s.hand[hnd], neer = (c, b) => { lk.leg.push({ i, l: c, b, h: hnd }); lk.kies = null; klap(); teken() }; if (t !== '?') return neer(t, false); blad(h('h2', {}, 'Welke letter wordt het?'), h('div.letterkeus', {}, Object.keys(WAARD).filter(c => !'qxy'.includes(c) || c === 'y').sort().map(c => h('button.lt', { onclick: () => { dicht(); neer(c, true) } }, h('b', {}, c.toUpperCase()))))) }
-    const vak = i => { if (gelegd.has(i)) { lk.leg = lk.leg.filter(x => x.i !== i); return teken() } if (!mijn || s.bord[i] || lk.ruil) return; if (lk.kies === null) return meld('Kies eerst een letter.'); leg(i, lk.kies) }
-    const zin = !l ? `${naam(s.beurt)} begint.` : l.wat === 'pas' ? `${naam(l.w)} past.` : l.wat === 'ruil' ? `${naam(l.w)} ruilde ${l.n} ${l.n === 1 ? 'letter' : 'letters'}.` : `${naam(l.w)}: ${l.woorden.map(x => x.w.toUpperCase()).join(', ')} voor ${l.punten}.${l.alles ? ' Alle zeven!' : ''}`
-    return schil('letters', s.uit && winst(s.uit), score({ ...s.punten, beurt: s.beurt }), zeg(zin, ` Zak: ${s.zak}.`), h('div.lbord', { role: 'group', 'aria-label': 'Het bord' }, s.bord.map((v, i) => { const n = gelegd.get(i), t = v || n, b = BONUS[i]; return h('button', { class: [b && `b${b}`, v && 'ligt', n && 'nieuw', l?.vakken?.includes(i) && 'net', i === 60 && !t && 'mid'].filter(Boolean).join(' '), 'aria-label': `${'ABCDEFGHIJK'[i % 11]}${Math.floor(i / 11) + 1}${t ? ` ${t.l}` : b ? ` ${BT[b]}` : ''}`, onclick: () => vak(i) }, t ? [h('b', {}, t.l.toUpperCase()), h('small', {}, t.b ? '' : WAARD[t.l])] : i === 60 ? '★' : BT[b] || '') })),
-      s.uit ? [af('letters', LETTERS).slice(1)] : [h('div.lhand', {}, lk.orde.map(i => op.has(i) ? h('span.lt.leeg') : ltegel(s.hand[i], { class: lk.kies === i || lk.ruil?.includes(i) ? 'kies' : '', 'aria-pressed': String(lk.kies === i || !!lk.ruil?.includes(i)), onclick: () => { if (lk.ruil) lk.ruil = lk.ruil.includes(i) ? lk.ruil.filter(x => x !== i) : [...lk.ruil, i]; else lk.kies = lk.kies === i ? null : i; toon(560, .04, 'triangle', .08); teken() } }))),
-        mijn && h('p.stil', { style: { textAlign: 'center', minHeight: '1.5em' }, 'aria-live': 'polite' }, lk.ruil ? 'Tik de letters aan die weg mogen.' : !r ? '' : goed ? `${r.woorden.map(x => x.w.toUpperCase()).join(' + ')}: ${r.punten} punten` : r),
+    const leg = (i, hnd) => { const t = s.hand[hnd], neer = (c, b) => { lk.leg = lk.leg.filter(x => x.h !== hnd && x.i !== i); lk.leg.push({ i, l: c, b, h: hnd }); lk.kies = null; klap(); teken() }; if (t !== '?') return neer(t, false); blad(h('h2', {}, 'Welke letter wordt het?'), h('div.letterkeus', {}, Object.keys(WAARD).filter(c => !'qxy'.includes(c) || c === 'y').sort().map(c => h('button.lt', { onclick: () => { dicht(); neer(c, true) } }, h('b', {}, c.toUpperCase()))))) }
+    const vak = i => { if (gelegd.has(i)) { lk.leg = lk.leg.filter(x => x.i !== i); return teken() } if (s.uit || s.bord[i] || lk.ruil) return; if (lk.kies === null) return meld('Kies eerst een letter.'); leg(i, lk.kies) }
+    /// Slepen: van je plankje naar het bord, over het bord, en weer terug. Tikken werkt ook nog.
+    const sleep = (e, hnd, van) => {
+      if (lk.ruil || s.uit || e.button > 0) return
+      const el = e.currentTarget, x0 = e.clientX, y0 = e.clientY, id = e.pointerId, op_ = e.pointerType === 'mouse' ? 0 : 34; let geest = null, doel = null
+      const bij = (x, y) => { const p = document.elementFromPoint(x, y - op_)?.closest?.('[data-vak]'), q = document.elementFromPoint(x, y)?.closest?.('[data-hand], .lhand'); return p ? { vak: +p.dataset.vak, el: p } : q ? { hand: q.dataset.hand === undefined ? null : +q.dataset.hand, el: q } : null }
+      const beweeg = f => {
+        if (f.pointerId !== id) return
+        if (!geest) { if (Math.hypot(f.clientX - x0, f.clientY - y0) < 7) return; q.sleept(true); const t = lk.leg.find(x => x.h === hnd); geest = ltegel(t?.b ? t.l : s.hand[hnd], { class: 'geest', 'aria-hidden': 'true' }, t?.b); document.body.append(geest); el.classList.add('weg_') }
+        f.preventDefault(); geest.style.transform = `translate(${f.clientX}px, ${f.clientY - op_}px) translate(-50%, -50%)`
+        const b = bij(f.clientX, f.clientY); if (b?.el !== doel) { doel?.classList.remove('hier'); doel = b?.el || null; if (b && (b.vak === undefined || (!s.bord[b.vak] && (!gelegd.has(b.vak) || b.vak === van)))) doel.classList.add('hier') }
+      }
+      const los = f => {
+        if (f.pointerId !== id) return
+        removeEventListener('pointermove', beweeg); removeEventListener('pointerup', los); removeEventListener('pointercancel', los); if (!geest) return
+        geest.remove(); doel?.classList.remove('hier'); el.classList.remove('weg_'); const b = f.type === 'pointerup' ? bij(f.clientX, f.clientY) : null
+        addEventListener('click', g => { g.stopPropagation(); g.preventDefault() }, { capture: true, once: true }); setTimeout(() => document.body.click(), 0)
+        q.sleept(false); lk.kies = null
+        if (b?.vak !== undefined) { if (b.vak !== van && !s.bord[b.vak] && !lk.leg.some(x => x.i === b.vak)) { const t = lk.leg.find(x => x.h === hnd); if (t) { t.i = b.vak; klap() } else leg(b.vak, hnd) } }
+        else if (b || van !== undefined) { lk.leg = lk.leg.filter(x => x.h !== hnd); if (b && b.hand !== null && b.hand !== hnd) { const o_ = lk.orde.filter(x => x !== hnd); o_.splice(lk.orde.indexOf(b.hand), 0, hnd); lk.orde = o_ } }
+        teken()
+      }
+      addEventListener('pointermove', beweeg, { passive: false }); addEventListener('pointerup', los); addEventListener('pointercancel', los)
+    }
+    const klok = s.klok && !s.uit ? h('b.beurtklok', { role: 'timer', class: `beurtklok${mijn ? ' jij' : ''}` }, '') : null, tot = s.over === null ? null : (lk.tot?.k === `${s.nr}-${s.beurtnr}` ? lk.tot.t : (lk.tot = { k: `${s.nr}-${s.beurtnr}`, t: Date.now() + s.over }).t)
+    const zin = !l ? `${naam(s.beurt)} begint.` : l.wat === 'pas' ? `${naam(l.w)} past.` : l.wat === 'tijd' ? `De tijd van ${naam(l.w)} was op.` : l.wat === 'ruil' ? `${naam(l.w)} ruilde ${l.n} ${l.n === 1 ? 'letter' : 'letters'}.` : `${naam(l.w)}: ${l.woorden.map(x => x.w.toUpperCase()).join(', ')} voor ${l.punten}.${l.alles ? ' Alle zeven!' : ''}`
+    const uit = schil('letters', s.uit && winst(s.uit), h('div.scoreklok', {}, score({ ...s.punten, beurt: s.beurt }), klok), zeg(zin, ` Zak: ${s.zak}.`), h('div.lbord', { role: 'group', 'aria-label': 'Het bord' }, s.bord.map((v, i) => { const n = gelegd.get(i), t = v || n, b = BONUS[i]; return h('button', { class: [b && `b${b}`, v && 'ligt', n && 'nieuw', l?.vakken?.includes(i) && 'net', i === 60 && !t && 'mid'].filter(Boolean).join(' '), 'aria-label': `${'ABCDEFGHIJK'[i % 11]}${Math.floor(i / 11) + 1}${t ? ` ${t.l}` : b ? ` ${BT[b]}` : ''}`, 'data-vak': i, onclick: () => vak(i), onpointerdown: n ? e => sleep(e, n.h, i) : null }, t ? [h('b', {}, t.l.toUpperCase()), h('small', {}, t.b ? '' : WAARD[t.l])] : i === 60 ? '★' : BT[b] || '') })),
+      s.uit ? [af('letters', LETTERS).slice(1)] : [h('div.lhand', {}, lk.orde.map(i => op.has(i) ? h('span.lt.leeg', { 'data-hand': i }) : ltegel(s.hand[i], { 'data-hand': i, onpointerdown: e => sleep(e, i), class: lk.kies === i || lk.ruil?.includes(i) ? 'kies' : '', 'aria-pressed': String(lk.kies === i || !!lk.ruil?.includes(i)), onclick: () => { if (lk.ruil) lk.ruil = lk.ruil.includes(i) ? lk.ruil.filter(x => x !== i) : [...lk.ruil, i]; else lk.kies = lk.kies === i ? null : i; toon(560, .04, 'triangle', .08); teken() } }))),
+        h('p.stil', { style: { textAlign: 'center', minHeight: '1.5em' }, 'aria-live': 'polite' }, lk.ruil ? 'Tik de letters aan die weg mogen.' : !r ? mijn ? '' : 'Leg alvast iets klaar.' : goed ? `${r.woorden.map(x => x.w.toUpperCase()).join(' + ')}: ${r.punten} punten${mijn ? '' : '. Nog even wachten.'}` : r),
         lk.ruil ? h('div.knoppen', {}, h('button.knop', { disabled: !lk.ruil.length || null, onclick: () => zet('letters', 'ruil', { beurtnr: s.beurtnr, letters: lk.ruil.map(i => s.hand[i]) }) }, `Ruil er ${lk.ruil.length}`), h('button.knop.licht', { onclick: () => { lk.ruil = null; teken() } }, 'Toch niet'))
-          : h('div.knoppen', {}, mijn && lk.leg.length ? [h('button.knop', { disabled: !goed || null, onclick: () => zet('letters', 'leg', { beurtnr: s.beurtnr, leg: lk.leg.map(({ i, l, b }) => ({ i, l, b })) }) }, 'Leg neer'), h('button.knop.licht', { onclick: () => { lk.leg = []; lk.kies = null; teken() } }, 'Terug')] : [h('button.knop.licht', { onclick: () => { lk.orde = lk.orde.map(i => [Math.random(), i]).sort((a, b) => a[0] - b[0]).map(x => x[1]); teken() } }, 'Schudden'), mijn && h('button.knop.licht', { disabled: !s.zak || null, onclick: () => { lk.ruil = []; lk.kies = null; teken() } }, 'Ruilen'), mijn && h('button.knop.licht', { onclick: () => confirm('Deze beurt overslaan?') && zet('letters', 'pas', { beurtnr: s.beurtnr }) }, 'Pas')])],
+          : h('div.knoppen', {}, lk.leg.length ? [mijn && h('button.knop', { disabled: !goed || null, onclick: () => zet('letters', 'leg', { beurtnr: s.beurtnr, leg: lk.leg.map(({ i, l, b }) => ({ i, l, b })) }) }, 'Leg neer'), h('button.knop.licht', { onclick: () => { lk.leg = []; lk.kies = null; teken() } }, 'Terug')] : [h('button.knop.licht', { onclick: () => { lk.orde = lk.orde.map(i => [Math.random(), i]).sort((a, b) => a[0] - b[0]).map(x => x[1]); teken() } }, 'Schudden'), mijn && h('button.knop.licht', { disabled: !s.zak || null, onclick: () => { lk.ruil = []; lk.kies = null; teken() } }, 'Ruilen'), mijn && h('button.knop.licht', { onclick: () => confirm('Deze beurt overslaan?') && zet('letters', 'pas', { beurtnr: s.beurtnr }) }, 'Pas')])],
       s.log.length ? h('details.dossier', {}, h('summary', {}, 'Gelegde woorden'), s.log.map(x => h('div.rij', {}, h('div.tekst', {}, h('b', {}, x.t.toUpperCase()), h('span.stil', {}, naam(x.w))), h('b', {}, `+${x.p}`)))) : null)
+    if (!klok) return uit
+    let vorig = ''
+    return loop(uit, () => {
+      if (tot === null) { klok.textContent = mmss(s.klok * 1000); return }
+      const over = tot - Date.now(), t = mmss(over); if (t === vorig) return; vorig = t; klok.textContent = t; klok.classList.toggle('haast', over < 15e3)
+      if (mijn && over > 0 && over < 11e3) toon(900, .03, 'square', .05)
+      // Ligt er een goed woord als de tijd op is, dan telt het.
+      if (mijn && over <= 0 && goed && lk.zelf !== s.beurtnr) { lk.zelf = s.beurtnr; zet('letters', 'leg', { beurtnr: s.beurtnr, leg: lk.leg.map(({ i, l, b }) => ({ i, l, b })) }) }
+    })
   }
 
   // Codewoorden
@@ -132,7 +169,7 @@ export default function maak(q) {
   }
 
   // Bom onschadelijk
-  const BOM = [['Makkelijk', { niveau: 'makkelijk' }, 'Drie modules, 5 minuten'], ['Gewoon', { niveau: 'gewoon' }, 'Vier modules, 4½ minuut'], ['Moeilijk', { niveau: 'moeilijk' }, 'Vijf modules, 4 minuten']], BK = { rood: '#d8332a', blauw: '#2f6fed', geel: '#f2b705', groen: '#2c8a57', wit: '#f5f5f5', zwart: '#23262f' }, BN = { draden: 'Draden', symbolen: 'Tekens', knop: 'De knop', woord: 'Het schermpje', licht: 'De lampen' }, mmss = ms => { const t = Math.max(Math.ceil(ms / 1000), 0); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` }
+  const BOM = [['Makkelijk', { niveau: 'makkelijk' }, 'Drie modules, 5 minuten'], ['Gewoon', { niveau: 'gewoon' }, 'Vier modules, 4½ minuut'], ['Moeilijk', { niveau: 'moeilijk' }, 'Vijf modules, 4 minuten']], BK = { rood: '#d8332a', blauw: '#2f6fed', geel: '#f2b705', groen: '#2c8a57', wit: '#f5f5f5', zwart: '#23262f' }, BN = { draden: 'Draden', symbolen: 'Tekens', knop: 'De knop', woord: 'Het schermpje', licht: 'De lampen' }
   let bk = { sl: '', in: {} }, bomtot = { sl: '', op: 0 }, bomtik = null
   function bom() {
     const s = d().bom, o = ander_(); if (!s) return start('bom', 'De een ziet een bom met knoppen en draden, maar weet niet wat te doen. De ander heeft het handboek, maar ziet de bom niet. Praat snel en duidelijk. Bij drie fouten of als de tijd op is, gaat hij af.', 'Ga tegenover elkaar zitten, of bel. Niet spieken. Het handboek is elk spel anders, en de volgende keer wisselen jullie.', BOM, true)
