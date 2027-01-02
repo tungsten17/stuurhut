@@ -232,7 +232,7 @@ struct StockView: View {
     }
     private func row(_ v: Samen.Stock, showsPlace: Bool = false) -> some View {
         HStack(spacing: 13) {
-            VStack(alignment: .leading, spacing: 2) { Text(v.naam).lineLimit(2); if let t = v.expiry() { Text(t).font(.system(size: 14)).foregroundStyle((v.days() ?? 9) <= 1 ? Theme.warm : Theme.muted) }; if showsPlace { Label(Place.clean(v.plek), systemImage: Place.icon(Place.clean(v.plek))).font(.system(size: 14)).foregroundStyle(Theme.muted) } }
+            VStack(alignment: .leading, spacing: 2) { Text(v.naam).lineLimit(2); if let t = v.expiry() { Text(t).font(.system(size: 14)).foregroundStyle((v.days() ?? 9) <= 1 ? Theme.warm : Theme.muted) }; if showsPlace { HStack(spacing: 5) { Image(systemName: Place.icon(Place.clean(v.plek))); Text(Place.clean(v.plek)) }.font(.system(size: 14)).foregroundStyle(Theme.muted) } }
             Spacer(minLength: 4)
             if v.aantal > 1 { Text("\(v.aantal)×").monospacedDigit().foregroundStyle(Theme.muted) }
             Button { use(v, false) } label: { Text("Op").fontWeight(.semibold) }.buttonStyle(.bordered).buttonBorderShape(.capsule).accessibilityLabel("Eén \(v.naam) op")

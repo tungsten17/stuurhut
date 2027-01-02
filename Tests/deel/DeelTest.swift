@@ -29,9 +29,9 @@ final class DeelTest: XCTestCase {
             let e = hub.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", tekst)).firstMatch
             XCTAssert(e.waitForExistence(timeout: 90), "geen \(tekst): \(hub.debugDescription.prefix(3000))"); print("SCHERM", scherm, tekst); sleep(9)
         }
-        open("x-stock", "Keukenkast, "); hub.swipeUp(); sleep(7)
+        open("x-stock", "Koelkast, "); hub.swipeUp(); hub.swipeUp(); sleep(7)
         let kop = hub.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Keukenkast, '")).firstMatch; XCTAssert(hub.staticTexts["Pindakaas"].exists); kop.tap(); sleep(2); XCTAssertFalse(hub.staticTexts["Pindakaas"].exists); kop.tap(); sleep(7)
-        open("recepten", "Hoofdgerecht, 1"); hub.swipeUp(); sleep(7)
+        open("recepten", "Voorgerecht, 1"); hub.swipeUp(); sleep(7)
         hub.staticTexts["Pasta pesto met kip"].tap(); sleep(9); print("SCHERM soort", hub.buttons["Soort gerecht"].exists)
         open("games", "Prijzenkast"); sleep(7)
     }
