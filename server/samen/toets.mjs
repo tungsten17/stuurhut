@@ -192,6 +192,11 @@ assert.equal(toets.stand().voorraad.length, 1); assert.equal(toets.stand().voorr
   await doe('/api/doe', { actie: 'voorraadbij', naam: 'Stift', code: '4006381333931', plek: r.plek, aantal: 1, onbekend: r.id }, anne); assert.equal(toets.stand().onbekend.length, 0); assert.deepEqual(toets.stand().voorraad.filter(v => v.naam === 'Stift').map(v => v.plek).sort(), ['Koelkast', 'Woonkamerkastjes'])
   ;[, r] = await sc('4006381333931', { plek: 'Keukenkast' }); assert.ok(r.bekend); assert.equal(r.naam, 'Stift')
   globalThis.fetch = async (u, o) => { if (String(u).includes('facts.org')) throw new Error('weg'); return gewoon(u, o) }; [, r] = await sc('5449000000996', {}); assert.ok(r.stuk); globalThis.fetch = gewoon; await doe('/api/doe', { actie: 'onbekendweg', id: r.id }, anne)
+  // Buitenlandse naam gaat vanzelf naar het Nederlands.
+  globalThis.fetch = async (u, o) => String(u).includes('facts.org') ? new Response(JSON.stringify({ product: { product_name: 'Rajčatový kečup', lang: 'cs', brands: 'Heinz', quantity: '1 kg' } })) : gewoon(u, o)
+  ;[, r] = await sc('5449000000996', { plek: 'Koelkast' }); assert.equal(r.naam, 'Rajčatový kečup 1 kg'); await new Promise(k => setTimeout(k, 60)); globalThis.fetch = gewoon
+  { const v = globalThis.verstuurd.findLast(v => v.soort === 'vertaal'); assert.deepEqual(v.teksten, ['Rajčatový kečup 1 kg']); s.bericht(`vertaald ${v.nummer} 1 1 b${Buffer.from('["Tomatenketchup 1 kg"]').toString('base64')}`); await new Promise(k => setTimeout(k, 30)) }
+  assert.ok(toets.stand().voorraad.some(v => v.naam === 'Tomatenketchup 1 kg')); [, r] = await sc('5449000000996', { plek: 'Koelkast' }); assert.equal(r.naam, 'Tomatenketchup 1 kg'); assert.equal(r.aantal, 2)
   // Vlees met de prijs in de code: dezelfde naam bij een andere prijs.
   await doe('/api/doe', { actie: 'voorraadbij', naam: 'Gehakt', code: '2123456004991', plek: 'Koelkast' }, anne); [, r] = await sc('2123456007992', { plek: 'Koelkast' }); assert.ok(r.bekend); assert.equal(r.naam, 'Gehakt')
   await doe('/api/doe', { actie: 'plekbij', naam: 'vriezer' }, anne); await doe('/api/doe', { actie: 'plekbij', naam: 'Vriezer' }, anne); assert.deepEqual(toets.stand().plekken, ['Vriezer']); [, r] = await sc('4006381333931', { plek: 'Vriezer' }); assert.equal(r.plek, 'Vriezer')

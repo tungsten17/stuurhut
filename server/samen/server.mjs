@@ -845,9 +845,9 @@ async function product(ruw) {
   if (code.length === 7) return { code, naam: '', merk: '' }
   let stuk = false
   for (const site of ['food', 'beauty', 'products', 'petfood']) try {
-    const r = await fetch(`https://world.open${site}facts.org/api/v2/product/${code}.json?fields=product_name,product_name_nl,brands,quantity`, { headers: { 'User-Agent': 'HomeHub thuisgebruik' }, signal: AbortSignal.timeout(7000) }); if (r.status === 404) continue; if (!r.ok) { stuk = true; continue }
+    const r = await fetch(`https://world.open${site}facts.org/api/v2/product/${code}.json?fields=product_name,product_name_nl,lang,brands,quantity`, { headers: { 'User-Agent': 'HomeHub thuisgebruik' }, signal: AbortSignal.timeout(7000) }); if (r.status === 404) continue; if (!r.ok) { stuk = true; continue }
     const p = (await r.json()).product, merk = tekst((p?.brands || '').split(',')[0], 30), naam = tekst(p?.product_name_nl || p?.product_name, 60) || ''
-    if (naam) { const maat = tekst(p?.quantity, 20); return { code, naam: [naam, maat && !naam.toLowerCase().replace(/ /g, '').includes(maat.toLowerCase().replace(/ /g, '')) && maat].filter(Boolean).join(' '), merk } }
+    if (naam) { const maat = tekst(p?.quantity, 20); return { code, naam: [naam, maat && !naam.toLowerCase().replace(/ /g, '').includes(maat.toLowerCase().replace(/ /g, '')) && maat].filter(Boolean).join(' '), merk, ...(!p?.product_name_nl && p?.lang !== 'nl' ? { vreemd: true } : {}) } }
   } catch { stuk = true }
   return { code, naam: '', merk: '', ...(stuk ? { stuk: true } : {}) }
 }
@@ -856,7 +856,18 @@ function erin({ naam, code = '', merk = '', aantal = 1, houdbaar = null, plek })
   const p = opPlek(plek), al = stand.voorraad.find(v => v.plek === p && v.houdbaar === houdbaar && (v.naam === naam || (code && v.code === code))); if (al) { al.aantal = Math.min(al.aantal + aantal, 99); return al }
   const v = { id: id(), naam, code, merk, aantal, houdbaar, plek: p, op: nu() }; stand.voorraad.push(v); stand.voorraad = stand.voorraad.slice(-1000); return v
 }
-const gescand = new Map()
+const gescand = new Map(), teVertalen = new Map(); let vertaalKlok = null
+/// Een buitenlandse naam gaat na het scannen naar het Nederlands, een handvol tegelijk. Gaf jij hem intussen zelf een naam, dan blijft die staan.
+function naarNederlands(p) { if (teVertalen.has(p.code) || stand.producten[p.code]) return; teVertalen.set(p.code, p); clearTimeout(vertaalKlok); vertaalKlok = setTimeout(() => vertaalNamen().catch(e => console.log('Namen:', e.message)), TEST ? 20 : 4000); vertaalKlok.unref?.() }
+async function vertaalNamen() {
+  const lijst = [...teVertalen.values()].slice(0, 30); if (!lijst.length) return
+  const nl = await vraagVertaling(lijst.map(p => p.naam)); for (const p of lijst) teVertalen.delete(p.code)
+  lijst.forEach((p, i) => {
+    const naam = tekst(nl?.[i], 80); if (!naam || stand.producten[p.code]) return
+    stand.producten[p.code] = { naam, merk: p.merk }; for (const v of stand.voorraad) if (v.code === p.code && v.naam === p.naam) v.naam = naam
+  })
+  if (nl) { bewaar(); for (const l of luisteraars) l.write('data: nieuw\n\n') } if (teVertalen.size) return vertaalNamen()
+}
 /// Eén piepje van de scanner. Herkend gaat meteen de voorraad in, onbekend komt op een lijstje om een naam te geven.
 async function scan(b) {
   const ruw = String(b.code || ''), zet = tekst(b.zet, 40); if (!echteCode(ruw)) return null
@@ -864,7 +875,7 @@ async function scan(b) {
   if (zet && gescand.has(zet)) return gescand.get(zet)
   const werk = (async () => {
     const p = await product(ruw), plek = opPlek(b.plek); let uit
-    if (p.naam) { const v = erin({ naam: p.naam, code: p.code, merk: p.merk, houdbaar: p.dagen > 0 ? plus(dag(), p.dagen) : null, plek }); uit = { bekend: true, code: p.code, id: v.id, naam: v.naam, merk: v.merk, aantal: v.aantal, plek } }
+    if (p.naam) { const v = erin({ naam: p.naam, code: p.code, merk: p.merk, houdbaar: p.dagen > 0 ? plus(dag(), p.dagen) : null, plek }); if (p.vreemd) naarNederlands(p); uit = { bekend: true, code: p.code, id: v.id, naam: v.naam, merk: v.merk, aantal: v.aantal, plek } }
     else { const l = (stand.onbekend ||= []), al = l.find(x => x.code === p.code && x.plek === plek); if (al) { al.aantal = Math.min(al.aantal + 1, 99); al.op = nu() } else l.push({ id: id(), code: p.code, plek, aantal: 1, op: nu() }); const x = al || l.at(-1); if (p.stuk) x.stuk = true; stand.onbekend = l.slice(-200); uit = { bekend: false, code: p.code, id: x.id, aantal: x.aantal, plek, stuk: !!p.stuk } }
     bewaar(); for (const l of luisteraars) l.write('data: nieuw\n\n'); return uit
   })()
