@@ -584,7 +584,7 @@ function spelen() {
 // Na een potje: wie krijgt wat?
 const medaille = id => d.prijzen?.soorten.find(s => s.id === id)
 /// Gewonnen punten haal je zelf op. Dat is de helft van de lol.
-async function claim(id) { const r = await doe('bon', { wat: 'claim', ...(id ? { id } : {}) }); if (!r) return; confetti(r.n >= 10); wijsje([[784, 0, .1], [988, 90, .1], [1319, 180, .3]]); meld(`+${r.n} ${r.n === 1 ? 'punt' : 'punten'}!${r.bonnen ? ` En je mag ${r.bonnen === 1 ? 'een prijs' : `${r.bonnen} prijzen`} kiezen.` : ''}`) }
+async function claim(id) { const r = await doe('bon', { wat: 'claim', ...(id ? { id } : {}) }); if (!r) return; laag.querySelectorAll('.claim').forEach(x => x.remove()); confetti(r.n >= 10); wijsje([[784, 0, .1], [988, 90, .1], [1319, 180, .3]]); meld(`+${r.n} ${r.n === 1 ? 'punt' : 'punten'}!${r.bonnen ? ` En je mag ${r.bonnen === 1 ? 'een prijs' : `${r.bonnen} prijzen`} kiezen.` : ''}`) }
 const openstaand = () => (d.prijzen?.open?.[d.wie] || []).reduce((n, x) => n + x.n, 0), kistjes = n => `${n} ${n === 1 ? 'kistje' : 'kistjes'}`
 const claimknop = () => { const n = openstaand(); return n ? h('button.knop.claim', { onclick: () => claim() }, `🪙 Claim ${n} ${n === 1 ? 'punt' : 'punten'}`) : null }
 async function kistOpen() {
@@ -605,7 +605,7 @@ function beloningen() {
 }
 function prijsregel(spel) {
   const l = d.prijzen?.laatst; if (!l || l.spel !== spel || Date.now() - l.op > 36e5) return null
-  return h('div.prijsregel', {}, h('p', {}, l.uit === 'gelijk' ? 'Allebei een punt.' : l.uit === 'samen' ? `Jullie krijgen allebei ${l.erbij.m} punten.` : l.uit === 'verloren' ? 'Allebei een punt voor de moeite.' : `${naam(l.uit)} krijgt ${l.erbij[l.uit]} ${l.erbij[l.uit] === 1 ? 'punt' : 'punten'}${l.reeks > 2 ? `, en is ${l.reeks} keer op rij de beste` : ''}.`),
+  return h('div.prijsregel', {}, h('p', {}, l.uit === 'gelijk' ? 'Allebei een punt.' : l.uit === 'samen' ? l.erbij.m === l.erbij.a ? `Jullie krijgen allebei ${l.erbij.m} punten.` : `${naam('m')} krijgt ${l.erbij.m} punten, ${naam('a')} krijgt er ${l.erbij.a}.` : l.uit === 'verloren' ? 'Allebei een punt voor de moeite.' : `${naam(l.uit)} krijgt ${l.erbij[l.uit]} ${l.erbij[l.uit] === 1 ? 'punt' : 'punten'}${l.reeks > 2 ? `, en is ${l.reeks} keer op rij de beste` : ''}.`),
     ['m', 'a'].map(w => { const s = l.medailles.filter(m => m.w === w).map(m => medaille(m.id)).filter(Boolean); return !s.length ? null : s.length === 1 ? h('p', {}, `${s[0].e} ${naam(w)} verdient de medaille ${s[0].n.replace(/[!.]$/, '')}!`) : h('p', {}, `${naam(w)} verdient ${s.length} medailles: ${s.slice(0, 5).map(x => `${x.e} ${x.n.replace(/[!.]$/, '')}`).join(', ')}${s.length > 5 ? ` en nog ${s.length - 5}` : ''}.`) }), (l.gehaald || []).map(u => h('p', {}, `${u.e} ${naam(u.w)} haalt een uitdaging: ${u.t.toLowerCase()}. +${u.punten}`)), l.dubbel?.length ? h('p', {}, `⏫ De dubbelaar van ${l.dubbel.map(naam).join(' en ')} telde mee!`) : null, claimknop(), h('button.tekst', { onclick: () => { spelkeus = 'prijzen'; teken(); scrollTo(0, 0) } }, 'Naar de prijzenkast'))
 }
 
@@ -668,7 +668,18 @@ function confetti(veel) {
 }
 /// Confetti voor wie wint, bij elk spel, en voor wie Yahtzee gooit. Alleen op het eigen scherm en maar één keer.
 let gevierd = null
+/// De uitslag komt bij jullie allebei in beeld en blijft staan tot je hem zelf sluit. Ook als de ander al verder tikt.
+const liep = {}
+function uitslag() {
+  for (const id of ['golf', 'keer', 'pesten', 'wieben', 'bke', ...Object.keys(nieuwe())]) {
+    const s = d[id], was = liep[id]; liep[id] = s ? `${s.nr}${s.uit ? '' : ' loopt'}` : ''
+    if (!s?.uit || was !== `${s.nr} loopt`) continue
+    const q = d.spellen.find(x => x.id === id), t = id === 'kamer' ? s.uit === 'samen' ? s.kamer?.uit : 'De tijd is om. Gelukkig is het maar een spel.' : ''
+    blad(h('div.uitslag', {}, h('h2', {}, `${q?.emoji || '🏁'} ${q?.naam || 'Uitslag'}`), winst(s.uit), t && h('p', {}, t), prijsregel(id), h('div.knoppen', {}, h('button.knop.licht', { onclick: () => { dicht(); scrollTo(0, 0) } }, 'Bekijk het spel'))))
+  }
+}
 function feestje() {
+  uitslag()
   const l = d.prijzen?.laatst, t = d.dertig, g = d.galg, y = d.yahtzee, ik = d.wie, nu = {
     win: l && l.uit === ik ? `${l.nr}` : '', team: t && !t.duo && t.fase === 'einde' ? 'x' : '', samen: g && !g.van && g.uit === 'gewonnen' ? 'x' : '',
     yahtzee: !y || y.uit ? '' : y.beurt === ik && y.worp && y.stenen.every(s => s && s === y.stenen[0]) ? `${y.op}-${Object.keys(y.blad[ik]).length}-${y.blad[ik].extra || 0}` : y.laatst?.w === ik && y.laatst.vak === 'yahtzee' && y.laatst.punten ? `${y.op}-eerste` : '',
