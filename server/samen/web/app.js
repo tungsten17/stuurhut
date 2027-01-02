@@ -573,11 +573,12 @@ function spelen() {
   Object.assign(beurt, { kent: k && (k.fase === 'uitslag' || (k.fase === 'kies' && k.mijn === null)), zee: z && (z.beurt === d.wie || (z.fase === 'zetten' && !z.klaar[d.wie])), woord: o && (o.uit ? !o.verder : !o.klaar), film: wacht('film'), muziek: wacht('muziek') || (q?.soort === 'muziek' && q.fase === 'wacht') })
   for (const n of ['golf', 'keer', 'pesten', 'wieben', 'bke', ...Object.keys(nieuwe())]) beurt[n] = !!d.aanzet?.includes(n)
   const pr = d.prijzen
-  if (!spellen.some(x => x[0] === spelkeus)) return [pr && h('button.prijstegel', { onclick: () => { spelkeus = 'prijzen'; teken(); scrollTo(0, 0) } }, h('span', { 'aria-hidden': 'true' }, '🏆'), h('div', {}, h('b', {}, 'Prijzenkast'), h('small', {}, `${naam('m')} ${pr.punten.m} - ${pr.punten.a} ${naam('a')}`), openstaand() || pr.spullen[d.wie]?.kistjes ? h('small', {}, [openstaand() && `🪙 ${openstaand()} te claimen`, pr.spullen[d.wie]?.kistjes && `🧰 ${kistjes(pr.spullen[d.wie].kistjes)}`].filter(Boolean).join(', ')) : pr.bonnen.some(b => b.w === d.wie && !b.gebruikt) ? h('small', {}, '🎁 Je hebt een bon liggen') : null, h('small', {}, (n => n ? `🎯 Nog ${n} ${n === 1 ? 'uitdaging' : 'uitdagingen'} voor vandaag` : '🎯 Alle uitdagingen van vandaag gehaald')(pr.uitdagingen.filter(u => u.soort === 'dag' && !u.klaar[d.wie]).length)))), SPELGROEP.map(([kop, ids]) => [h('h2.spelkopje', {}, kop), h('div.speltegels', {}, ids.map(id => spellen.find(x => x[0] === id)).filter(Boolean).map(([id, i, n, t]) => h('button', { onclick: () => { spelkeus = id; teken(); scrollTo(0, 0); if (id === 'moord') haalSpel() } }, h('span', { 'aria-hidden': 'true' }, i), h('b', {}, n.replace('ngskamer', 'ngs\u00adkamer')), h('small', { class: beurt[id] ? 'bijna' : '' }, beurt[id] ? 'Jij bent aan zet' : t))))])]
+  if (!spellen.some(x => x[0] === spelkeus)) return [huisapp && h('button.terug', { onclick: () => huisapp.postMessage('terug') }, '‹ HomeHub'), pr && h('button.prijstegel', { onclick: () => { spelkeus = 'prijzen'; teken(); scrollTo(0, 0) } }, h('span', { 'aria-hidden': 'true' }, '🏆'), h('div', {}, h('b', {}, 'Prijzenkast'), h('small', {}, `${naam('m')} ${pr.punten.m} - ${pr.punten.a} ${naam('a')}`), openstaand() || pr.spullen[d.wie]?.kistjes ? h('small', {}, [openstaand() && `🪙 ${openstaand()} te claimen`, pr.spullen[d.wie]?.kistjes && `🧰 ${kistjes(pr.spullen[d.wie].kistjes)}`].filter(Boolean).join(', ')) : pr.bonnen.some(b => b.w === d.wie && !b.gebruikt) ? h('small', {}, '🎁 Je hebt een bon liggen') : null, h('small', {}, (n => n ? `🎯 Nog ${n} ${n === 1 ? 'uitdaging' : 'uitdagingen'} voor vandaag` : '🎯 Alle uitdagingen van vandaag gehaald')(pr.uitdagingen.filter(u => u.soort === 'dag' && !u.klaar[d.wie]).length)))), SPELGROEP.map(([kop, ids]) => [h('h2.spelkopje', {}, kop), h('div.speltegels', {}, ids.map(id => spellen.find(x => x[0] === id)).filter(Boolean).map(([id, i, n, t]) => h('button', { onclick: () => { spelkeus = id; teken(); scrollTo(0, 0); if (id === 'moord') haalSpel() } }, h('span', { 'aria-hidden': 'true' }, i), h('b', {}, n.replace('ngskamer', 'ngs\u00adkamer')), h('small', { class: beurt[id] ? 'bijna' : '' }, beurt[id] ? 'Jij bent aan zet' : t))))])]
   const wacht_ = { yahtzee: y && !y.uit, zee: z && !z.uit, kent: k && k.fase !== 'einde', woord: !!o, galg: g && !g.uit && !!g.van, schets: s && s.fase !== 'einde', dertig: d.dertig && d.dertig.fase !== 'einde' && d.dertig.duo, golf: d.golf && !d.golf.uit, keer: d.keer && !d.keer.uit, pesten: d.pesten && !d.pesten.uit, wieben: d.wieben && !d.wieben.uit, bke: d.bke && !d.bke.uit, ...Object.fromEntries(Object.keys(nieuwe()).map(n => [n, d[n] && !d[n].uit])) }[spelkeus], ben = !!beurt[spelkeus]
   spelgeluid(wacht_ && ben)
   const wie_ = tablet ? '' : naam(ander_()), beurtbalk = wacht_ && !tablet ? h('div', { class: `beurtbalk${ben ? ' jij' : ''}`, role: 'status' }, ben ? spelkeus === 'zee' && z.fase === 'zetten' ? '👉 Leg je boten neer' : spelkeus === 'schets' && s.fase === 'bezig' ? s.tekenaar === d.wie ? '✏️ Teken maar' : '👀 Wat wordt het?' : { bom: '💣 Praten maar', kamer: '🗝️ Samen zoeken', kaart: '📍 Jouw plekken', hoger: '↕️ Jouw vragen', snel: '⚡ Doe mee', rummi: '👉 Jij mag leggen' }[spelkeus] || '👉 Jij bent aan de beurt' : spelkeus === 'zee' && z.fase === 'zetten' ? `⏳ ${wie_} legt nog boten neer` : spelkeus === 'dertig' && d.dertig.fase === 'bezig' ? '🗣️ Raden maar!' : ['kaart', 'hoger', 'snel'].includes(spelkeus) ? `⏳ ${wie_} is nog bezig` : `⏳ ${wie_} is aan de beurt`) : null
   return [h('div.spelkop', {}, h('button.terug', { onclick: () => { spelkeus = ''; teken(); scrollTo(0, 0) } }, beurtbalk ? '‹' : '‹ Alle spellen', beurtbalk && h('span.verstopt', {}, 'Alle spellen'), Object.entries(beurt).some(([id, x]) => x && id !== spelkeus) && h('i', { 'aria-label': 'Er wacht nog een spel op je' })), beurtbalk),
+    (g => g && !wacht_ && Date.now() - g.op < 864e5 && !d[spelkeus]?.uit ? h('p.stopregel', {}, `🛑 ${naam(g.w)} stopte het vorige potje om ${klokje(g.op)}.`) : null)(d.gestopt?.[spelkeus]),
     { yahtzee: yahtzeekaart, schets: schetskaart, dertig: dertigkaart, galg: galgkaart, moord: spelkaart, rad: radkaart, kent: kentkaart, zee: zeekaart, woord: woordkaart, golf: golfkaart, keer: keerkaart, pesten: pestkaart, wieben: wiebenkaart, bke: bkekaart, ...nieuwe(), prijzen: prijskaart, film: () => quizkaart('film'), muziek: () => quizkaart('muziek') }[spelkeus]()]
 }
 
@@ -668,6 +669,17 @@ function confetti(veel) {
 }
 /// Confetti voor wie wint, bij elk spel, en voor wie Yahtzee gooit. Alleen op het eigen scherm en maar één keer.
 let gevierd = null
+/// Stopt de ander een potje, dan zie je dat. In het spel groot, en anders als berichtje onderaan.
+const laatstGestopt = () => { try { return Number(localStorage.getItem('gestopt')) || 0 } catch { return Infinity } }
+function gestopt() {
+  const nieuw = Object.entries(d.gestopt || {}).filter(([, g]) => g.w !== d.wie && g.op > laatstGestopt() && Date.now() - g.op < 432e5).sort((x, y) => y[1].op - x[1].op)[0]; if (!nieuw || !['m', 'a'].includes(d.wie)) return
+  const [id, g] = nieuw, q = d.spellen.find(x => x.id === id), t = `${naam(g.w)} ${g.nieuw ? 'begon opnieuw met' : 'stopte'} ${q?.naam || 'het spel'}`; onthoud('gestopt', String(g.op))
+  if (plek === 'spelen' && spelkeus === id) blad(h('div.uitslag', {}, h('h2', {}, `${q?.emoji || '🏁'} ${q?.naam || 'Spel'}`), h('p.tekenwoord.klein_', {}, g.nieuw ? `${naam(g.w)} begon opnieuw.` : `${naam(g.w)} heeft dit spel gestopt.`), h('p', {}, `Om ${klokje(g.op)}. ${g.nieuw ? 'Het vorige potje telt niet mee.' : 'Dit potje telt niet mee.'}`), h('div.knoppen', {}, h('button.knop', { onclick: dicht }, 'Oké'))))
+  else meld(`${t}.`)
+}
+const klokje = op => new Date(op).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })
+/// In HomeHub vult een spel het hele scherm. De weg terug staat dan hier.
+const huisapp = window.webkit?.messageHandlers?.homehub
 /// De uitslag komt bij jullie allebei in beeld en blijft staan tot je hem zelf sluit. Ook als de ander al verder tikt.
 const liep = {}
 function uitslag() {
@@ -679,7 +691,7 @@ function uitslag() {
   }
 }
 function feestje() {
-  uitslag()
+  uitslag(); if (!tablet) gestopt()
   const l = d.prijzen?.laatst, t = d.dertig, g = d.galg, y = d.yahtzee, ik = d.wie, nu = {
     win: l && l.uit === ik ? `${l.nr}` : '', team: t && !t.duo && t.fase === 'einde' ? 'x' : '', samen: g && !g.van && g.uit === 'gewonnen' ? 'x' : '',
     yahtzee: !y || y.uit ? '' : y.beurt === ik && y.worp && y.stenen.every(s => s && s === y.stenen[0]) ? `${y.op}-${Object.keys(y.blad[ik]).length}-${y.blad[ik].extra || 0}` : y.laatst?.w === ik && y.laatst.vak === 'yahtzee' && y.laatst.punten ? `${y.op}-eerste` : '',
@@ -1108,7 +1120,7 @@ function teken() {
   if (!d) return
   // Midden in een streep of met een boot aan je vinger blijft het scherm zoals het is.
   if (sleept && plek === 'spelen') { uitgesteld = true; return }
-  const inspel = !tablet && plek === 'spelen'; document.body.classList.toggle('zonderkop', inspel); document.body.classList.toggle('inspel', inspel && !!spelkeus)
+  const inspel = !tablet && plek === 'spelen'; document.body.classList.toggle('zonderkop', inspel); document.body.classList.toggle('inspel', inspel && !!spelkeus); document.documentElement.classList.toggle('schermvol', inspel && !!spelkeus && spelkeus !== 'prijzen'); document.documentElement.classList.toggle('vast', inspel)
   const y = scrollY, n = d.klusjes.filter(k => k.nu).length
   const inhoud = tablet ? (d.koken ? [kookkaart()] : muur()) : { vandaag, huis, films, eten, uitjes, spelen: spelen }[plek]()
   app.replaceChildren(!tablet && !inspel ? h('header.top', {}, h('div', { style: { maxWidth: '588px', margin: '0 auto' } }, h('h1', {}, d.titel), h('p', {}, groet()))) : '', h('main', {}, inhoud), tablet || (inspel && spelkeus) ? '' : h('nav.onder', { 'aria-label': 'Menu' }, tabs.map(([k, i, t]) => h('button', { 'aria-current': plek === k ? 'page' : null, onclick: () => { plek = k; onthoud('plek', k); teken(); scrollTo(0, 0); if (k === 'spelen') haalSpel(); if (k === 'eten') opEten() } }, h('span', { 'aria-hidden': 'true' }, i), t, k === 'vandaag' && n > 0 && h('i.stip', { style: { fontStyle: 'normal' }, 'aria-label': `${n} klusjes` }, n)))))
@@ -1236,7 +1248,7 @@ if (navigator.standalone || matchMedia('(display-mode: standalone)').matches || 
   const wiel = h('div.trek', { 'aria-hidden': 'true' }, h('i')); document.body.append(wiel)
   let y0 = null, x0 = 0, ver = 0, laadt = false
   const zet = (n, los) => { wiel.style.transition = los ? 'transform .25s, opacity .25s' : 'none'; wiel.style.transform = `translate(-50%, ${n}px)`; wiel.style.opacity = Math.min(n / 50, 1); wiel.firstChild.style.transform = laadt ? '' : `rotate(${n * 3}deg)` }
-  addEventListener('touchstart', e => { y0 = !laadt && !(plek === 'spelen' && spelkeus) && scrollY <= 0 && laag.hidden && e.touches.length === 1 && e.target.type !== 'range' ? e.touches[0].clientY : null; x0 = e.touches[0].clientX; ver = 0 }, { passive: true })
+  addEventListener('touchstart', e => { y0 = !laadt && plek !== 'spelen' && scrollY <= 0 && laag.hidden && e.touches.length === 1 && e.target.type !== 'range' ? e.touches[0].clientY : null; x0 = e.touches[0].clientX; ver = 0 }, { passive: true })
   addEventListener('touchmove', e => {
     if (y0 === null) return
     const dy = e.touches[0].clientY - y0, dx = Math.abs(e.touches[0].clientX - x0)

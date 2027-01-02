@@ -552,7 +552,7 @@ async function laadMemory() {
 const nieuwActie = id => (b, w) => { const uit = tweespel(id, b, w, s => SPEL[id].begin(s?.begint ? (s.begint === 'm' ? 'a' : 'm') : w, b, (s?.nr || stand.spelnr?.[id] || 0) + 1, spelctx), s => SPEL[id].zet(s, b, w, spelctx), s => SPEL[id].info(s)); if (stand[id]) (stand.spelnr ||= {})[id] = stand[id].nr; return uit }
 /// Spellen met een klok: de bom, de ontsnappingskamer en wie is sneller. Ook als niemand iets doet, loopt de tijd af.
 function klokSpellen() {
-  let om = false; for (const id of ['bom', 'kamer', 'snel']) { const s = stand[id]; if (s && !s.uit && SPEL[id].tik(s, nu())) { om = true; if (s.uit && !s.geteld) { s.geteld = true; s.einde = nu(); telUit(id + 'stand', s.uit); gewonnen(id, s.uit, SPEL[id].info(s)) } } }
+  let om = false; for (const id of ['bom', 'kamer', 'snel', 'letters']) { const s = stand[id]; if (s && !s.uit && SPEL[id].tik(s, nu())) { om = true; if (s.uit && !s.geteld) { s.geteld = true; s.einde = nu(); telUit(id + 'stand', s.uit); gewonnen(id, s.uit, SPEL[id].info(s)) } } }
   if (om) { bewaar(); for (const l of luisteraars) l.write('data: nieuw\n\n') }
 }
 if (!TEST) setInterval(klokSpellen, 1000).unref()
@@ -1155,6 +1155,12 @@ function samenSpel(w) {
 /// Alle spellen, in de volgorde van de tegels. HomeHub toont deze lijst ook, dus een nieuw spel verschijnt daar vanzelf.
 const SPELLEN = [['prijzen', '🏆', 'Prijzenkast', 'Punten, medailles en bonnen'], ...TEGELS, ['golf', '📡', 'Golflengte', 'Zit je op één lijn?'], ['keer', '🖍️', 'Kruis en kleur', 'Gooi, kies en kruis aan'], ['pesten', '🃏', 'Pesten', 'Zeven kleeft, acht wacht'], ['wieben', '🤔', 'Wie ben ik?', 'De ander weet het wel'], ['bke', '⭕', 'Boter, kaas en eieren', 'Ook met een gemene variant'], ['muziek', '🎵', 'Muziekquiz', 'Spotify op de JBL Bar'], ['film', '🎬', 'Filmquiz', 'Over jullie eigen films'], ['kent', '💞', 'Wie kent wie', 'Raad wat de ander kiest'], ['zee', '🚢', 'Zeeslag', 'Zink de vloot'], ['woord', '🔤', 'Woordduel', 'Vijf letters, zes keer'], ['yahtzee', '🎲', 'Yahtzee', 'Drie keer gooien'], ['schets', '✏️', 'Teken en raad', 'Kunst, of zoiets'], ['dertig', '⏱️', '30 seconden', 'Ook met visite'], ['galg', '🐈', 'Galgje', 'Met een kat'], ['moord', '🔎', 'Moordspel', 'Met z’n allen'], ['rad', '🎡', 'Rad van fortuin', 'Laat het lot kiezen']].map(([id, emoji, naam, detail]) => ({ id, emoji, naam, detail }))
 /// De spellen waar deze persoon nu iets moet doen. HomeHub zet er een stipje bij.
+/// Loopt er nog een potje? Dan onthoudt de site wie het stopt, zodat de ander dat ziet.
+function bezigSpel(actie) {
+  const k = { woordduel: 'woord', spel: 'spel' }[actie] || actie
+  if (!['yahtzee', 'schets', 'dertig', 'galg', 'kent', 'zee', 'woord', 'quiz', 'golf', 'bke', 'keer', 'pesten', 'wieben', 'spel', ...Object.keys(SPEL)].includes(k)) return null
+  const s = stand[k]; return s && !s.uit && !['einde', 'uitslag_'].includes(s.fase) ? { k, s, id: k === 'quiz' ? s.soort : k === 'spel' ? 'moord' : k } : null
+}
 function aanzet(w) {
   const y = stand.yahtzee, s = schetsVoor(w), g = galgVoor(w), t = stand.dertig, k = kent.voor(stand.kent, w), z = stand.zee, o = woordduel.voor(stand.woord, w), q = quiz.voor(stand.quiz, w, nu())
   const quizt = soort => q?.soort === soort && ((q.fase === 'vraag' && q.mijn === null) || q.fase === 'uitslag')
@@ -1172,7 +1178,7 @@ function alles(w) {
     films: w === 'tablet' ? [] : volgende(w), matches: stand.matches.map(m => ({ ...m, film: films.find(f => f.id === m.id) || m.film })).slice(0, 40), geteld: Object.values(swipes).filter(s => s[w] !== undefined).length,
     uitjes: stand.uitjes, aftellen: stand.aftellen.filter(a => a.op >= plus(vandaag, -1)).map(a => ({ ...a, nog: verschil(vandaag, a.op) })).sort((a, b) => a.op.localeCompare(b.op)),
     raden: stand.raden.map(radVan),
-    gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, extra: w === 'tablet' ? undefined : !!inst.extra, deur: deurVoor(w), koelkast: w === 'tablet' ? null : stand.koelkast || null, galg: galgVoor(w), yahtzee: w === 'tablet' ? null : yahtzee.voor(stand.yahtzee, w), yahtzeestand: stand.yahtzeestand || {}, schets: w === 'tablet' ? null : schetsVoor(w), dertig: w === 'tablet' ? null : dertigVoor(w), reis: reis(w), ...(w === 'tablet' ? {} : { ...samenSpel(w), aanzet: aanzet(w), spellen: SPELLEN }), ...(w === 'm' ? { adres: inst.buitenadres || null, picnicbesteld: stand.picnicbesteld || null } : {}),
+    gestopt: stand.gestopt || {}, gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, extra: w === 'tablet' ? undefined : !!inst.extra, deur: deurVoor(w), koelkast: w === 'tablet' ? null : stand.koelkast || null, galg: galgVoor(w), yahtzee: w === 'tablet' ? null : yahtzee.voor(stand.yahtzee, w), yahtzeestand: stand.yahtzeestand || {}, schets: w === 'tablet' ? null : schetsVoor(w), dertig: w === 'tablet' ? null : dertigVoor(w), reis: reis(w), ...(w === 'tablet' ? {} : { ...samenSpel(w), aanzet: aanzet(w), spellen: SPELLEN }), ...(w === 'm' ? { adres: inst.buitenadres || null, picnicbesteld: stand.picnicbesteld || null } : {}),
     voorraad: w === 'tablet' ? [] : [...stand.voorraad].sort((a, b) => (a.houdbaar || '9').localeCompare(b.houdbaar || '9') || a.naam.localeCompare(b.naam)), plekken: plekken(), eigenplekken: stand.plekken || [], onbekend: w === 'tablet' ? [] : stand.onbekend || [], verslagtekst: verslag(vandaag), koken: stand.koken, uitslagen: stand.uitslagen.slice(0, 10),
   }
 }
@@ -1389,9 +1395,11 @@ const afhandelen = buiten => async (req, res) => {
         const b = await lees(req), a = Object.hasOwn(acties, b.actie) ? acties[b.actie] : null
         if (!a) return stuur(res, 404, { fout: 'Onbekend.' })
         if (['memory', 'hoger'].includes(b.actie) && b.wat === 'nieuw') await laadMemory()
+        const bezig = bezigSpel(b.actie)
         const uit = a(b, w)
         if (typeof uit === 'string') return stuur(res, 400, { fout: uit })
         if (uit === false) return stuur(res, 400, { fout: 'Dat lukt zo niet. Kijk na of alles is ingevuld.' })
+        if (bezig && ['m', 'a'].includes(w) && ['stop', 'nieuw', 'weg'].includes(b.wat) && stand[bezig.k] !== bezig.s) (stand.gestopt ||= {})[bezig.id] = { w, op: nu(), nieuw: b.wat === 'nieuw' }
         bewaar(); return stuur(res, 200, { ok: true, ...(typeof uit === 'object' && uit ? uit : {}), alles: b.stil ? undefined : alles(w) })
       }
       return stuur(res, 404, { fout: 'Onbekend.' })
