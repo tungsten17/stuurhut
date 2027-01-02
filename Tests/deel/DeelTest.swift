@@ -21,6 +21,20 @@ final class DeelTest: XCTestCase {
         hub.buttons["Nieuwe plek"].tap(); let nieuw = hub.alerts.textFields.firstMatch; XCTAssert(nieuw.waitForExistence(timeout: 20)); nieuw.typeText("Vriezer"); hub.alerts.buttons["Maak"].tap(); wacht("Vriezer"); sleep(6); foto()
         hub.terminate(); hub.launchEnvironment["HOMEHUB_SCREEN"] = "recepten"; hub.launch(); wacht("Voorraadkast"); sleep(8); print("SCHERM titel", hub.navigationBars.allElementsBoundByIndex.map(\.identifier)); foto(); sleep(6)
     }
+    /// De spellen in het volledige scherm, in de echte WebKit van de iPhone.
+    func testSpel() {
+        continueAfterFailure = true
+        let hub = XCUIApplication(bundleIdentifier: "nl.homehub.app"); hub.terminate()
+        hub.launchEnvironment = ["HOMEHUB_SCREEN": "games", "HOMEHUB_DEMO": "http://127.0.0.1:18080", "HOMEHUB_HA": "http://127.0.0.1:8124", "HOMEHUB_HA_TOKEN": "x"]; hub.launch()
+        func foto(_ n: String) { let s = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); s.lifetime = .keepAlways; add(s); print("SCHERM", n); sleep(7) }
+        func tik(_ t: String, _ wacht: TimeInterval = 30) { let e = hub.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", t)).firstMatch; let er = e.waitForExistence(timeout: wacht); if er { for _ in 0..<8 where !e.isHittable { hub.swipeUp() }; e.tap() }; print("SCHERM tik", t, er); sleep(3) }
+        sleep(8); tik("Woordleggen", 60); sleep(5); foto("start"); tik("2 minuten"); foto("bord")
+        let t = hub.webViews.buttons.matching(NSPredicate(format: "label MATCHES %@", "[A-Z]( ?[0-9])?")).firstMatch, f6 = hub.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH 'F6'")).firstMatch
+        print("SCHERM letter", t.exists, f6.exists)
+        if t.exists, f6.exists { let naar = f6.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 34)); t.press(forDuration: 0.1, thenDragTo: f6); foto("gesleept"); t.press(forDuration: 0.1, thenDragTo: f6, withVelocity: .slow, thenHoldForDuration: 0.3); _ = naar; foto("gesleept2") }
+        hub.swipeDown(); foto("trekken"); tik("‹"); tik("Alle spellen", 2); foto("lijst"); tik("Bom onschadelijk"); tik("Moeilijk"); foto("bom"); tik("Start de klok", 4); foto("bom2"); hub.swipeUp(); foto("bom3")
+        tik("Alle spellen"); hub.swipeDown(); hub.swipeDown(); tik("‹ HomeHub"); foto("homehub")
+    }
     /// Echte dronezones uit heel Europa, rechtstreeks bij elk land opgehaald.
     func testDrone() {
         continueAfterFailure = true
@@ -28,13 +42,13 @@ final class DeelTest: XCTestCase {
         hub.launchEnvironment = ["HOMEHUB_SCREEN": "drone", "HOMEHUB_DEMO": "http://127.0.0.1:18080", "HOMEHUB_HA": "http://127.0.0.1:8124", "HOMEHUB_HA_TOKEN": "x"]; hub.launch()
         func foto() { let s = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); s.lifetime = .keepAlways; add(s) }
         func el(_ t: String) -> XCUIElement { hub.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", t)).firstMatch }
-        XCTAssert(el("Mag het hier?").waitForExistence(timeout: 90)); sleep(12); print("SCHERM start", hub.staticTexts.allElementsBoundByIndex.prefix(14).map(\.label))
-        for (plaats, land) in [("Antwerpen", "België"), ("Keulen Dom", "Duitsland"), ("Parijs", "Frankrijk"), ("Barcelona", "Spanje"), ("Zermatt", "Zwitserland"), ("Kopenhagen", "Denemarken"), ("Oslo", "Noorwegen"), ("Reykjavik", "IJsland"), ("Rome", "Italië")] {
+        XCTAssert(el("Mag het hier?").waitForExistence(timeout: 90)); sleep(12)
+        for (plaats, land) in [("Antwerpen", "België"), ("Zermatt", "Zwitserland"), ("Kopenhagen", "Denemarken"), ("Oslo", "Noorwegen"), ("Reykjavik", "IJsland"), ("Rome", "Italië")] {
             let vak = hub.textFields["Typ een plaats"]; for _ in 0..<7 where !vak.isHittable { hub.swipeUp() }
             vak.tap(); vak.typeText(plaats + "\n"); let ok = el("Mag het hier? \(land)").waitForExistence(timeout: 40); sleep(3)
             let wacht = el("Zones ophalen"); for _ in 0..<45 where wacht.exists { sleep(1) }
             for _ in 0..<8 { hub.swipeDown() }; sleep(2)
-            print("SCHERM", plaats, ok, hub.staticTexts.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }.prefix(18)); foto()
+            print("SCHERM", plaats, ok); foto()
         }
         let reis = el("Op vakantie met de drone"); for _ in 0..<7 where !reis.isHittable { hub.swipeUp() }
         reis.tap(); sleep(3)

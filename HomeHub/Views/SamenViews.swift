@@ -342,7 +342,7 @@ struct SamenWebView: View {
     @State private var error: String?
     var body: some View {
         Group {
-            if let target { WebScreen(target: target) }
+            if let target { if place == "spelen" { GameScreen(target: target) } else { WebScreen(target: target) } }
             else if let error { ContentUnavailableView("Openen lukt niet", systemImage: "wifi.exclamationmark", description: Text(error)) }
             else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
@@ -355,6 +355,36 @@ struct SamenWebView: View {
             if store.extra?.samen == nil { await store.loadExtra() }
             guard let client = services.samen(store) else { error = "De app Samen op je server geeft geen antwoord."; return }
             do { target = WebTarget(title: title, url: try await client.page(place, game: game)) } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+/// Een spel vult het hele scherm, zonder balk van de app. De weg terug staat in het spel zelf.
+private struct GameScreen: View {
+    let target: WebTarget
+    @Environment(\.dismiss) private var dismiss
+    @State private var controller = WebController()
+    /// Heeft de pagina zelf geen terugknop, zoals bij een storing, dan zet de app er een neer.
+    @State private var needsBack = false
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            WebContainer(controller: controller).ignoresSafeArea(.container)
+                .overlay { WebStatus(controller: controller) { controller.open(target.url) } }
+            if needsBack || controller.error != nil {
+                Button("Terug naar HomeHub", systemImage: "chevron.left") { dismiss() }.labelStyle(.iconOnly).font(.system(size: 18, weight: .semibold)).frame(width: 46, height: 46).background(.regularMaterial, in: Circle()).padding(.leading, 12).padding(.top, 4)
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear {
+            guard controller.webView.url == nil else { return }
+            controller.fillsScreen { dismiss() }
+            controller.open(target.url)
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                let has = await controller.run("!!document.querySelector('.terug')") as? Bool ?? false
+                if needsBack == has { needsBack = !has }
+            }
         }
     }
 }

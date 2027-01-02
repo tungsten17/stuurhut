@@ -100,7 +100,7 @@ struct DroneLand: Identifiable, Equatable, Sendable {
     /// Tekst kan los staan, of per taal. Engels gaat voor.
     private static func text(_ v: Any?) -> String? {
         if let s = v as? String {
-            if s.hasPrefix("{"), let d = s.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { return (o["en"] ?? o.values.first) as? String }
+            if s.hasPrefix("{"), let d = s.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { return (o["nl"] ?? o["en"] ?? o.values.first) as? String }
             return s
         }
         guard let l = v as? [[String: Any]] else { return nil }
@@ -157,7 +157,7 @@ struct DroneLand: Identifiable, Equatable, Sendable {
             if let t = Self.close[kind] { rule = .careful; message = t } else { rule = .permission; message = Self.clean(p["legal_ref"] as? String) }
         case "BE":
             guard p["restriction"] is String else { return nil }
-            message = Self.clean(p["description"] as? String)
+            message = Self.clean(Self.text(p["description"]))
             if ["NOTAM", "TEMPORARY-NO-FLY-ZONE"].contains(p["type_code"] as? String ?? "") { rule = .careful; message = "Tijdelijk verbod. Kijk op de officiële kaart of het nu geldt. \(message)".trimmingCharacters(in: .whitespaces) }
         case "DK":
             if "\(p["Farve"] ?? "")" == "5" { rule = .careful }; message = Self.clean((p["Kommentar"] as? String) ?? (p["typeId"] as? String).flatMap { Double($0) == nil ? $0 : nil })

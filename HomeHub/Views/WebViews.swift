@@ -84,6 +84,13 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownl
         webView.allowsBackForwardNavigationGestures = true
     }
 
+    /// Voor de spellen: het hele scherm, niet omlaag te trekken, en de pagina mag vragen om terug te gaan.
+    func fillsScreen(_ back: @escaping () -> Void) {
+        let scroll = webView.scrollView; scroll.bounces = false; scroll.contentInsetAdjustmentBehavior = .never
+        webView.allowsBackForwardNavigationGestures = false
+        webView.configuration.userContentController.add(BackCall(back), name: "homehub")
+    }
+
     func open(_ url: URL, thenRun script: String? = nil, afterLogin path: String? = nil) {
         pendingScript = script
         wantedPath = path
@@ -290,6 +297,11 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownl
 }
 
 /// Geeft door wat je zelf in een inlogformulier typt, alleen van de hoofdpagina.
+private final class BackCall: NSObject, WKScriptMessageHandler {
+    private let back: () -> Void
+    init(_ back: @escaping () -> Void) { self.back = back }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) { if message.frameInfo.isMainFrame, message.body as? String == "terug" { back() } }
+}
 private final class LoginWatch: NSObject, WKScriptMessageHandler {
     private let found: (String, String, String) -> Void
     init(_ found: @escaping (String, String, String) -> Void) { self.found = found }
