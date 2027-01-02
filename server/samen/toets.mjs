@@ -180,6 +180,22 @@ assert.equal((await doe('/api/link', null, anne)).status, 404)
 // Voorraad en reisdagboek
 await doe('/api/doe', { actie: 'voorraadbij', naam: 'Melk', code: '8712345678906', houdbaar: '2027-01-11' }, app); await doe('/api/doe', { actie: 'voorraadbij', naam: 'Melk', houdbaar: '2027-01-11', aantal: 2 }, app)
 assert.equal(toets.stand().voorraad.length, 1); assert.equal(toets.stand().voorraad[0].aantal, 3); assert.equal((await (await doe('/api/product?code=8712345678906', null, app)).json()).naam, 'Melk')
+// Achter elkaar scannen
+{
+  const sc = async (code, x = {}, wie = anne) => { const r = await doe('/api/scan', { code, ...x }, wie); return [r.status, await r.json()] }
+  let [n, r] = await sc('8712345678906', { plek: 'Koelkast', zet: 'een' }); assert.equal(n, 200); assert.ok(r.bekend); assert.equal(r.naam, 'Melk'); assert.equal(r.plek, 'Koelkast'); assert.equal(r.aantal, 1)
+  ;[, r] = await sc('8712345678906', { plek: 'Koelkast', zet: 'een' }); assert.equal(r.aantal, 1); [, r] = await sc('8712345678906', { plek: 'Koelkast', zet: 'twee' }); assert.equal(r.aantal, 2)
+  assert.equal((await sc('8712345678905'))[0], 400); assert.equal((await sc('abc'))[0], 400)
+  const gewoon = globalThis.fetch; globalThis.fetch = async (u, o) => String(u).includes('facts.org') ? new Response('{}', { status: 404 }) : gewoon(u, o)
+  ;[, r] = await sc('4006381333931', { plek: 'Woonkamerkastjes' }); assert.equal(r.bekend, false); [, r] = await sc('4006381333931', { plek: 'Woonkamerkastjes' }); assert.equal(r.aantal, 2); await sc('4006381333931', { plek: 'Koelkast' })
+  assert.equal(toets.stand().onbekend.length, 2); await doe('/api/doe', { actie: 'onbekendweg', id: r.id, een: true }, anne); assert.equal(toets.stand().onbekend[0].aantal, 1)
+  await doe('/api/doe', { actie: 'voorraadbij', naam: 'Stift', code: '4006381333931', plek: r.plek, aantal: 1, onbekend: r.id }, anne); assert.equal(toets.stand().onbekend.length, 0); assert.deepEqual(toets.stand().voorraad.filter(v => v.naam === 'Stift').map(v => v.plek).sort(), ['Koelkast', 'Woonkamerkastjes'])
+  ;[, r] = await sc('4006381333931', { plek: 'Keukenkast' }); assert.ok(r.bekend); assert.equal(r.naam, 'Stift')
+  globalThis.fetch = async (u, o) => { if (String(u).includes('facts.org')) throw new Error('weg'); return gewoon(u, o) }; [, r] = await sc('5449000000996', {}); assert.ok(r.stuk); globalThis.fetch = gewoon; await doe('/api/doe', { actie: 'onbekendweg', id: r.id }, anne)
+  // Vlees met de prijs in de code: dezelfde naam bij een andere prijs.
+  await doe('/api/doe', { actie: 'voorraadbij', naam: 'Gehakt', code: '2123456004991', plek: 'Koelkast' }, anne); [, r] = await sc('2123456007992', { plek: 'Koelkast' }); assert.ok(r.bekend); assert.equal(r.naam, 'Gehakt')
+  for (const v of [...toets.stand().voorraad].filter(v => v.naam !== 'Melk' || v.plek === 'Koelkast')) await doe('/api/doe', { actie: 'voorraadaf', id: v.id, alles: true }, anne)
+}
 op('2027-01-10T16:30:00+01:00'); globalThis.verstuurd = []; await s.tik(); assert.ok(globalThis.verstuurd.some(v => v.titel === 'Dit moet op'))
 await doe('/api/doe', { actie: 'voorraadaf', id: toets.stand().voorraad[0].id, alles: true }, app); assert.equal(toets.stand().voorraad.length, 0)
 assert.equal((await doe('/api/dagboek', { punten: [{ op: Date.parse('2027-01-09T10:00:00Z'), lat: 52.1, lon: 5.1, naam: 'Park' }, { op: 5, lat: 1, lon: 1 }] }, app)).status, 200)

@@ -833,15 +833,46 @@ async function label(req, res, p, u, w) {
 
 // MARK: Voorraadkast
 
-/// Zoekt een streepjescode op bij Open Food Facts. Wat jij zelf invulde, gaat voor.
-async function product(code) {
-  if (stand.producten[code]) return { code, ...stand.producten[code] }
-  try {
-    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_nl,brands,quantity`, { headers: { 'User-Agent': 'HomeHub thuisgebruik' }, signal: AbortSignal.timeout(9000) }), p = (await r.json()).product
-    const naam = tekst(p?.product_name_nl || p?.product_name, 60)
-    return { code, naam: [naam, tekst(p?.quantity, 20)].filter(Boolean).join(' '), merk: tekst((p?.brands || '').split(',')[0], 30) }
-  } catch { return { code, naam: '', merk: '' } }
+/// De drie plekken die jullie gebruiken. Oude namen gaan vanzelf mee.
+const PLEKKEN = ['Koelkast', 'Keukenkast', 'Woonkamerkastjes'], opPlek = p => PLEKKEN.find(x => x.toLowerCase() === String(p || '').trim().toLowerCase()) || ({ vriezer: 'Koelkast', berging: 'Woonkamerkastjes' })[String(p || '').trim().toLowerCase()] || 'Keukenkast'
+/// Klopt het controlecijfer? Zo niet, dan las de camera verkeerd.
+export const echteCode = c => /^(\d{8}|\d{12,14})$/.test(c) && [...c].reverse().reduce((n, x, i) => n + Number(x) * (i % 2 ? 3 : 1), 0) % 10 === 0
+/// Vlees en kaas uit de winkel hebben de prijs in de code staan. Het eerste stuk is het product.
+export const kern = c => { const k = c.length === 12 ? '0' + c : c; return /^2\d{12}$/.test(k) ? k.slice(0, 7) : k }
+/// Zoekt een streepjescode op bij Open Food Facts en de zusjes voor verzorging en spullen. Wat jij zelf invulde, gaat voor.
+async function product(ruw) {
+  const code = kern(ruw); if (stand.producten[code]) return { code, ...stand.producten[code] }
+  if (code.length === 7) return { code, naam: '', merk: '' }
+  let stuk = false
+  for (const site of ['food', 'beauty', 'products', 'petfood']) try {
+    const r = await fetch(`https://world.open${site}facts.org/api/v2/product/${code}.json?fields=product_name,product_name_nl,brands,quantity`, { headers: { 'User-Agent': 'HomeHub thuisgebruik' }, signal: AbortSignal.timeout(7000) }); if (r.status === 404) continue; if (!r.ok) { stuk = true; continue }
+    const p = (await r.json()).product, merk = tekst((p?.brands || '').split(',')[0], 30), naam = tekst(p?.product_name_nl || p?.product_name, 60) || ''
+    if (naam) { const maat = tekst(p?.quantity, 20); return { code, naam: [naam, maat && !naam.toLowerCase().replace(/ /g, '').includes(maat.toLowerCase().replace(/ /g, '')) && maat].filter(Boolean).join(' '), merk } }
+  } catch { stuk = true }
+  return { code, naam: '', merk: '', ...(stuk ? { stuk: true } : {}) }
 }
+/// Zet iets in de voorraad, of telt op bij wat er al ligt.
+function erin({ naam, code = '', merk = '', aantal = 1, houdbaar = null, plek }) {
+  const p = opPlek(plek), al = stand.voorraad.find(v => v.plek === p && v.houdbaar === houdbaar && (v.naam === naam || (code && v.code === code))); if (al) { al.aantal = Math.min(al.aantal + aantal, 99); return al }
+  const v = { id: id(), naam, code, merk, aantal, houdbaar, plek: p, op: nu() }; stand.voorraad.push(v); stand.voorraad = stand.voorraad.slice(-1000); return v
+}
+const gescand = new Map()
+/// Eén piepje van de scanner. Herkend gaat meteen de voorraad in, onbekend komt op een lijstje om een naam te geven.
+async function scan(b) {
+  const ruw = String(b.code || ''), zet = tekst(b.zet, 40); if (!echteCode(ruw)) return null
+  // Dezelfde scan nog eens gestuurd door een haperende verbinding telt niet dubbel.
+  if (zet && gescand.has(zet)) return gescand.get(zet)
+  const werk = (async () => {
+    const p = await product(ruw), plek = opPlek(b.plek); let uit
+    if (p.naam) { const v = erin({ naam: p.naam, code: p.code, merk: p.merk, houdbaar: p.dagen > 0 ? plus(dag(), p.dagen) : null, plek }); uit = { bekend: true, code: p.code, id: v.id, naam: v.naam, merk: v.merk, aantal: v.aantal, plek } }
+    else { const l = (stand.onbekend ||= []), al = l.find(x => x.code === p.code && x.plek === plek); if (al) { al.aantal = Math.min(al.aantal + 1, 99); al.op = nu() } else l.push({ id: id(), code: p.code, plek, aantal: 1, op: nu() }); const x = al || l.at(-1); if (p.stuk) x.stuk = true; stand.onbekend = l.slice(-200); uit = { bekend: false, code: p.code, id: x.id, aantal: x.aantal, plek, stuk: !!p.stuk } }
+    bewaar(); for (const l of luisteraars) l.write('data: nieuw\n\n'); return uit
+  })()
+  if (zet) { gescand.set(zet, werk); if (gescand.size > 500) gescand.delete(gescand.keys().next().value) } return werk
+}
+/// Was de opzoekdienst er even niet, dan proberen we het later nog eens.
+async function zoekNa() { for (const x of (stand.onbekend || []).filter(x => x.stuk).slice(0, 10)) { const p = await product(x.code); if (p.stuk) return; delete x.stuk; if (p.naam && stand.onbekend.includes(x)) { stand.onbekend = stand.onbekend.filter(y => y !== x); erin({ naam: p.naam, code: p.code, merk: p.merk, aantal: x.aantal, plek: x.plek }) } bewaar() } }
+if (!TEST) setInterval(() => zoekNa().catch(() => 0), 10 * 60000).unref()
 const bijnaOver = (vandaag, n = 3) => stand.voorraad.filter(v => v.houdbaar && v.houdbaar <= plus(vandaag, n)).sort((a, b) => a.houdbaar.localeCompare(b.houdbaar))
 
 // MARK: Steam
@@ -1081,7 +1112,7 @@ function alles(w) {
     uitjes: stand.uitjes, aftellen: stand.aftellen.filter(a => a.op >= plus(vandaag, -1)).map(a => ({ ...a, nog: verschil(vandaag, a.op) })).sort((a, b) => a.op.localeCompare(b.op)),
     raden: stand.raden.map(radVan),
     gedraaid: stand.gedraaid, verslag: stand.daden.slice(-60).reverse(), briefjes: stand.briefjes, taken: (stand.taken || []).filter(t => !t.af || nu() - t.af < 864e5), spelcode: stand.spel?.code || null, pin: w === 'm' ? { ingesteld: !!inst.pin } : undefined, extra: w === 'tablet' ? undefined : !!inst.extra, deur: deurVoor(w), koelkast: w === 'tablet' ? null : stand.koelkast || null, galg: galgVoor(w), yahtzee: w === 'tablet' ? null : yahtzee.voor(stand.yahtzee, w), yahtzeestand: stand.yahtzeestand || {}, schets: w === 'tablet' ? null : schetsVoor(w), dertig: w === 'tablet' ? null : dertigVoor(w), reis: reis(w), ...(w === 'tablet' ? {} : { ...samenSpel(w), aanzet: aanzet(w), spellen: SPELLEN }), ...(w === 'm' ? { adres: inst.buitenadres || null, picnicbesteld: stand.picnicbesteld || null } : {}),
-    voorraad: w === 'tablet' ? [] : [...stand.voorraad].sort((a, b) => (a.houdbaar || '9').localeCompare(b.houdbaar || '9') || a.naam.localeCompare(b.naam)), verslagtekst: verslag(vandaag), koken: stand.koken, uitslagen: stand.uitslagen.slice(0, 10),
+    voorraad: w === 'tablet' ? [] : [...stand.voorraad].sort((a, b) => (a.houdbaar || '9').localeCompare(b.houdbaar || '9') || a.naam.localeCompare(b.naam)), plekken: PLEKKEN, onbekend: w === 'tablet' ? [] : stand.onbekend || [], verslagtekst: verslag(vandaag), koken: stand.koken, uitslagen: stand.uitslagen.slice(0, 10),
   }
 }
 
@@ -1149,14 +1180,15 @@ const acties = {
   rooster: (b, w) => { if (w !== 'm') return false; for (const k of ['vrij', 'bezet']) if (Array.isArray(b[k])) stand[k] = b[k].filter(isDag).slice(0, 70) },
   maaltijden: (b, w) => { if (w !== 'm' || !Array.isArray(b.lijst)) return false; stand.maaltijden = b.lijst.map(o => tekst(o, 60)).filter(Boolean).slice(0, 60) },
   voorraadbij: b => {
-    const naam = tekst(b.naam, 80), code = /^\d{6,14}$/.test(b.code || '') ? b.code : ''; if (!naam) return false
+    const naam = tekst(b.naam, 80), code = /^\d{6,14}$/.test(b.code || '') ? kern(b.code) : ''; if (!naam) return false
     if (code) { stand.producten[code] = { naam, merk: tekst(b.merk, 30), dagen: isDag(b.houdbaar) ? Math.max(verschil(dag(), b.houdbaar), 0) : stand.producten[code]?.dagen } }
-    const houdbaar = isDag(b.houdbaar) ? b.houdbaar : null, zelfde = !b.id && stand.voorraad.find(v => v.naam === naam && v.houdbaar === houdbaar && v.plek === (tekst(b.plek, 20) || 'Kast')), aantal = Math.min(Math.max(Math.round(Number(b.aantal)) || 1, 1), 99)
-    if (zelfde) { zelfde.aantal += aantal; return }
-    const v = { id: tekst(b.id, 40) || id(), naam, code, merk: tekst(b.merk, 30), aantal, houdbaar, plek: tekst(b.plek, 20) || 'Kast', op: nu() }, i = stand.voorraad.findIndex(x => x.id === v.id)
-    if (i < 0) stand.voorraad.push(v); else stand.voorraad[i] = v
-    stand.voorraad = stand.voorraad.slice(-1000)
+    const houdbaar = isDag(b.houdbaar) ? b.houdbaar : null, aantal = Math.min(Math.max(Math.round(Number(b.aantal)) || 1, 1), 99)
+    // Een onbekende code krijgt een naam. Lag hij op meer plekken, dan gaan die ook mee.
+    if (code) { const rest = (stand.onbekend || []).filter(x => x.code === code && x.id !== b.onbekend); stand.onbekend = (stand.onbekend || []).filter(x => x.code !== code); for (const x of rest) erin({ naam, code, merk: tekst(b.merk, 30), aantal: x.aantal, plek: x.plek }) }
+    const i = b.id ? stand.voorraad.findIndex(x => x.id === b.id) : -1
+    if (i < 0) erin({ naam, code, merk: tekst(b.merk, 30), aantal, houdbaar, plek: b.plek }); else stand.voorraad[i] = { ...stand.voorraad[i], naam, code, merk: tekst(b.merk, 30), aantal, houdbaar, plek: opPlek(b.plek) }
   },
+  onbekendweg: b => { const l = stand.onbekend || [], x = l.find(x => x.id === b.id); if (!x) return false; if (b.een && x.aantal > 1) x.aantal--; else stand.onbekend = l.filter(y => y !== x) },
   voorraadaf: b => { const v = stand.voorraad.find(v => v.id === b.id); if (!v) return false; v.aantal -= b.alles ? v.aantal : 1; if (v.aantal <= 0) stand.voorraad = stand.voorraad.filter(x => x !== v) },
   steam: (b, w) => { if (w !== 'm' || !Array.isArray(b.wens)) return false; stand.steam.wens = b.wens.slice(0, 200).filter(x => Number.isInteger(x?.id) && x.id > 0).map(x => ({ id: x.id, naam: tekst(x.naam, 80) })) },
   koken: b => { const l = v => Array.isArray(v) ? v.slice(0, 60).map(x => tekst(x, 1200)).filter(Boolean) : []; const k = { naam: tekst(b.naam, 120), stappen: l(b.stappen), nodig: l(b.nodig), stap: 0, op: nu() }; if (!k.naam || !k.stappen.length) return false; stand.koken = k },
@@ -1179,7 +1211,7 @@ const acties = {
   pin: (b, w) => { if (w !== 'm' || !/^\d{8,12}$/.test(b.pin || '')) return 'De pincode moet minstens 8 cijfers hebben, want de site is straks ook van buiten te bereiken.'; inst.pin = tekenaar('pin:' + b.pin); inst.pinversie = (inst.pinversie || 1) + 1; fs.writeFileSync(path.join(MAP, 'instellingen.json'), JSON.stringify(inst, null, 1), { mode: 0o600 }) },
 }
 
-const soorten = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml' }
+const soorten = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' }
 const stuur = (res, code, body, type = 'application/json') => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); res.end(type === 'application/json' ? JSON.stringify(body) : body) }
 async function lees(req) { let n = 0; const d = []; for await (const c of req) { n += c.length; if (n > 200000) throw new Error('te groot'); d.push(c) } const t = Buffer.concat(d).toString(); return t ? JSON.parse(t) : {} }
 
@@ -1262,6 +1294,7 @@ const afhandelen = buiten => async (req, res) => {
       if (['/api/recepten', '/api/recept', '/api/recept/foto', '/api/recept/nieuwefoto', '/api/recept/bewaar', '/api/koppel'].includes(p)) return w === 'tablet' ? stuur(res, 404, { fout: 'Onbekend.' }) : await recepten(req, res, p, u, w, buiten)
       if (p === '/api/alles') { if (u.searchParams.has('vers') || !huis) vraagHuis(); await laadFilms(); if (stand.quiz?.soort !== 'muziek' && !quizfilmlijst.length && inst.jellyfin) laadQuizfilms(); return stuur(res, 200, alles(w)) }
       if (p === '/api/live') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write('retry: 4000\n\n'); luisteraars.add(res); const slag = setInterval(() => res.write(': \n\n'), 25000); req.on('close', () => { luisteraars.delete(res); clearInterval(slag) }); return }
+      if (p === '/api/scan' && req.method === 'POST') { if (w === 'tablet') return stuur(res, 404, { fout: 'Onbekend.' }); if (!mag('scan' + w, 600, 36e5)) return stuur(res, 429, { fout: 'Dat waren er heel veel. Wacht even.' }); const r = await scan(await lees(req)); return r ? stuur(res, 200, r) : stuur(res, 400, { fout: 'Dit is geen streepjescode van een product.' }) }
       if (p === '/api/product') { const c = u.searchParams.get('code') || ''; return /^\d{6,14}$/.test(c) ? stuur(res, 200, await product(c)) : stuur(res, 400, { fout: 'Dit is geen streepjescode van een product.' }) }
       if (p === '/api/kopie' && req.method === 'POST') {
         // De versleutelde reservekopie van de app als hij te groot is voor de berichtendienst. Hier is hij niet te lezen.
@@ -1302,7 +1335,7 @@ const afhandelen = buiten => async (req, res) => {
     if (!fs.existsSync(bestand)) return stuur(res, 404, 'Niet gevonden', 'text/plain; charset=utf-8')
     let inhoud = fs.readFileSync(bestand)
     if (/html|webmanifest/.test(bestand)) inhoud = inhoud.toString().replaceAll('{{TITEL}}', inst.titel.replace(/[<>&"]/g, '')).replaceAll('{{KORT}}', (inst.kort || inst.titel).replace(/[<>&"]/g, ''))
-    if (bestand.endsWith('.html')) res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors " + (inst.tabletvan || "'self'"))
+    if (bestand.endsWith('.html')) res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors " + (inst.tabletvan || "'self'"))
     stuur(res, 200, inhoud, soorten[path.extname(bestand)] || 'application/octet-stream')
   } catch (e) { console.log(req.method, req.url.split('?')[0], e.message); if (!res.headersSent) stuur(res, 500, { fout: 'Er ging iets mis.' }); else res.end() }
 }

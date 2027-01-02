@@ -217,11 +217,74 @@ function ideeBlad(g) {
     h('div.knoppen', {}, h('button.knop.licht', { onclick: async () => { try { await vraag('/api/recept/bewaar', { naam: g.naam, personen: 2, nodig: g.nodig?.length ? g.nodig : g.mist, stappen: g.stappen }); dicht(); meld('Staat bij de recepten.'); haalRecepten() } catch (e) { meld(e.message) } } }, 'Bewaar als recept'), h('button.knop.licht', { onclick: dicht }, 'Sluit')))
 }
 function voorraadkaart() {
-  const l = d.voorraad || [], plekken = ['Koelkast', 'Vriezer', 'Kast', 'Berging'], per = [...plekken, ...new Set(l.map(v => v.plek).filter(p => !plekken.includes(p)))].map(p => [p, l.filter(v => v.plek === p)]).filter(([, x]) => x.length)
+  const l = d.voorraad || [], plekken = d.plekken || [], per = [...plekken, ...new Set(l.map(v => v.plek).filter(p => !plekken.includes(p)))].map(p => [p, l.filter(v => v.plek === p)]).filter(([, x]) => x.length)
   const datum = v => { if (!v.houdbaar) return null; const n = dagen(v.houdbaar); return h('span', { class: n < 0 ? 'laat' : n <= 3 ? 'bijna' : 'stil' }, n < 0 ? 'Over de datum' : n === 0 ? 'Vandaag op' : n === 1 ? 'Morgen op' : `Goed tot ${nl({ day: 'numeric', month: 'long' }, v.houdbaar)}`) }
-  return kaart('Voorraad', !l.length && h('p.stil', {}, 'Nog niets genoteerd. Of de kast is echt leeg.'), per.map(([p, x]) => [h('h3.plek', {}, p), x.map(v => h('div.rij', {}, h('button.tekst', { style: { textAlign: 'left' }, onclick: () => voorraadBlad(v) }, h('b', {}, `${v.aantal > 1 ? `${v.aantal} × ` : ''}${v.naam}`), datum(v)), h('button.knop.klein.licht', { 'aria-label': `${v.naam} is op`, onclick: () => doe('voorraadaf', { id: v.id }, v.aantal > 1 ? 'Eentje eraf.' : 'Op is op.') }, 'Op')))]), h('div.knoppen', {}, h('button.knop.licht', { onclick: () => voorraadBlad({ plek: 'Koelkast', aantal: 1 }) }, 'Zet iets in de voorraad')))
+  const on = d.onbekend || []
+  return kaart('Voorraad', h('div.knoppen', { style: { marginBottom: '14px' } }, h('button.knop', { onclick: scanBlad }, '📷 Scan streepjescodes')), on.length > 0 && [h('h3.plek', {}, 'Nog een naam geven'), on.map(x => h('div.rij', {}, h('button.tekst', { style: { textAlign: 'left' }, onclick: () => formulier('Wat is dit?', [['naam', `Naam bij ${x.code}`], ['aantal', 'Hoeveel?', 'number'], ['plek', 'Waar ligt het?', d.plekken], ['houdbaar', 'Goed tot (mag leeg)', 'date']], 'voorraadbij', { code: x.code, aantal: x.aantal, plek: x.plek, onbekend: x.id }, 'Genoteerd. De volgende keer herken ik hem.') }, h('b', {}, `${x.aantal > 1 ? `${x.aantal} × ` : ''}${x.code}`), h('span.stil', {}, `${x.plek}. Tik om een naam te geven`)), h('button.knop.klein.licht', { 'aria-label': `Haal ${x.code} weg`, onclick: () => doe('onbekendweg', { id: x.id }, 'Weg.') }, 'Weg')))], !l.length && !on.length && h('p.stil', {}, 'Nog niets genoteerd. Of de kast is echt leeg.'), per.map(([p, x]) => [h('h3.plek', {}, p), x.map(v => h('div.rij', {}, h('button.tekst', { style: { textAlign: 'left' }, onclick: () => voorraadBlad(v) }, h('b', {}, `${v.aantal > 1 ? `${v.aantal} × ` : ''}${v.naam}`), datum(v)), h('button.knop.klein.licht', { 'aria-label': `${v.naam} is op`, onclick: () => doe('voorraadaf', { id: v.id }, v.aantal > 1 ? 'Eentje eraf.' : 'Op is op.') }, 'Op')))]), h('div.knoppen', {}, h('button.knop.licht', { onclick: () => voorraadBlad({ plek: 'Koelkast', aantal: 1 }) }, 'Zet iets in de voorraad')))
 }
-function voorraadBlad(v) { formulier(v.id ? 'Aanpassen' : 'In de voorraad', [['naam', 'Wat is het?'], ['aantal', 'Hoeveel?', 'number'], ['plek', 'Waar ligt het?', ['Koelkast', 'Vriezer', 'Kast', 'Berging']], ['houdbaar', 'Goed tot (mag leeg)', 'date']], 'voorraadbij', v, 'Genoteerd.', v.id ? () => doe('voorraadaf', { id: v.id, alles: true }, 'Weg.') : null) }
+function voorraadBlad(v) { formulier(v.id ? 'Aanpassen' : 'In de voorraad', [['naam', 'Wat is het?'], ['aantal', 'Hoeveel?', 'number'], ['plek', 'Waar ligt het?', d.plekken || []], ['houdbaar', 'Goed tot (mag leeg)', 'date']], 'voorraadbij', v, 'Genoteerd.', v.id ? () => doe('voorraadaf', { id: v.id, alles: true }, 'Weg.') : null) }
+// Streepjescodes scannen, zoveel als je wilt achter elkaar
+let scanplek = 'Koelkast', scanlijst = [], scanstil = false, lezer = null
+try { scanplek = localStorage.getItem('scanplek') || scanplek; scanstil = localStorage.getItem('scanstil') === 'ja' } catch { /* mag niet, dan gewoon de koelkast */ }
+/// Safari kan zelf geen streepjescodes lezen. Dan halen we een lezer van onze eigen server.
+async function scanlezer() {
+  if (lezer) return lezer
+  try { if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('ean_13')) { const l = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] }); return lezer = async doek => (await l.detect(doek))[0]?.rawValue } } catch { /* dan de eigen lezer */ }
+  if (!window.ZXingWASM) await new Promise((ja, nee) => { const s = document.createElement('script'); s.src = met('/lezer.js'); s.onload = ja; s.onerror = () => { s.remove(); nee(new Error('De scanner laadt niet. Probeer het nog eens.')) }; document.head.append(s) })
+  await ZXingWASM.prepareZXingModule({ overrides: { locateFile: () => met('/lezer.wasm') }, fireImmediately: true })
+  return lezer = async doek => (await ZXingWASM.readBarcodes(doek.getContext('2d').getImageData(0, 0, doek.width, doek.height), { formats: ['EAN13', 'EAN8', 'UPCA'], tryHarder: true, maxNumberOfSymbols: 1 }))[0]?.text
+}
+const scangeluid = wat => { if (scanstil) return; if (wat === 'tik') return toon(1700, .05, 'square', .05); if (wat === 'ja') return wijsje([[988, 0, .1], [1319, 90, .22]], 'sine', .3); wijsje([[233, 0, .16], [175, 190, .32]], 'sawtooth', .13) }
+function scanBlad() {
+  try { piep ||= new (window.AudioContext || window.webkitAudioContext)(); piep.resume() } catch { /* dan zonder geluid */ }
+  let leeft = true, spoor = null, lamp = false
+  const video = h('video', { playsinline: true, muted: true, autoplay: true }), doek = document.createElement('canvas'), uitleg = h('p.scanuitleg', {}, 'Camera starten…'), lijst = h('div.scanlijst'), flits = h('div.scanflits'), tel = h('b'), lampknop = h('button.knop.klein.licht', { hidden: true, onclick: async () => { lamp = !lamp; try { await spoor.applyConstraints({ advanced: [{ torch: lamp }] }) } catch { lamp = false } lampknop.textContent = lamp ? '🔦 Uit' : '🔦 Lamp' } }, '🔦 Lamp')
+  const geluid = h('button.knop.klein.licht', { onclick: () => { scanstil = !scanstil; onthoud('scanstil', scanstil ? 'ja' : 'nee'); geluid.textContent = scanstil ? '🔇 Stil' : '🔊 Geluid'; scangeluid('ja') } }, scanstil ? '🔇 Stil' : '🔊 Geluid')
+  const plekken = h('div.plekkeus', { role: 'group', 'aria-label': 'Waar ligt het?' }), zetplek = () => plekken.replaceChildren(...(d.plekken || []).map(p => h('button', { 'aria-pressed': String(p === scanplek), onclick: () => { scanplek = p; onthoud('scanplek', p); zetplek() } }, p)))
+  if (!(d.plekken || []).includes(scanplek)) scanplek = d.plekken?.[0] || 'Koelkast'; scanlijst = []
+  const toonlijst = () => {
+    const typt = lijst.contains(document.activeElement) && document.activeElement.matches('input') ? document.activeElement : null, n = scanlijst.reduce((x, y) => x + y.n, 0); tel.textContent = n ? `${n} gescand` : ''
+    lijst.replaceChildren(...scanlijst.map(r => {
+      if (r.klas === 'nee' && !r.vak) { r.vak = h('input', { type: 'text', maxlength: '80', placeholder: 'Wat is het?', 'aria-label': `Naam voor ${r.code}`, enterkeyhint: 'done' }) }
+      const minder = async () => { if (r.bezig) return; r.bezig = true; const ok = r.klas === 'ja' ? await doe('voorraadaf', { id: r.id }) : await doe('onbekendweg', { id: r.id, een: true }); r.bezig = false; if (ok && --r.n <= 0) scanlijst = scanlijst.filter(x => x !== r); toonlijst() }
+      return h('div.scanrij', { class: `scanrij ${r.klas}` }, h('span', { 'aria-hidden': 'true' }, r.klas === 'ja' ? '✓' : r.klas === 'nee' ? '?' : '…'),
+        r.klas === 'nee' ? h('form', { onsubmit: async e => { e.preventDefault(); const t = r.vak.value.trim(); if (!t || r.bezig) return; r.bezig = true; document.activeElement?.blur(); if (await doe('voorraadbij', { naam: t, code: r.code, plek: r.plek, aantal: r.n, onbekend: r.id })) { r.klas = 'ja'; r.naam = t; r.id = d.voorraad.find(v => v.code === r.kern && v.plek === r.plek)?.id; scangeluid('ja') } r.bezig = false; toonlijst() } }, h('small', {}, `Onbekend, ${r.code}${r.stuk ? '. Opzoeken lukte niet, ik probeer het straks nog eens' : ''}`), h('div', {}, r.vak, h('button.knop.klein', { type: 'submit' }, 'Bewaar')))
+          : h('div', {}, h('b', {}, r.klas === 'zoek' ? 'Opzoeken…' : r.klas === 'fout' ? 'Niet gelukt' : r.naam), h('small', {}, r.klas === 'fout' ? r.reden : [r.merk, r.plek].filter(Boolean).join(', '))),
+        r.klas === 'fout' ? h('button.knop.klein.licht', { onclick: () => { scanlijst = scanlijst.filter(x => x !== r); stuur(r.code, r.zet, r.plek) } }, 'Opnieuw') : h('div.scantel', {}, h('button', { 'aria-label': 'Eentje minder', disabled: r.klas === 'zoek' || null, onclick: minder }, '−'), h('b', {}, r.n), h('button', { 'aria-label': 'Eentje meer', disabled: r.klas === 'zoek' || null, onclick: () => stuur(r.code, null, r.plek) }, '+')))
+    })); if (typt?.isConnected) typt.focus({ preventScroll: true })
+  }
+  async function stuur(code, zet, plek = scanplek) {
+    zet ||= crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`; scangeluid('tik')
+    let r = scanlijst.find(x => x.code === code && x.plek === plek && x.klas !== 'fout'); if (r) { r.n++; scanlijst = [r, ...scanlijst.filter(x => x !== r)] } else { r = { code, plek, n: 1, klas: 'zoek', zet }; scanlijst.unshift(r) } toonlijst()
+    try {
+      const u = await vraag('/api/scan', { code, plek, zet }); r.kern = u.code; r.id = u.id; r.naam = u.naam; r.merk = u.merk; r.stuk = u.stuk; r.klas = u.bekend ? 'ja' : 'nee'; scangeluid(r.klas); flits.className = 'scanflits ' + r.klas; void flits.offsetWidth; flits.classList.add('aan'); navigator.vibrate?.(u.bekend ? 40 : [60, 60, 60])
+    } catch (e) { r.n--; if (r.n > 0) meld(e.message); else { r.n = 1; r.klas = 'fout'; r.reden = e.message; r.zet = zet } scangeluid('nee') }
+    toonlijst()
+  }
+  const sluit = () => { leeft = false; video.srcObject?.getTracks().forEach(t => t.stop()); dicht(); ververs() }
+  zetplek(); toonlijst()
+  blad(h('div.scankop', {}, h('h2', {}, 'Scannen'), tel), plekken, h('div.scanbeeld', {}, video, h('div.scanlijn'), flits, uitleg), h('div.knoppen', {}, geluid, lampknop, h('button.knop.klein', { onclick: sluit }, 'Klaar')), lijst); laag.querySelector('.blad')?.classList.add('scan')
+  const gezien = new Map(); let vorige = ''
+  ;(async () => {
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Scannen kan alleen via het beveiligde adres van de site.')
+      const beeld = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } }), [stroom, lees] = await Promise.all([beeld, scanlezer().catch(async e => { (await beeld.catch(() => null))?.getTracks().forEach(t => t.stop()); throw e })])
+      if (!leeft || !video.isConnected) return stroom.getTracks().forEach(t => t.stop())
+      video.srcObject = stroom; spoor = stroom.getVideoTracks()[0]; await video.play().catch(() => 0); uitleg.textContent = 'Houd de streepjescode voor de camera'; try { lampknop.hidden = !spoor.getCapabilities?.().torch; await spoor.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }) } catch { /* oudere telefoon */ }
+      while (leeft && video.isConnected) {
+        // Typ je net een naam, dan wacht de camera even.
+        if (video.videoWidth && !document.hidden && !lijst.contains(document.activeElement?.closest('input'))) {
+          // Alleen het middelste stuk. Dat is sneller, en je scant niet per ongeluk het pak ernaast.
+          const b = video.videoWidth, hg = video.videoHeight, sb = Math.round(b * .86), sh = Math.round(Math.min(hg * .6, sb * .7)), schaal = Math.min(1, 1100 / sb); doek.width = Math.round(sb * schaal); doek.height = Math.round(sh * schaal); doek.getContext('2d', { willReadFrequently: true }).drawImage(video, (b - sb) / 2, (hg - sh) / 2, sb, sh, 0, 0, doek.width, doek.height)
+          const code = await lees(doek).catch(() => null), nu = Date.now()
+          if (code && /^\d{8,14}$/.test(code)) { const t = gezien.get(code) || 0; if (nu - t < 1500) gezien.set(code, nu); else if (vorige === code) { gezien.set(code, nu); uitleg.hidden = true; stuur(code) } } vorige = code || ''
+        }
+        await new Promise(r => setTimeout(r, 70))
+      }
+      stroom.getTracks().forEach(t => t.stop()); ververs()
+    } catch (e) { uitleg.hidden = false; uitleg.textContent = e.name === 'NotAllowedError' ? 'De camera mag niet. Sta hem toe bij de instellingen van Safari, en probeer het opnieuw.' : e.name === 'NotFoundError' ? 'Ik vind geen camera.' : e.message || 'De camera start niet.' }
+  })()
+}
 function koppelen() {
   const i = h('input', { type: 'password', id: 'sleutel', autocomplete: 'off', placeholder: 'Sleutel van Mealie' })
   return h('div', {}, h('p.stil', { style: { marginBottom: '12px' } }, 'Eenmalig: open Mealie, tik op je naam, dan Profiel en API-tokens. Maak er een met de naam Samen en plak hem hier. Hij blijft op je eigen server.'), h('label', { for: 'sleutel' }, 'Sleutel'), i, h('div.knoppen', {}, h('button.knop', { onclick: async () => { try { await vraag('/api/koppel', { sleutel: i.value.trim() }); i.value = ''; meld('Het kookboek is gekoppeld.'); haalRecepten() } catch (e) { meld(e.message) } } }, 'Koppel')))
