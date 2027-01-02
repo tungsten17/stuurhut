@@ -429,6 +429,8 @@ let schetsblad = { nr: 0, lijnen: [], n: 0 }, schetsklok
 const roep = (soort, j) => { const t = `event: ${soort}\ndata: ${JSON.stringify(j)}\n\n`; for (const l of luisteraars) l.write(t) }
 function schetsKlaar(s, geraden) {
   clearTimeout(schetsklok); s.fase = 'klaar'; s.geraden = geraden
+  // Na deze beurt pas versturen, dan staan de punten er ook bij.
+  setImmediate(() => roep('schetsuit', { nr: s.nr }))
   if (geraden) { const rest = s.tot - nu(); s.erbij = { [s.rader]: rest > 60e3 ? 3 : rest > 30e3 ? 2 : 1, [s.tekenaar]: 2 }; for (const w of ['m', 'a']) s.punten[w] += s.erbij[w] } else s.erbij = { m: 0, a: 0 }
   if (s.ronde >= schets.RONDES) { s.fase = 'einde'; s.winnaar = s.punten.m === s.punten.a ? 'gelijk' : s.punten.m > s.punten.a ? 'm' : 'a'; const t = stand.schetsstand ||= { m: 0, a: 0, gelijk: 0 }; t[s.winnaar]++; gewonnen('schets', s.winnaar, { score: s.punten }) }
 }

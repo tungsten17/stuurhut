@@ -848,6 +848,11 @@ function schetsBij(e) {
   if (e.i > blad_.lijnen.length) return haalSchets()
   const l = blad_.lijnen[e.i] ||= { k: e.k, d: e.d, p: [] }, van = l.p.length; if (e.vanaf !== undefined && e.vanaf !== van) return haalSchets(); l.p.push(...e.p); trek(l, van)
 }
+/// Geraden, of de tijd is om. De tekenaar stopt meteen, ook midden in een streep.
+async function schetsUit(nr) {
+  if (d?.schets?.nr !== nr || d.schets.fase !== 'bezig') return
+  try { const n = doenr, vers = await vraag('/api/alles'); if (n !== doenr) return ververs(); if (vers.schets?.nr === nr && vers.schets.fase === 'bezig') return; d = vers; uitrij = []; sleept = uitgesteld = false; if (plek === 'spelen' && spelkeus === 'schets') { if (document.activeElement?.matches('.schets input')) document.activeElement.blur(); gokTekst = ''; teken() } } catch { ververs() }
+}
 async function haalSchets() { try { const r = await vraag('/api/schets'); if (r.nr === d.schets?.nr && d.schets.tekenaar !== d.wie || !blad_.lijnen.length) { blad_ = { nr: r.nr, lijnen: r.lijnen }; hertrek() } } catch { /* zo weer */ } }
 // Versturen: steeds één bericht tegelijk, met alles erin wat intussen getekend is. Zo loopt de ander nooit verder achter dan één heen en weer.
 let uitrij = [], pompt = false
@@ -858,7 +863,7 @@ async function pomp() {
     while (uitrij.length) {
       const x = uitrij[0]; let bericht = x
       if (x.lijn) { const p = x.lijn.p.slice(x.gestuurd, x.gestuurd + 390); if (!p.length) { if (x.lijn.af) { uitrij.shift(); continue } break } bericht = { nr: x.nr, i: x.i, k: x.lijn.k, d: x.lijn.d, vanaf: x.gestuurd, p } }
-      try { await vraag('/api/schets', bericht); mis = 0; if (x.lijn) x.gestuurd += bericht.p.length; else uitrij.shift() } catch (e) { if (++mis > 6 || d?.schets?.nr !== x.nr || d.schets.fase !== 'bezig') { uitrij = []; break } await new Promise(k => setTimeout(k, 150 * mis)) }
+      try { await vraag('/api/schets', bericht); mis = 0; if (x.lijn) x.gestuurd += bericht.p.length; else uitrij.shift() } catch (e) { if (++mis === 2) schetsUit(x.nr); if (mis > 6 || d?.schets?.nr !== x.nr || d.schets.fase !== 'bezig') { uitrij = []; break } await new Promise(k => setTimeout(k, 150 * mis)) }
     }
   } finally { pompt = false }
 }
@@ -869,7 +874,7 @@ function tekendoek(s) {
   // Zolang het dezelfde ronde is, blijft het dezelfde vel. Een nieuw vel midden in een streep gaf losse lijnen.
   const wie = `${s.nr}|${s.fase === 'bezig'}|${s.tekenaar === d.wie}`; if (doek?.dataset.wie === wie) return doek
   const c = doek = h('canvas.doek', { width: 800, height: 800, role: 'img', 'aria-label': 'Tekening' }); c.dataset.wie = wie
-  if (blad_.nr !== s.nr) { blad_ = { nr: s.nr, lijnen: [] }; if (s.fase !== 'woord') haalSchets() }
+  if (blad_.nr !== s.nr) { uitrij = []; blad_ = { nr: s.nr, lijnen: [] }; if (s.fase !== 'woord') haalSchets() }
   requestAnimationFrame(hertrek)
   if (s.tekenaar !== d.wie || s.fase !== 'bezig') return c
   let lijn = null
@@ -1173,9 +1178,9 @@ function gastscherm(fout, oud = {}) {
 let bron, peil
 function live(gast) {
   if (gast) { clearInterval(peil); peil = setInterval(async () => { try { const oud = JSON.stringify(spel); spel = await vraag('/api/spel'); if (JSON.stringify(spel) !== oud) { const y = scrollY; gastscherm(); scrollTo(0, y) } } catch { /* zo weer */ } }, 2500); return }
-  bron?.close(); bron = new EventSource(met('/api/live')); bron.onmessage = ververs; bron.addEventListener('golf', e => golfBij(JSON.parse(e.data))); bron.addEventListener('schets', e => schetsBij(JSON.parse(e.data))); let eerder = false; bron.onopen = () => { if (eerder) ververs(); eerder = true }
+  bron?.close(); bron = new EventSource(met('/api/live')); bron.onmessage = ververs; bron.addEventListener('golf', e => golfBij(JSON.parse(e.data))); bron.addEventListener('schets', e => schetsBij(JSON.parse(e.data))); bron.addEventListener('schetsuit', e => schetsUit(JSON.parse(e.data).nr)); let eerder = false; bron.onopen = () => { if (eerder) ververs(); eerder = true }
 }
-let rust; const ververs = () => { clearTimeout(rust); rust = setTimeout(async () => { if (!laag.hidden || bezig || sleept || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && app.contains(document.activeElement) && document.activeElement.type !== 'range') return; try { const versie = d?.versie, n = doenr, vers = await vraag('/api/alles'); if (n !== doenr || sleept) return ververs(); d = vers; if (tablet && versie && d.versie !== versie) return location.reload(); if (plek === 'spelen' || spel) spel = await vraag('/api/spel').catch(() => null); if (!document.querySelector('.film[style*="none"]')) teken() } catch (e) { if (e.code === 401) inloggen() } }, 350) }
+let rust; const ververs = () => { clearTimeout(rust); rust = setTimeout(async () => { if (!laag.hidden || bezig || sleept || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && app.contains(document.activeElement) && document.activeElement.type !== 'range') return ververs(); try { const versie = d?.versie, n = doenr, vers = await vraag('/api/alles'); if (n !== doenr || sleept) return ververs(); d = vers; if (tablet && versie && d.versie !== versie) return location.reload(); if (plek === 'spelen' || spel) spel = await vraag('/api/spel').catch(() => null); if (!document.querySelector('.film[style*="none"]')) teken() } catch (e) { if (e.code === 401) inloggen() } }, 350) }
 async function begin() {
   try { d = await vraag('/api/alles') } catch (e) {
     if (location.pathname === '/spel') { try { spel = await vraag('/api/spel') } catch { spel = null } d = null; gastscherm(); if (spel && !spel.geen) live(true); return }
