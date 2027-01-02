@@ -100,28 +100,48 @@ enum Drone {
     // MARK: Zones
 
     /// Een gebied uit het bestand van het ministerie met de verboden zones voor de open categorie.
-    struct Zone: Equatable, Identifiable, Sendable {
+    struct Zone: Equatable, Identifiable, Codable, Sendable {
         let id, name, message: String
-        enum Shape: Equatable, Sendable { case circle(lat: Double, lon: Double, radius: Double), polygon([[Double]]) }
+        enum Shape: Equatable, Codable, Sendable { case circle(lat: Double, lon: Double, radius: Double), polygon([[Double]]), area([[[Double]]]) }
+        /// Niet vliegen, alleen met toestemming, of onder voorwaarden.
+        enum Rule: Int, Codable, Sendable { case careful, permission, forbidden }
         let shapes: [Shape]
         /// Boven deze hoogte mag je niet komen. Nul is helemaal niet.
         let limit: Int
+        var rule: Rule = .forbidden
+        /// Vanaf deze hoogte geldt het, in meter. `sea`: gemeten vanaf de zee in plaats van de grond.
+        var floor = 0.0, sea = false
+        /// Geldt het voor een drone tot 120 meter, als de grond zelf op deze hoogte ligt?
+        func reaches(ground: Double?) -> Bool { !sea || floor - (ground ?? floor) <= 120 }
+        var sign: String { limit > 0 ? "Hier mag je niet hoger dan \(limit) meter." : rule == .forbidden ? "Hier mag je niet vliegen." : rule == .permission ? "Alleen met toestemming." : "Hier gelden voorwaarden." }
         /// Een paar zones gelden alleen op Dodenherdenking.
         func counts(_ date: Date, calendar: Calendar = .current) -> Bool { !message.contains("op 4 mei") || (calendar.component(.month, from: date) == 5 && calendar.component(.day, from: date) == 4) }
         func contains(lat: Double, lon: Double) -> Bool {
             shapes.contains { s in
                 switch s {
                 case .circle(let a, let o, let r): return Drone.meters(lat, lon, a, o) <= r
-                case .polygon(let ring):
-                    var inside = false, j = ring.count - 1
-                    for i in ring.indices {
-                        let x: Double = ring[i][0], y: Double = ring[i][1], u: Double = ring[j][0], v: Double = ring[j][1]
-                        if (y > lat) != (v > lat) { let cross: Double = (u - x) * (lat - y) / (v - y) + x; if lon < cross { inside.toggle() } }
-                        j = i
-                    }
-                    return inside
+                case .polygon(let ring): return Self.inside(ring, lat, lon)
+                case .area(let rings): return rings.reduce(false) { $0 != Self.inside($1, lat, lon) }
                 }
             }
+        }
+        private static func inside(_ ring: [[Double]], _ lat: Double, _ lon: Double) -> Bool {
+            var inside = false, j = ring.count - 1
+            for i in ring.indices {
+                let x: Double = ring[i][0], y: Double = ring[i][1], u: Double = ring[j][0], v: Double = ring[j][1]
+                if (y > lat) != (v > lat) { let cross: Double = (u - x) * (lat - y) / (v - y) + x; if lon < cross { inside.toggle() } }
+                j = i
+            }
+            return inside
+        }
+        func near(lat: Double, lon: Double, meters: Double) -> Bool {
+            shapes.contains { s in
+                switch s {
+                case .circle(let a, let o, let r): return Drone.meters(lat, lon, a, o) < r + meters
+                case .polygon(let p): return p.contains { Drone.meters(lat, lon, $0[1], $0[0]) < meters }
+                case .area(let l): return l.contains { $0.contains { Drone.meters(lat, lon, $0[1], $0[0]) < meters } }
+                }
+            } || contains(lat: lat, lon: lon)
         }
     }
     static func meters(_ a: Double, _ b: Double, _ c: Double, _ d: Double) -> Double {
@@ -130,13 +150,6 @@ enum Drone {
         let x: Double = (d - b) * k * cos(middle)
         let y: Double = (c - a) * k
         return (x * x + y * y).squareRoot() * 6_371_000
-    }
-    static let page = URL(string: "https://www.government.nl/documents/question-and-answer/aviation/where-can-i-fly-a-drone")!
-    static let map = URL(string: "https://map.godrone.nl/")!
-    /// Het bestand krijgt soms een ander nummer. Het adres staat op de pagina van de overheid.
-    static func file(_ html: String) -> URL? {
-        guard let r = html.range(of: "https://www\\.nieuwsienw\\.nl/api/documents/downloadfile\\?[^\"'\\\\< ]+", options: .regularExpression) else { return nil }
-        return URL(string: html[r].replacingOccurrences(of: "&amp;", with: "&"))
     }
     static func zones(_ data: Data) -> (version: String, list: [Zone]) {
         guard let json = try? JSONDecoder().decode(JSONValue.self, from: data), case .array(let rows)? = json["features"] else { return ("", []) }
@@ -159,8 +172,15 @@ enum Drone {
         }
         return (version, list)
     }
-    enum Place: Equatable, Sendable { case free, low(Int), forbidden }
-    static func place(_ hits: [Zone]) -> Place { hits.contains { $0.limit == 0 } ? .forbidden : hits.map(\.limit).min().map { .low($0) } ?? .free }
+    enum Place: Equatable, Sendable { case free, careful, low(Int), permission, forbidden }
+    static func place(_ hits: [Zone]) -> Place {
+        let hard = hits.filter { $0.limit == 0 }
+        if hard.contains(where: { $0.rule == .forbidden }) { return .forbidden }
+        if hard.contains(where: { $0.rule == .permission }) { return .permission }
+        return hits.map(\.limit).filter { $0 > 0 }.min().map { .low($0) } ?? (hits.isEmpty ? .free : .careful)
+    }
+    /// Hoogte van de grond, uit hetzelfde antwoord als het weer.
+    static func ground(_ data: Data) -> Double? { (try? JSONDecoder().decode(JSONValue.self, from: data))?["elevation"]?.double }
 
     static let rules = ["Blijf onder de 120 meter en houd de drone zelf in het zicht.", "Niet boven mensenmassa's, en niet boven een plek waar politie, brandweer of ambulance bezig is.", "Staat de drone op jouw naam? Een drone met camera vraagt een registratie bij de RDW, met het nummer op de drone.", "Film mensen niet herkenbaar zonder dat ze het goed vinden."]
 }

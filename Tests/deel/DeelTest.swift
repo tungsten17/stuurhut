@@ -21,6 +21,26 @@ final class DeelTest: XCTestCase {
         hub.buttons["Nieuwe plek"].tap(); let nieuw = hub.alerts.textFields.firstMatch; XCTAssert(nieuw.waitForExistence(timeout: 20)); nieuw.typeText("Vriezer"); hub.alerts.buttons["Maak"].tap(); wacht("Vriezer"); sleep(6); foto()
         hub.terminate(); hub.launchEnvironment["HOMEHUB_SCREEN"] = "recepten"; hub.launch(); wacht("Voorraadkast"); sleep(8); print("SCHERM titel", hub.navigationBars.allElementsBoundByIndex.map(\.identifier)); foto(); sleep(6)
     }
+    /// Echte dronezones uit heel Europa, rechtstreeks bij elk land opgehaald.
+    func testDrone() {
+        continueAfterFailure = true
+        let hub = XCUIApplication(bundleIdentifier: "nl.homehub.app"); hub.terminate()
+        hub.launchEnvironment = ["HOMEHUB_SCREEN": "drone", "HOMEHUB_DEMO": "http://127.0.0.1:18080", "HOMEHUB_HA": "http://127.0.0.1:8124", "HOMEHUB_HA_TOKEN": "x"]; hub.launch()
+        func foto() { let s = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); s.lifetime = .keepAlways; add(s) }
+        func el(_ t: String) -> XCUIElement { hub.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", t)).firstMatch }
+        XCTAssert(el("Mag het hier?").waitForExistence(timeout: 90)); sleep(12); print("SCHERM start", hub.staticTexts.allElementsBoundByIndex.prefix(14).map(\.label))
+        for (plaats, land) in [("Antwerpen", "België"), ("Keulen Dom", "Duitsland"), ("Parijs", "Frankrijk"), ("Barcelona", "Spanje"), ("Zermatt", "Zwitserland"), ("Kopenhagen", "Denemarken"), ("Oslo", "Noorwegen"), ("Reykjavik", "IJsland"), ("Rome", "Italië")] {
+            let vak = hub.textFields["Typ een plaats"]; for _ in 0..<7 where !vak.isHittable { hub.swipeUp() }
+            vak.tap(); vak.typeText(plaats + "\n"); let ok = el("Mag het hier? \(land)").waitForExistence(timeout: 40); sleep(3)
+            let wacht = el("Zones ophalen"); for _ in 0..<45 where wacht.exists { sleep(1) }
+            for _ in 0..<8 { hub.swipeDown() }; sleep(2)
+            print("SCHERM", plaats, ok, hub.staticTexts.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }.prefix(18)); foto()
+        }
+        let reis = el("Op vakantie met de drone"); for _ in 0..<7 where !reis.isHittable { hub.swipeUp() }
+        reis.tap(); sleep(3)
+        for l in ["Cyprus", "Estland", "Finland", "Letland", "Oostenrijk", "Zweden", "Nederland"] { let b = hub.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", l)).firstMatch; for _ in 0..<3 where !b.isHittable { hub.swipeUp() }; b.tap(); var n = 0; while n < 40, !b.label.contains("Op je iPhone"), !b.label.contains("niet gelukt") { sleep(1); n += 1 }; print("SCHERM land", b.label) }
+        for _ in 0..<3 { hub.swipeDown() }; foto()
+    }
     /// Gekleurde koppen bij voorraad en recepten, en de prijzenkast breed bovenaan.
     func testKop() {
         let hub = XCUIApplication(bundleIdentifier: "nl.homehub.app")
