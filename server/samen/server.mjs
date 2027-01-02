@@ -563,6 +563,10 @@ function bonActie(b, w) {
   const p = prijzen.kast(stand), x = p.bonnen.find(x => x.id === b.id)
   if (b.wat === 'idee') { const t = tekst(b.tekst, 80); if (!t) return 'Schrijf op wat de winnaar krijgt.'; if (p.eigen.length >= 40) return 'Veertig ideeën is genoeg.'; if (![...prijzen.BONNEN, ...p.eigen].some(y => y.toLowerCase() === t.toLowerCase())) p.eigen.push(t); prijzen.uitreiken(p, {}, nu()); return }
   if (b.wat === 'ideeweg') { p.eigen = p.eigen.filter(t => t !== b.tekst); return }
+  if (b.wat === 'claim') return prijzen.claim(p, w, b.id ? String(b.id) : 'alles', { maand: maandnu(), op: nu() })
+  if (b.wat === 'kist') { const uit = prijzen.openKistje(p, w, { maand: maandnu(), op: nu() }); return uit && { kist: uit } }
+  if (b.wat === 'dubbel') return prijzen.zetDubbel(p, w)
+  if (b.wat === 'titel') return prijzen.kiesTitel(p, w, b.titel ?? null)
   if (!x) return false
   if (b.wat === 'kies') return prijzen.kies(p, b.id, w, Number(b.i))
   if (b.wat === 'wissel') { if (x.w !== w || x.gebruikt) return false; if (!x.tekst) return 'Kies eerst welke prijs je wilt.'; x.gebruikt = nu(); prijzen.uitreiken(p, {}, nu()); seintje(w, `${naam(w)} wisselt een waardebon in`, x.tekst); return }
